@@ -77,27 +77,34 @@ class InfoPill extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 16, color: fg),
-              const SizedBox(width: 8),
-            ],
-            Text(
-              '$label: ',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: labelColor, fontWeight: labelWeight),
-            ),
-            // Sem Flexible: os cards também são usados dentro de FittedBox (largura ilimitada).
-            Text(
+        // Os cards também são usados dentro de FittedBox (largura ilimitada), onde
+        // Flexible não é permitido. Com largura limitada (ex.: celular), o valor
+        // encolhe com "…" em vez de estourar a borda do card.
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final valueText = Text(
               value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(color: valueColor, fontWeight: valueWeight),
-            ),
-          ],
+            );
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 16, color: fg),
+                  const SizedBox(width: 8),
+                ],
+                Text(
+                  '$label: ',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: labelColor, fontWeight: labelWeight),
+                ),
+                if (constraints.maxWidth.isFinite) Flexible(child: valueText) else valueText,
+              ],
+            );
+          },
         ),
       ),
     );

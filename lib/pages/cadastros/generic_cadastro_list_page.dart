@@ -93,6 +93,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   // Registro aberto para edição: fica em destaque ao voltar para a lista
   // (salvando ou cancelando) até a próxima ação do usuário na lista.
   Object? _destaqueRowId;
+
+  // Chave do card do último registro editado (para rolar até ele). Fica no
+  // mesmo registro mesmo depois que o destaque sai: trocar a chave de um card
+  // no meio de um clique recria o card e o clique se perde (era o caso do
+  // primeiro clique no lápis do registro em destaque não abrir a edição).
+  Object? _ultimoEditadoRowId;
   final GlobalKey _destaqueKey = GlobalKey(debugLabel: 'registroEmDestaque');
   // Kit: classificações da empresa logada (filtro da lista) e filtro selecionado (null = TODOS).
   List<Map<String, dynamic>> _kitClassificacoes = const [];
@@ -809,6 +815,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _fornecedorSearchQuery = '';
       _produtoCategoriaFiltroId = null;
       _destaqueRowId = null;
+      _ultimoEditadoRowId = null;
       // Outro cadastro: a lista começa do topo.
       _load(keepScroll: false);
     }
@@ -819,7 +826,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   void _marcarRegistroEditado(Map<String, dynamic> row) {
     final id = row[widget.definition.idColumn];
     if (id == null) return;
-    setState(() => _destaqueRowId = id);
+    // Chamado no fim do clique no lápis (onTap): aqui é seguro mover a chave.
+    setState(() {
+      _destaqueRowId = id;
+      _ultimoEditadoRowId = id;
+    });
   }
 
   /// De volta à lista: garante que o registro em destaque esteja visível
@@ -2749,23 +2760,18 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                   ],
                 ),
             ] else ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      // Título da tela em destaque (laranja, negrito).
-                      style: AppDestaque.tituloTela(
-                        context,
-                        isIngrediente ? Theme.of(context).textTheme.headlineMedium : Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+              _ListHeader(
+                title: Text(
+                  title,
+                  // Título da tela em destaque (laranja, negrito).
+                  style: AppDestaque.tituloTela(
+                    context,
+                    isIngrediente ? Theme.of(context).textTheme.headlineMedium : Theme.of(context).textTheme.headlineSmall,
                   ),
-                  const SizedBox(width: AppSpacing.md),
-                  StackedListActions(
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                actions: StackedListActions(
                     isLoading: _isLoading,
                     onRefresh: _load,
                     onCreate: canCreate ? _openCreate : null,
@@ -2784,7 +2790,6 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                         ),
                     ],
                   ),
-                ],
               ),
               totalDespesaVariavelLine,
               totalDespesaFixaLine,
@@ -2822,9 +2827,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                               itemBuilder: (context, i) {
                                 final row = visibleRows[i];
                                 final emDestaque = _isRegistroEmDestaque(row);
+                                final ultimoEditado =
+                                    _ultimoEditadoRowId != null && row[widget.definition.idColumn] == _ultimoEditadoRowId;
                                 return _RowCard(
-                                  key: emDestaque ? _destaqueKey : null,
+                                  // Chave estável: não muda quando o destaque sai.
+                                  key: ultimoEditado ? _destaqueKey : null,
                                   highlighted: emDestaque,
+                                  // Posição na lista exibida (acompanha filtros e o contador).
+                                  posicao: '${i + 1} de ${visibleRows.length}',
                                   definition: widget.definition,
                                   row: row,
                                   kitImpostoPct: _empresaSetupImpostoPct,
@@ -4125,6 +4135,47 @@ class _InlineInfoPill extends StatelessWidget {
       );
 }
 
+/// Cabeçalho da lista: título + botões (PDF/Atualizar/Novo).
+/// Em tela larga ficam lado a lado; em tela estreita (celular) o título ocupa
+/// a linha inteira e os botões vão para a linha de baixo, alinhados à direita
+/// e quebrando entre si se precisar — antes, os botões empurravam o título
+/// até sobrar uma letra e, no Item, passavam da borda da tela.
+class _ListHeader extends StatelessWidget {
+  const _ListHeader({required this.title, required this.actions});
+
+  final Widget title;
+  final Widget actions;
+
+  /// Abaixo desta largura o título e os botões ficam em linhas separadas.
+  static const double _larguraMinimaLadoALado = 560;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < _larguraMinimaLadoALado) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              title,
+              const SizedBox(height: AppSpacing.sm),
+              Align(alignment: Alignment.centerRight, child: actions),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: title),
+            const SizedBox(width: AppSpacing.md),
+            actions,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _RowCard extends StatelessWidget {
   const _RowCard({
     super.key,
@@ -4137,6 +4188,7 @@ class _RowCard extends StatelessWidget {
     this.kitTaxaMotoboyPct,
     this.kitDeliveries = const [],
     this.highlighted = false,
+    this.posicao,
   });
 
   final CadastroDefinition definition;
@@ -4144,6 +4196,26 @@ class _RowCard extends StatelessWidget {
 
   /// Registro que acabou de ser editado: borda laranja e fundo levemente tingido.
   final bool highlighted;
+
+  /// Posição na lista exibida (ex.: "12 de 35"); null = não mostrar.
+  final String? posicao;
+
+  /// Listas de uma linha só (só o nome): posição na mesma linha dos botões,
+  /// desde que a tela comporte o nome inteiro (até 30 caracteres); senão,
+  /// abaixo dos botões. Demais listas: sempre abaixo dos botões.
+  bool _posicaoNaLinha(BuildContext context) {
+    final largura = MediaQuery.sizeOf(context).width;
+    switch (definition.keyName) {
+      case 'marca':
+      case 'unidade':
+        return largura >= 600;
+      // Despesas Fixas: a linha também tem o card de custo (até 190px).
+      case 'rateiodespesa':
+        return largura >= 760;
+      default:
+        return false;
+    }
+  }
 
   /// Kit: imposto e taxa motoboy exibidos no topo da lista (empresa logada).
   final num? kitImpostoPct;
@@ -4203,6 +4275,10 @@ class _RowCard extends StatelessWidget {
     final titleText = _titleText(definition, row);
     final subtitleText = _subtitleText(definition, row);
     final titleStyle = _titleStyle(context, definition);
+    // Tela estreita (celular): o que disputa largura com o nome na 1ª linha
+    // (cards do Item/Despesa variável, custo da Despesa fixa) desce para baixo
+    // do nome e dos botões, ocupando a largura toda do card.
+    final estreito = MediaQuery.sizeOf(context).width < 600;
 
     // UX: economizar espaço colocando os ícones de editar/excluir na mesma linha
     // do título/descrição para cadastros usados com frequência.
@@ -4333,6 +4409,8 @@ class _RowCard extends StatelessWidget {
                             onDelete: onDelete,
                             onRefreshRequested: onRefreshRequested,
                             horizontal: true,
+                            posicao: posicao,
+                            posicaoNaLinha: _posicaoNaLinha(context),
                           ),
                         ],
                       ],
@@ -4344,7 +4422,7 @@ class _RowCard extends StatelessWidget {
                       children: [
                         Expanded(
                           // Despesa variável: nome na 1ª linha e os cards de valores sempre na 2ª.
-                          child: isDespesaVariavelCadastro
+                          child: isDespesaVariavelCadastro && !estreito
                               ? Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -4358,7 +4436,7 @@ class _RowCard extends StatelessWidget {
                                     _DespesaVariavelInlineInfoPills(row: row),
                                   ],
                                 )
-                              : isItem
+                              : isItem && !estreito
                                    ? Column(
                                        crossAxisAlignment: CrossAxisAlignment.start,
                                        children: [
@@ -4379,7 +4457,7 @@ class _RowCard extends StatelessWidget {
                                   style: titleStyle,
                                 )),
                         ),
-                        if (isDespesaFixaCadastro && (despesaFixaCustoTxt?.trim().isNotEmpty ?? false)) ...[
+                        if (!estreito && isDespesaFixaCadastro && (despesaFixaCustoTxt?.trim().isNotEmpty ?? false)) ...[
                           const SizedBox(width: AppSpacing.sm),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 190),
@@ -4402,7 +4480,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, horizontal: true),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -4413,6 +4491,24 @@ class _RowCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: titleStyle,
                     ),
+                  // Tela estreita: cards abaixo do nome e dos botões, na largura toda.
+                  if (estreito && embedActionsInTitleLine && !(showInactiveOnlyBadge || showProdutoBadge || showKitBadge || showReceitaBadge)) ...[
+                    if (isItem) _ItemInlineInfoPills(row: row),
+                    if (isDespesaVariavelCadastro) ...[
+                      const SizedBox(height: 6),
+                      _DespesaVariavelInlineInfoPills(row: row),
+                    ],
+                    if (isDespesaFixaCadastro && (despesaFixaCustoTxt?.trim().isNotEmpty ?? false)) ...[
+                      const SizedBox(height: 6),
+                      _InlineInfoPill(
+                        icon: Icons.payments_rounded,
+                        label: 'Custo',
+                        value: 'R\$ ${despesaFixaCustoTxt!.trim()}',
+                        colorScheme: cs,
+                        emphasize: true,
+                      ),
+                    ],
+                  ],
                   const SizedBox(height: 4),
                   if (isEmpresa) ...[
                     if (empresaRazao != null && empresaRazao.isNotEmpty)
@@ -4537,7 +4633,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, horizontal: true),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -5079,6 +5175,8 @@ class _RowActions extends StatelessWidget {
     required this.onDelete,
     this.onRefreshRequested,
     this.horizontal = true,
+    this.posicao,
+    this.posicaoNaLinha = false,
   });
 
   final CadastroDefinition definition;
@@ -5093,8 +5191,33 @@ class _RowActions extends StatelessWidget {
   /// false empilha os botões em coluna (fora do padrão; evite).
   final bool horizontal;
 
+  /// Posição do registro na lista exibida (ex.: "12 de 35"), em card contornado.
+  final String? posicao;
+
+  /// true: posição à esquerda dos botões, na mesma linha (listas de uma linha só,
+  /// como Marca); false: logo abaixo dos botões, sem tirar largura do nome.
+  final bool posicaoNaLinha;
+
   @override
   Widget build(BuildContext context) {
+    final botoes = _buildBotoes(context);
+    final posicao = this.posicao;
+    if (posicao == null) return botoes;
+    final badge = CountBadge(posicao, dense: true, outlined: true);
+    if (posicaoNaLinha) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [badge, const SizedBox(width: AppSpacing.sm), botoes],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [botoes, const SizedBox(height: 6), badge],
+    );
+  }
+
+  Widget _buildBotoes(BuildContext context) {
     final session = context.watch<AppSessionController>();
     final isEmpresa = definition.keyName == 'empresa';
     final canDelete = !(isEmpresa && !session.isSuperAdmin);
