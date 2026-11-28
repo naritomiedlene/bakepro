@@ -89,6 +89,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   // Controlador compartilhado entre o Scrollbar e a lista (no navegador o Scrollbar
   // não encontra a lista sozinho e gera erros no console).
   final ScrollController _listScrollController = ScrollController();
+
+  // Registro aberto para edição: fica em destaque ao voltar para a lista
+  // (salvando ou cancelando) até a próxima ação do usuário na lista.
+  Object? _destaqueRowId;
+  final GlobalKey _destaqueKey = GlobalKey(debugLabel: 'registroEmDestaque');
   // Kit: classificações da empresa logada (filtro da lista) e filtro selecionado (null = TODOS).
   List<Map<String, dynamic>> _kitClassificacoes = const [];
   int? _kitClassificacaoFiltroId;
@@ -803,8 +808,52 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _fornecedorSearchController.text = '';
       _fornecedorSearchQuery = '';
       _produtoCategoriaFiltroId = null;
-      _load();
+      _destaqueRowId = null;
+      // Outro cadastro: a lista começa do topo.
+      _load(keepScroll: false);
     }
+  }
+
+  /// Marca o registro aberto para edição. O destaque fica até a próxima ação
+  /// do usuário na lista (clique, toque ou rolagem) — ver [_limparDestaque].
+  void _marcarRegistroEditado(Map<String, dynamic> row) {
+    final id = row[widget.definition.idColumn];
+    if (id == null) return;
+    setState(() => _destaqueRowId = id);
+  }
+
+  /// De volta à lista: garante que o registro em destaque esteja visível
+  /// (cancelou sem recarregar ou a lista recarregou).
+  void _aoVoltarDaEdicao() {
+    if (!mounted || _destaqueRowId == null) return;
+    _restaurarPosicaoDaLista(null);
+  }
+
+  /// Tira o destaque sem recarregar a lista (só redesenha).
+  void _limparDestaque() {
+    if (!mounted || _destaqueRowId == null) return;
+    setState(() => _destaqueRowId = null);
+  }
+
+  bool _isRegistroEmDestaque(Map<String, dynamic> row) =>
+      _destaqueRowId != null && row[widget.definition.idColumn] == _destaqueRowId;
+
+  /// Depois de recarregar: volta a lista à posição em que estava e, se o
+  /// registro editado mudou de lugar (ex.: nome alterado), rola até ele.
+  void _restaurarPosicaoDaLista(double? offset) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_listScrollController.hasClients) return;
+      if (offset != null) {
+        final max = _listScrollController.position.maxScrollExtent;
+        _listScrollController.jumpTo(offset.clamp(0.0, max));
+      }
+      // Só rola se o registro não estiver todo visível (acima ou abaixo).
+      final ctx = _destaqueKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+        Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+      }
+    });
   }
 
   void _resetReceitaSearchIfNeeded() {
@@ -966,7 +1015,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _itemFilteredRows = _rows.where(matches).toList(growable: false);
   }
 
-  Future<void> _load() async {
+  /// Recarrega a lista. Com [keepScroll] (padrão), volta à posição de rolagem
+  /// em que o usuário estava — durante a recarga a lista dá lugar ao indicador
+  /// de carregamento e, sem isso, voltaria ao topo.
+  Future<void> _load({bool keepScroll = true}) async {
+    final offset = keepScroll && _listScrollController.hasClients ? _listScrollController.offset : null;
+    await _loadRows();
+    if (mounted) _restaurarPosicaoDaLista(offset);
+  }
+
+  Future<void> _loadRows() async {
     setState(() {
       _isLoading = true;
       _error = null;
@@ -1714,6 +1772,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   }
 
   Future<void> _openEdit(Map<String, dynamic> row) async {
+    try {
+      await _openEditInner(row);
+    } finally {
+      _aoVoltarDaEdicao();
+    }
+  }
+
+  Future<void> _openEditInner(Map<String, dynamic> row) async {
     // Permission safety: when editing users, admin da empresa (E) can only edit same empresa.
     if (widget.definition.keyName == 'usuario') {
       final session = context.read<AppSessionController>();
@@ -1727,6 +1793,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         }
       }
     }
+    // Ao voltar (salvando ou cancelando), o registro fica em destaque.
+    _marcarRegistroEditado(row);
     if (widget.definition.keyName == 'produto') {
       final id = row[widget.definition.idColumn];
       if (id is num) {
@@ -2753,7 +2821,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                               separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
                               itemBuilder: (context, i) {
                                 final row = visibleRows[i];
+                                final emDestaque = _isRegistroEmDestaque(row);
                                 return _RowCard(
+                                  key: emDestaque ? _destaqueKey : null,
+                                  highlighted: emDestaque,
                                   definition: widget.definition,
                                   row: row,
                                   kitImpostoPct: _empresaSetupImpostoPct,
@@ -2770,6 +2841,18 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           ],
         ),
       ),
+    );
+
+    // Destaque do registro editado: some na primeira ação do usuário na lista
+    // (clique/toque ou rolagem), só redesenhando — sem recarregar.
+    // Os cliques dentro do formulário de edição não chegam aqui (ficam na
+    // camada do formulário), então o destaque continua até voltar à lista.
+    content = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _limparDestaque(),
+      onPointerSignal: (_) => _limparDestaque(),
+      onPointerPanZoomStart: (_) => _limparDestaque(),
+      child: content,
     );
 
     // When returning from nested pages, the navigation path may not always hit
@@ -4044,6 +4127,7 @@ class _InlineInfoPill extends StatelessWidget {
 
 class _RowCard extends StatelessWidget {
   const _RowCard({
+    super.key,
     required this.definition,
     required this.row,
     required this.onEdit,
@@ -4052,10 +4136,14 @@ class _RowCard extends StatelessWidget {
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
     this.kitDeliveries = const [],
+    this.highlighted = false,
   });
 
   final CadastroDefinition definition;
   final Map<String, dynamic> row;
+
+  /// Registro que acabou de ser editado: borda laranja e fundo levemente tingido.
+  final bool highlighted;
 
   /// Kit: imposto e taxa motoboy exibidos no topo da lista (empresa logada).
   final num? kitImpostoPct;
@@ -4201,11 +4289,15 @@ class _RowCard extends StatelessWidget {
       );
     }
 
-    return DecoratedBox(
+    final destaque = AppDestaque.cor(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
       decoration: BoxDecoration(
-        color: cs.surface,
+        color: highlighted ? Color.alphaBlend(destaque.withValues(alpha: 0.10), cs.surface) : cs.surface,
         borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+        border: highlighted
+            ? Border.all(color: destaque, width: 1.5)
+            : Border.all(color: cs.outline.withValues(alpha: 0.14)),
       ),
       child: Padding(
         // More compact internal spacing so more cards fit on screen.
