@@ -676,13 +676,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final isNestedReceitaChildren = _contextReceitaId != null && (widget.definition.keyName == 'ingrediente' || widget.definition.keyName == 'material');
     if (isNestedReceitaChildren) return '/cadastros/receita';
 
-    // If the entity belongs to “Cadastro operacional”, default back to its index.
+    // If the entity belongs to “Cadastros operacionais”, default back to its index.
     // This only matters when there is no navigation stack (e.g., deep link or
     // route replacement). When opened from the index, we prefer pop().
     const basicCadastros = <String>{
       'empresa',
       'usuario',
       'marca',
+      'fornecedor',
       'unidade',
       'rateiodespesa',
       'despesavariavel',
@@ -2539,7 +2540,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     ? 'Menu de Compras'
                       : (_backLocation == '/cadastros/receita'
                           ? 'Lista de Receitas'
-                          : (_backLocation == '/cadastros-operacional' ? 'Menu de Cadastros operacional' : 'Menu de Cadastros básico')),
+                          : (_backLocation == '/cadastros-operacional' ? 'Menu de Cadastros operacionais' : 'Menu de Cadastros básicos')),
                 onPressed: () {
                   // Prefer pop to preserve state and let RouteObserver notify the
                   // previous screen (so lists refresh reliably). Fallback to go()

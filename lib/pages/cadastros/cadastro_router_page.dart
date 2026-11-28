@@ -89,7 +89,7 @@ class _UnauthorizedCadastro extends StatelessWidget {
 /// Página de índice para os cadastros operacionais.
 ///
 /// Mantém as entidades no mesmo namespace de rotas (`/cadastros/<entity>`),
-/// mas separa a navegação inicial (menu) do “Cadastro básico”.
+/// mas separa a navegação inicial (menu) dos “Cadastros básicos”.
 class CadastroOperacionalIndexPage extends StatelessWidget {
   const CadastroOperacionalIndexPage({super.key});
 
@@ -108,6 +108,7 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
       'empresa',
       'usuario',
       'marca',
+      'fornecedor',
       'unidade',
       'rateiodespesa',
       'despesavariavel',
@@ -161,7 +162,7 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
                 tooltip: 'Voltar para Home',
               ),
             ),
-            Text('Cadastro operacional', style: Theme.of(context).textTheme.headlineSmall),
+            Text('Cadastros operacionais', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Selecione um cadastro para listar, incluir, editar ou excluir registros.',
@@ -173,7 +174,7 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 children: [
                   ..._CadastrosSection(
-                    title: 'Operacional',
+                    title: 'Operacionais',
                     definitions: operationalCadastros,
                     basePath: '/cadastros-operacional',
                   ).buildChildren(context),
@@ -204,12 +205,13 @@ class _CadastrosIndex extends StatelessWidget {
       'empresa',
       'usuario',
       'marca',
+      'fornecedor',
       'unidade',
       'rateiodespesa',
       'despesavariavel',
       'categoria',
       'delivery',
-      // 'empresadelivery' fica somente em Cadastro operacional.
+      // 'empresadelivery' fica somente em Cadastros operacionais.
       'empresataxas',
     ];
     // Extra safety: some entities are internal/nested and should never be shown here.
@@ -240,7 +242,7 @@ class _CadastrosIndex extends StatelessWidget {
                 tooltip: 'Voltar para Home',
               ),
             ),
-            Text('Cadastros básico', style: Theme.of(context).textTheme.headlineSmall),
+            Text('Cadastros básicos', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Selecione um cadastro para listar, incluir, editar ou excluir registros.',
@@ -252,7 +254,7 @@ class _CadastrosIndex extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 children: [
                   ..._CadastrosSection(
-                    title: 'Básico',
+                    title: 'Básicos',
                     definitions: basicCadastrosList,
                   ).buildChildren(context),
                 ],

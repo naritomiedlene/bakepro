@@ -161,8 +161,7 @@ class Cadastros {
       table: 'fornecedor',
       idColumn: 'fornecedorid',
       scopedByEmpresa: true,
-      // Este cadastro aparece no menu de Compras (não no menu de Cadastros).
-      visibleInMenu: false,
+      // Aparece no menu de Cadastros básicos.
       displayColumns: ['nomefantasia', 'razaosocial', 'cnpj', 'cpf', 'status'],
       fields: [
         CadastroField(

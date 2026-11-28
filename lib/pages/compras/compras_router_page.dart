@@ -1,5 +1,3 @@
-import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
-import 'package:bakepro/pages/cadastros/generic_cadastro_list_page.dart';
 import 'package:bakepro/pages/compras/compra/compra_list_page.dart';
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
@@ -15,17 +13,12 @@ class ComprasRouterPage extends StatelessWidget {
     final resolved = (entity ?? '').trim();
     if (resolved.isEmpty) return const _ComprasIndex();
 
+    // Fornecedor passou para Cadastros básicos; link antigo leva para lá.
     if (resolved == 'fornecedor') {
-      final def = Cadastros.byKey('fornecedor');
-      if (def == null) return const _UnknownCompras(entity: 'fornecedor');
-
-      return GenericCadastroListPage(
-        definition: def,
-        backLocation: '/compras',
-        createForcedValues: const {'status': 'A'},
-        createHiddenColumns: const {'status'},
-        createReadOnlyColumns: const {'status'},
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go('/cadastros/fornecedor');
+      });
+      return const SizedBox.shrink();
     }
 
     if (resolved == 'compra') {
@@ -59,21 +52,16 @@ class _ComprasIndex extends StatelessWidget {
             Text('Compras', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Cadastros e rotinas de compras.',
+              'Rotinas de compras.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.35),
             ),
             const SizedBox(height: AppSpacing.md),
             Expanded(
-              child: ListView.separated(
+              child: ListView(
                 padding: EdgeInsets.zero,
-                itemCount: 2,
-                separatorBuilder: (context, index) => const SizedBox(height: AppSpacing.sm),
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return _ComprasCard(icon: Icons.local_shipping_rounded, title: 'Fornecedor', onTap: () => context.go('/compras/fornecedor'));
-                  }
-                  return _ComprasCard(icon: Icons.shopping_basket_rounded, title: 'Compra', onTap: () => context.go('/compras/compra'));
-                },
+                children: [
+                  _ComprasCard(icon: Icons.shopping_basket_rounded, title: 'Compra', onTap: () => context.go('/compras/compra')),
+                ],
               ),
             ),
           ],

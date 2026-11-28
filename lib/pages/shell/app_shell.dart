@@ -359,13 +359,13 @@ class _AppDrawer extends StatelessWidget {
                     const SizedBox(height: AppSpacing.xs),
                     _DrawerItem(
                       icon: Icons.inventory_2_outlined,
-                      label: 'Cadastros básico',
+                      label: 'Cadastros básicos',
                       selected: loc == AppRoutes.cadastros || loc.startsWith('${AppRoutes.cadastros}/'),
                       onTap: () => context.go(AppRoutes.cadastros),
                     ),
                     _DrawerItem(
                       icon: Icons.workspaces_outline,
-                      label: 'Cadastro operacional',
+                      label: 'Cadastros operacionais',
                       selected: loc.startsWith(AppRoutes.cadastrosOperacional),
                       onTap: () => context.go(AppRoutes.cadastrosOperacional),
                     ),
