@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
 import 'package:bakepro/services/kit_service.dart';
@@ -1813,40 +1814,28 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       value = num.tryParse(raw);
     }
 
-    return DropdownButtonFormField<num>(
-             // Menu de opções delimitado (fundo de card + cantos arredondados).
-             dropdownColor: AppDropdownStyle.menuColor(context),
-             borderRadius: AppDropdownStyle.menuRadius,
-             style: AppDropdownStyle.menuTextStyle(context),
+    // Combobox com busca: FKs podem ter muitas opções (itens, fornecedores...).
+    return SearchableSelectField<num>(
       autofocus: _autoFocusFor(f),
       value: value,
-      hint: Text(showNoAvailableItemsHint ? 'Nenhum item disponível' : 'Selecione...'),
-      items: options
+      hint: showNoAvailableItemsHint ? 'Nenhum item disponível' : (isLoading ? 'Carregando...' : 'Selecione...'),
+      options: options
           .map((row) {
             final id = row[fk.idColumn];
             if (id is! num) return null;
             final label = (row[fk.labelColumn] ?? id).toString();
-            return DropdownMenuItem<num>(value: id, child: Text(label, overflow: TextOverflow.ellipsis));
+            return SearchableOption<num>(value: id, label: label);
           })
-          .whereType<DropdownMenuItem<num>>()
+          .whereType<SearchableOption<num>>()
           .toList(growable: false),
       onChanged: (isLoading || readOnly || showNoAvailableItemsHint)
           ? null
           : (v) {
               _clearErrorOnUserInteraction();
-              _ctrls[f.column]!.text = v?.toString() ?? '';
+              _ctrls[f.column]!.text = v.toString();
 
               if (_isDespesaVariavel && f.column == 'itemid') {
-                final nextId = (v is num) ? v.toInt() : null;
-                if (nextId != null) {
-                  _loadDespesaVariavelItemDetails(nextId);
-                } else {
-                  setState(() {
-                    _dvItemRow = null;
-                    _dvMarcaNome = null;
-                    _dvUnidadeLabel = null;
-                  });
-                }
+                _loadDespesaVariavelItemDetails(v.toInt());
               }
               setState(() {});
             },

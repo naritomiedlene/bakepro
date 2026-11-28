@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/services/item_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -528,22 +529,16 @@ class _ImportedLineCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            DropdownButtonFormField<int>(
-              // Menu de opções delimitado (fundo de card + cantos arredondados).
-              dropdownColor: AppDropdownStyle.menuColor(context),
-              borderRadius: AppDropdownStyle.menuRadius,
-              style: AppDropdownStyle.menuTextStyle(context),
+            SearchableSelectField<int>(
               value: line.itemId,
-              isExpanded: true,
-              icon: Icon(Icons.keyboard_arrow_down_rounded, color: cs.onSurfaceVariant),
-              items: itemOptions
+              options: itemOptions
                   .map((r) {
                     final id = r['itemid'];
                     if (id is! num) return null;
                     final label = (r['nome'] ?? id).toString();
-                    return DropdownMenuItem<int>(value: id.toInt(), child: Text(label, overflow: TextOverflow.ellipsis));
+                    return SearchableOption<int>(value: id.toInt(), label: label);
                   })
-                  .whereType<DropdownMenuItem<int>>()
+                  .whereType<SearchableOption<int>>()
                   .toList(growable: false),
               onChanged: onChanged,
               decoration: const InputDecoration(labelText: 'De/Para *'),

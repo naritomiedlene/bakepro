@@ -1,4 +1,5 @@
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_item_import_sheet.dart';
@@ -550,29 +551,24 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                 ),
                 const SizedBox(height: AppSpacing.md),
               ],
-              DropdownButtonFormField<int>(
-                // Menu de opções delimitado (fundo de card + cantos arredondados).
-                dropdownColor: AppDropdownStyle.menuColor(context),
-                borderRadius: AppDropdownStyle.menuRadius,
-                style: AppDropdownStyle.menuTextStyle(context),
+              SearchableSelectField<int>(
                 // Cursor no primeiro campo ao abrir.
                 autofocus: true,
                 value: int.tryParse(_itemCtrl.text),
-                isExpanded: true,
-                icon: Icon(Icons.keyboard_arrow_down_rounded, color: cs.onSurfaceVariant),
-                items: _itemOptions
+                hint: _loadingOptions ? 'Carregando...' : 'Selecione...',
+                options: _itemOptions
                     .map((r) {
                       final id = r['itemid'];
                       if (id is! num) return null;
                       final label = (r['nome'] ?? id).toString();
-                      return DropdownMenuItem<int>(value: id.toInt(), child: Text(label, overflow: TextOverflow.ellipsis));
+                      return SearchableOption<int>(value: id.toInt(), label: label);
                     })
-                    .whereType<DropdownMenuItem<int>>()
+                    .whereType<SearchableOption<int>>()
                     .toList(growable: false),
                 onChanged: (_loadingOptions || _saving)
                     ? null
                     : (v) {
-                        _itemCtrl.text = v?.toString() ?? '';
+                        _itemCtrl.text = v.toString();
                         setState(() {});
                       },
                 decoration: InputDecoration(

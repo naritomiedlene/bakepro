@@ -47,6 +47,24 @@ String chaveOrdenacaoAlfabetica(String input) {
   return buf.toString().toLowerCase();
 }
 
+/// Minúsculas e sem acentos, trocando caractere por caractere: o resultado tem
+/// sempre o MESMO tamanho da entrada, então posições encontradas nele valem
+/// também no texto original (usado para destacar o trecho buscado).
+String semAcentoMinusculo(String input) {
+  const comAcento = 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ';
+  const semAcento = 'aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN';
+  final buf = StringBuffer();
+  for (final unit in input.codeUnits) {
+    final ch = String.fromCharCode(unit);
+    final i = comAcento.indexOf(ch);
+    final out = i >= 0 ? semAcento[i] : ch;
+    final lower = out.toLowerCase();
+    // toLowerCase pode mudar o tamanho em casos raros (ex.: 'İ'); mantém o original.
+    buf.write(lower.length == 1 ? lower : out);
+  }
+  return buf.toString();
+}
+
 @visibleForTesting
 bool isProbablySensitiveTextField(String column) {
   final c = column.toLowerCase();

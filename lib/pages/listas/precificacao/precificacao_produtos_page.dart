@@ -1,3 +1,4 @@
+import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'dart:math' as math;
 
@@ -776,23 +777,18 @@ class _CategoriaFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DropdownButtonFormField<int?>(
-             // Menu de opções delimitado (fundo de card + cantos arredondados).
-             dropdownColor: AppDropdownStyle.menuColor(context),
-             borderRadius: AppDropdownStyle.menuRadius,
-             style: AppDropdownStyle.menuTextStyle(context),
+    return SearchableSelectField<int?>(
       value: value,
       onChanged: loading ? null : onChanged,
-      isExpanded: true,
+      hint: loading ? 'Carregando categorias...' : 'TODOS',
       decoration: const InputDecoration(
         labelText: 'Categoria do produto',
         prefixIcon: Icon(Icons.filter_alt_outlined),
       ),
-      items: [
-        if (loading) const DropdownMenuItem<int?>(value: null, enabled: false, child: Text('Carregando categorias...')),
+      options: [
         // TODOS = todas as categorias (padrão).
-        if (!loading) const DropdownMenuItem<int?>(value: null, child: Text('TODOS')),
-        if (!loading) ...categorias.map((c) => DropdownMenuItem<int?>(value: c.id, child: Text(c.nome))),
+        if (!loading) const SearchableOption<int?>(value: null, label: 'TODOS'),
+        if (!loading) ...categorias.map((c) => SearchableOption<int?>(value: c.id, label: c.nome)),
       ],
     );
   }

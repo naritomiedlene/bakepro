@@ -1,4 +1,5 @@
 import 'package:bakepro/components/observacao_dialog.dart';
+import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
@@ -24,6 +25,18 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:bakepro/route_observer.dart';
 import 'package:provider/provider.dart';
+
+/// Campo dos filtros do topo (Tipo, Categoria, Classificação): sem borda, porque
+/// a caixa arredondada em volta já delimita o filtro.
+const _filtroSemBordaDecoration = InputDecoration(
+  isDense: true,
+  filled: false,
+  border: InputBorder.none,
+  enabledBorder: InputBorder.none,
+  focusedBorder: InputBorder.none,
+  disabledBorder: InputBorder.none,
+  contentPadding: EdgeInsets.symmetric(vertical: 12),
+);
 
 class GenericCadastroListPage extends StatefulWidget {
   const GenericCadastroListPage({
@@ -2346,25 +2359,20 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     Text('Classificação:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<int?>(
-                          // Menu de opções delimitado (fundo de card + cantos arredondados).
-                          dropdownColor: AppDropdownStyle.menuColor(context),
-                          borderRadius: AppDropdownStyle.menuRadius,
-                          style: AppDropdownStyle.menuTextStyle(context),
-                          value: _kitClassificacaoFiltroId,
-                          isExpanded: true,
-                          items: [
-                            const DropdownMenuItem<int?>(value: null, child: Text('TODOS')),
-                            for (final c in _kitClassificacoes)
-                              if (c['classificacaokitid'] is num)
-                                DropdownMenuItem<int?>(
-                                  value: (c['classificacaokitid'] as num).toInt(),
-                                  child: Text((c['nome'] ?? '').toString(), overflow: TextOverflow.ellipsis),
-                                ),
-                          ],
-                          onChanged: (v) => setState(() => _kitClassificacaoFiltroId = v),
-                        ),
+                      child: SearchableSelectField<int?>(
+                        decoration: _filtroSemBordaDecoration,
+                        hint: 'TODOS',
+                        value: _kitClassificacaoFiltroId,
+                        options: [
+                          const SearchableOption<int?>(value: null, label: 'TODOS'),
+                          for (final c in _kitClassificacoes)
+                            if (c['classificacaokitid'] is num)
+                              SearchableOption<int?>(
+                                value: (c['classificacaokitid'] as num).toInt(),
+                                label: (c['nome'] ?? '').toString(),
+                              ),
+                        ],
+                        onChanged: (v) => setState(() => _kitClassificacaoFiltroId = v),
                       ),
                     ),
                   ],
@@ -2405,28 +2413,19 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     Text('Categoria:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<int?>(
-                          // Menu de opções delimitado (fundo de card + cantos arredondados).
-                          dropdownColor: AppDropdownStyle.menuColor(context),
-                          borderRadius: AppDropdownStyle.menuRadius,
-                          style: AppDropdownStyle.menuTextStyle(context),
-                          // Se a categoria escolhida sumiu da lista, volta para TODOS.
-                          value: produtoCategorias.containsKey(_produtoCategoriaFiltroId) ? _produtoCategoriaFiltroId : null,
-                          isExpanded: true,
-                          items: [
-                            const DropdownMenuItem<int?>(value: null, child: Text('TODOS')),
-                            for (final c in produtoCategoriasOrdenadas)
-                              DropdownMenuItem<int?>(
-                                value: c.key,
-                                child: Text(c.value, overflow: TextOverflow.ellipsis),
-                              ),
-                          ],
-                          onChanged: (v) => setState(() {
-                            _produtoCategoriaFiltroId = v;
-                            _applyProdutoFilter();
-                          }),
-                        ),
+                      child: SearchableSelectField<int?>(
+                        decoration: _filtroSemBordaDecoration,
+                        hint: 'TODOS',
+                        // Se a categoria escolhida sumiu da lista, volta para TODOS.
+                        value: produtoCategorias.containsKey(_produtoCategoriaFiltroId) ? _produtoCategoriaFiltroId : null,
+                        options: [
+                          const SearchableOption<int?>(value: null, label: 'TODOS'),
+                          for (final c in produtoCategoriasOrdenadas) SearchableOption<int?>(value: c.key, label: c.value),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _produtoCategoriaFiltroId = v;
+                          _applyProdutoFilter();
+                        }),
                       ),
                     ),
                   ],
@@ -2455,28 +2454,23 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     Text('Tipo:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<int?>(
-                          // Menu de opções delimitado (fundo de card + cantos arredondados).
-                          dropdownColor: AppDropdownStyle.menuColor(context),
-                          borderRadius: AppDropdownStyle.menuRadius,
-                          style: AppDropdownStyle.menuTextStyle(context),
-                          value: _itemTipoFiltroId,
-                          isExpanded: true,
-                          items: [
-                            const DropdownMenuItem<int?>(value: null, child: Text('TODOS')),
-                            for (final t in _itemTipos)
-                              if (t['tipoitemid'] is num)
-                                DropdownMenuItem<int?>(
-                                  value: (t['tipoitemid'] as num).toInt(),
-                                  child: Text((t['nome'] ?? '').toString(), overflow: TextOverflow.ellipsis),
-                                ),
-                          ],
-                          onChanged: (v) => setState(() {
-                            _itemTipoFiltroId = v;
-                            _applyItemFilter();
-                          }),
-                        ),
+                      child: SearchableSelectField<int?>(
+                        decoration: _filtroSemBordaDecoration,
+                        hint: 'TODOS',
+                        value: _itemTipoFiltroId,
+                        options: [
+                          const SearchableOption<int?>(value: null, label: 'TODOS'),
+                          for (final t in _itemTipos)
+                            if (t['tipoitemid'] is num)
+                              SearchableOption<int?>(
+                                value: (t['tipoitemid'] as num).toInt(),
+                                label: (t['nome'] ?? '').toString(),
+                              ),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _itemTipoFiltroId = v;
+                          _applyItemFilter();
+                        }),
                       ),
                     ),
                   ],
