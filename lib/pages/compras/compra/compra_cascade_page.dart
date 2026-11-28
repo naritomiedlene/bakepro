@@ -199,7 +199,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(data.isEmpty ? 'Compra' : data, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                      Text(data.isEmpty ? 'Compra' : data, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)?.copyWith(fontWeight: FontWeight.w800)),
                       if (fornecedorNome.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(fornecedorNome, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -301,14 +301,10 @@ class CompraItemCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AppActionIconButton.edit(onPressed: onEdit),
-                const SizedBox(height: 6),
-                AppActionIconButton.delete(onPressed: onDelete),
-              ],
-            ),
+            // Padrão do app: lápis e lixeira em uma única linha.
+            AppActionIconButton.edit(onPressed: onEdit),
+            const SizedBox(width: 6),
+            AppActionIconButton.delete(onPressed: onDelete),
           ],
         ),
       ),

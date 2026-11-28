@@ -245,10 +245,22 @@ class GenericCadastroFormSheet extends StatefulWidget {
     this.forcedValues,
     this.hiddenColumns = const <String>{},
     this.readOnlyColumns = const <String>{},
+    this.prefillValues,
+    this.parentLabel,
   });
 
   final CadastroDefinition definition;
   final Map<String, dynamic>? initialRow;
+
+  /// Valores iniciais sugeridos (editáveis, ao contrário de [forcedValues]).
+  /// Ex.: o texto buscado no combobox vira o Nome fantasia do novo fornecedor.
+  final Map<String, dynamic>? prefillValues;
+
+  /// Cadastro aberto de dentro de outro formulário (ex.: "Item: Adesivo").
+  /// Mostra essa trilha acima do título, borda em destaque e o botão
+  /// "Salvar e selecionar" — para deixar claro que o usuário segue no
+  /// formulário de origem.
+  final String? parentLabel;
 
   /// Values that will always be applied on save (and can be used to prefill the UI).
   /// Useful for creating nested records like ingrediente where `receitaid` must be fixed.
@@ -898,6 +910,16 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       }
     }
 
+    // Valores sugeridos (ex.: texto buscado no combobox de origem).
+    final prefill = widget.prefillValues;
+    if (prefill != null) {
+      for (final entry in prefill.entries) {
+        final ctrl = _ctrls[entry.key];
+        final v = entry.value?.toString().trim() ?? '';
+        if (ctrl != null && ctrl.text.trim().isEmpty && v.isNotEmpty) ctrl.text = v;
+      }
+    }
+
     // NOTE: empresa auto-assign/lock for Usuario is handled reactively in didChangeDependencies.
 
     // Kick off FK option loads (if any).
@@ -1363,6 +1385,52 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     setState(() => _fkOptions[f.column] = rows);
   }
 
+  /// FKs que permitem cadastrar o registro referenciado sem sair do formulário,
+  /// no formato `cadastro.coluna`. Para liberar em outro campo, inclua aqui.
+  static const _inlineCreateFks = {'item.fornecedorid', 'item.marcaid'};
+
+  CadastroDefinition? _inlineCreateDefinitionFor(CadastroField f) {
+    final fk = f.fk;
+    if (fk == null || !_inlineCreateFks.contains('${widget.definition.keyName}.${f.column}')) return null;
+    return Cadastros.byTable(fk.table);
+  }
+
+  /// Abre o cadastro de [def] numa janela menor por cima deste formulário,
+  /// com [query] (texto buscado no combobox) como nome sugerido. Ao salvar,
+  /// inclui o novo registro nas opções do campo e devolve o id para o
+  /// combobox selecioná-lo. Devolve null se cancelado.
+  Future<num?> _createFkInline(CadastroField f, CadastroDefinition def, String query) async {
+    final fk = f.fk!;
+    final nomeOrigem = _ctrls['nome']?.text.trim() ?? '';
+    final parentLabel = nomeOrigem.isEmpty ? widget.definition.title : '${widget.definition.title}: $nomeOrigem';
+
+    final result = await showModalBottomSheet<Object?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      // Mais estreita que o formulário de origem, que segue visível (escurecido) atrás.
+      constraints: const BoxConstraints(maxWidth: 480),
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (_) => GenericCadastroFormSheet(
+        definition: def,
+        prefillValues: query.isEmpty ? null : {fk.labelColumn: query},
+        parentLabel: parentLabel,
+      ),
+    );
+    if (!mounted || result is! Map) return null;
+
+    final created = Map<String, dynamic>.from(result);
+    final id = created[fk.idColumn];
+    if (id is! num) return null;
+
+    // Inclui o novo registro nas opções (em ordem alfabética), sem recarregar.
+    final options = [...?_fkOptions[f.column], created]
+      ..sort((a, b) => semAcentoMinusculo('${a[fk.labelColumn] ?? ''}').compareTo(semAcentoMinusculo('${b[fk.labelColumn] ?? ''}')));
+    setState(() => _fkOptions[f.column] = options);
+    return id;
+  }
+
   bool _isStatusField(CadastroField f) => f.column.toLowerCase() == 'status';
 
   bool _isSenhaField(CadastroField f) {
@@ -1811,10 +1879,15 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       value = num.tryParse(raw);
     }
 
+    // Cadastro sem sair do formulário (ex.: Item -> "Cadastrar fornecedor").
+    final inlineCreateDef = readOnly ? null : _inlineCreateDefinitionFor(f);
+
     // Combobox com busca: FKs podem ter muitas opções (itens, fornecedores...).
     return SearchableSelectField<num>(
       autofocus: _autoFocusFor(f),
       value: value,
+      createLabel: inlineCreateDef == null ? null : 'Cadastrar ${inlineCreateDef.title.toLowerCase()}',
+      onCreate: inlineCreateDef == null ? null : (query) => _createFkInline(f, inlineCreateDef, query),
       hint: showNoAvailableItemsHint ? 'Nenhum item disponível' : (isLoading ? 'Carregando...' : 'Selecione...'),
       options: options
           .map((row) {
@@ -3224,14 +3297,19 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     final viewInsets = MediaQuery.viewInsetsOf(context);
     final newPrefix = _feminineKeyNames.contains(widget.definition.keyName) ? 'Nova' : 'Novo';
     final title = _isEdit ? 'Editar ${widget.definition.title}' : '$newPrefix ${widget.definition.title}';
+    // Aberto de dentro de outro formulário: borda e título em destaque.
+    final parentLabel = widget.parentLabel;
+    final isNested = parentLabel != null;
+    final destaque = AppDestaque.cor(context);
 
     return Padding(
       padding: EdgeInsets.only(left: AppSpacing.md, right: AppSpacing.md, bottom: viewInsets.bottom + AppSpacing.md, top: AppSpacing.md),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: cs.surface,
+          // Aninhado: fundo opaco um pouco mais claro, para se destacar do formulário de origem.
+          color: isNested ? Color.alphaBlend(cs.surfaceContainerHighest.withValues(alpha: 0.30), cs.surface) : cs.surface,
           borderRadius: BorderRadius.circular(AppRadius.xl),
-          border: Border.all(color: cs.outline.withValues(alpha: 0.16)),
+          border: isNested ? Border.all(color: destaque, width: 1.5) : Border.all(color: cs.outline.withValues(alpha: 0.16)),
         ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -3239,9 +3317,31 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (isNested)
+                // Trilha: de qual formulário este cadastro foi aberto.
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        parentLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 16, color: cs.onSurfaceVariant),
+                  ],
+                ),
               Row(
                 children: [
-                  Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: isNested
+                          ? AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)
+                          : Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'Fechar',
                     onPressed: _isSaving ? null : () => context.pop(false),
@@ -3297,6 +3397,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
               Row(
                 children: [
                   Expanded(
+                    // Aninhado: "Salvar e selecionar" precisa de mais espaço.
+                    flex: isNested ? 2 : 1,
                     child: OutlinedButton(
                       onPressed: _isSaving ? null : () => context.pop(false),
                       child: Text('Cancelar', style: TextStyle(color: cs.primary)),
@@ -3304,6 +3406,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
+                    flex: isNested ? 3 : 1,
                     child: FilledButton.icon(
                       onPressed: _isSaving ? null : _save,
                       icon: _isSaving
@@ -3313,7 +3416,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                               child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary),
                             )
                           : Icon(Icons.save_rounded, color: cs.onPrimary),
-                      label: Text(_isSaving ? 'Salvando…' : 'Salvar', style: TextStyle(color: cs.onPrimary)),
+                      label: Text(
+                        _isSaving ? 'Salvando…' : (isNested && !_isEdit ? 'Salvar e selecionar' : 'Salvar'),
+                        style: TextStyle(color: cs.onPrimary),
+                      ),
                     ),
                   ),
                 ],

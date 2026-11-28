@@ -490,7 +490,7 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
                         ),
                       ],
                     ),
-                    Text('Precificação de produtos', style: theme.textTheme.headlineSmall),
+                    Text('Precificação de produtos', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
                     const SizedBox(height: AppSpacing.sm),
                     _CategoriaFilter(
                       categorias: _categorias,

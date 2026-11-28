@@ -108,6 +108,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   // Marca: filtro pelo nome (filtra _rows em memória).
   final TextEditingController _marcaSearchController = TextEditingController();
   String _marcaSearchQuery = '';
+
+  // Fornecedor: filtro por nome fantasia, razão social, CNPJ ou CPF (em memória).
+  final TextEditingController _fornecedorSearchController = TextEditingController();
+  String _fornecedorSearchQuery = '';
   // Item: tipos (tabela tipoitem) para o filtro e tipo selecionado (null = TODOS).
   List<Map<String, dynamic>> _itemTipos = const [];
   int? _itemTipoFiltroId;
@@ -312,7 +316,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                               onEdit: () => _openEdit(row),
                               onDelete: () => _delete(row),
                               onRefreshRequested: _load,
-                              horizontal: false,
+                              horizontal: true,
                             ),
                           ],
                         ),
@@ -710,6 +714,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _produtoSearchController.addListener(_onProdutoSearchChanged);
     _itemSearchController.addListener(_onItemSearchChanged);
     _marcaSearchController.addListener(_onMarcaSearchChanged);
+    _fornecedorSearchController.addListener(_onFornecedorSearchChanged);
     // This page is used by many cadastros. For Receita, the filter must always
     // start blank when the user opens the cadastro list.
     _resetReceitaSearchIfNeeded();
@@ -780,6 +785,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _itemSearchController.dispose();
     _marcaSearchController.removeListener(_onMarcaSearchChanged);
     _marcaSearchController.dispose();
+    _fornecedorSearchController.removeListener(_onFornecedorSearchChanged);
+    _fornecedorSearchController.dispose();
     super.dispose();
   }
 
@@ -793,6 +800,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _resetItemSearchIfNeeded();
       _marcaSearchController.text = '';
       _marcaSearchQuery = '';
+      _fornecedorSearchController.text = '';
+      _fornecedorSearchQuery = '';
       _produtoCategoriaFiltroId = null;
       _load();
     }
@@ -844,6 +853,33 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final q = _marcaSearchController.text.trim();
     if (q == _marcaSearchQuery) return;
     setState(() => _marcaSearchQuery = q);
+  }
+
+  void _onFornecedorSearchChanged() {
+    if (widget.definition.keyName != 'fornecedor') return;
+    final q = _fornecedorSearchController.text.trim();
+    if (q == _fornecedorSearchQuery) return;
+    setState(() => _fornecedorSearchQuery = q);
+  }
+
+  /// Fornecedores que batem com o filtro: todas as palavras digitadas precisam
+  /// aparecer no nome fantasia, razão social, CNPJ ou CPF (sem diferenciar
+  /// maiúsculas/acentos). CNPJ/CPF também batem só pelos dígitos.
+  List<Map<String, dynamic>> get _fornecedorFilteredRows {
+    final tokens = semAcentoMinusculo(_fornecedorSearchQuery).split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    if (tokens.isEmpty) return _rows;
+    String digits(Object? v) => (v ?? '').toString().replaceAll(RegExp(r'\D'), '');
+    return _rows.where((r) {
+      final texto = semAcentoMinusculo(
+        [r['nomefantasia'], r['razaosocial'], r['cnpj'], r['cpf']].map((v) => v ?? '').join(' '),
+      );
+      final docs = '${digits(r['cnpj'])} ${digits(r['cpf'])}';
+      return tokens.every((t) {
+        if (texto.contains(t)) return true;
+        final d = t.replaceAll(RegExp(r'\D'), '');
+        return d.isNotEmpty && docs.contains(d);
+      });
+    }).toList(growable: false);
   }
 
   void _onItemSearchChanged() {
@@ -1015,7 +1051,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         // - Marca + TipoItem for the 2nd line
         // - Unidade to show "(gr)", "(ml)", etc on the 1st line
         // + unidade de compra (relatório PDF: "Qtde comprada 2,00 Kg").
-        select = '*, marca:marcaid(nome), tipoitem:tipoitemid(nome), unidade:unidadeid(unidade), compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade)';
+        // + fornecedor (nome fantasia) para o card da lista e o relatório PDF.
+        select = '*, marca:marcaid(nome), tipoitem:tipoitemid(nome), unidade:unidadeid(unidade), compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade), fornecedor:fornecedorid(nomefantasia)';
       } else if (shouldEmbedUnidadeForReceita) {
         select = '*, unidade:unidadeid(unidade)';
       } else if (shouldEmbedCategoriaForProduto) {
@@ -2076,6 +2113,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final isProduto = widget.definition.keyName == 'produto';
     final isItem = widget.definition.keyName == 'item';
     final isMarca = widget.definition.keyName == 'marca';
+    final isFornecedor = widget.definition.keyName == 'fornecedor';
     final isEmpresa = widget.definition.keyName == 'empresa';
     final isEmpresaDelivery = widget.definition.keyName == 'empresadelivery';
     final isKit = widget.definition.keyName == 'kit';
@@ -2140,7 +2178,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                 ? _rows
                                     .where((r) => (r['nome'] ?? '').toString().toLowerCase().contains(_marcaSearchQuery.toLowerCase()))
                                     .toList(growable: false)
-                                : _rows))));
+                                : (isFornecedor ? _fornecedorFilteredRows : _rows)))));
 
     // UX: when inside a nested context (e.g., Receita -> Ingredientes/Materiais)
     // we already show the count next to the section title. Avoid duplicating it
@@ -2280,6 +2318,54 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                         tooltip: 'Limpar filtro',
                         onPressed: () {
                           _marcaSearchController.text = '';
+                          FocusScope.of(context).unfocus();
+                        },
+                        icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant, size: 18),
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                        padding: EdgeInsets.zero,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+    // Fornecedor: mesmo visual do filtro de Marca.
+    final fornecedorFilterField = !isFornecedor
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.sm),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(AppRadius.xl),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 18, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _fornecedorSearchController,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: 'Filtrar por nome, razão social, CNPJ ou CPF',
+                          border: InputBorder.none,
+                          isDense: true,
+                          hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                    if (_fornecedorSearchQuery.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Limpar filtro',
+                        onPressed: () {
+                          _fornecedorSearchController.text = '';
                           FocusScope.of(context).unfocus();
                         },
                         icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant, size: 18),
@@ -2560,7 +2646,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                 _contextReceitaNome ?? 'Receita',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge,
+                style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge),
               ),
               const SizedBox(height: 2),
               Row(
@@ -2601,7 +2687,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                   Expanded(
                     child: Text(
                       title,
-                      style: isIngrediente ? Theme.of(context).textTheme.headlineMedium : Theme.of(context).textTheme.headlineSmall,
+                      // Título da tela em destaque (laranja, negrito).
+                      style: AppDestaque.tituloTela(
+                        context,
+                        isIngrediente ? Theme.of(context).textTheme.headlineMedium : Theme.of(context).textTheme.headlineSmall,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2638,6 +2728,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             produtoCategoriaFilterField,
             itemFilterField,
             marcaFilterField,
+            fornecedorFilterField,
             itemTipoFilterField,
             kitFilterField,
             const SizedBox(height: AppSpacing.xs),
@@ -3477,6 +3568,10 @@ class _ItemInlineInfoPills extends StatelessWidget {
     unidadeTxt ??= row['unidadeid']?.toString().trim();
     if (unidadeTxt == 'null' || (unidadeTxt?.isEmpty ?? true)) unidadeTxt = null;
 
+    // Fornecedor é opcional: sem fornecedor, o card não aparece.
+    String? fornecedorNome = _relatedStringField(row['fornecedor'], 'nomefantasia');
+    if (fornecedorNome == 'null') fornecedorNome = null;
+
     final rawCusto = row['custounitario'];
     final custoUnit = rawCusto is num ? rawCusto : num.tryParse(rawCusto?.toString() ?? '');
     final custoTxt = custoUnit == null ? null : 'R\$ ${_formatCurrencyPtBr(custoUnit, decimals: 4)}';
@@ -3486,6 +3581,7 @@ class _ItemInlineInfoPills extends StatelessWidget {
     if (unidadeTxt != null) pills.add(_InlineInfoPill(icon: Icons.straighten_rounded, label: 'Unid', value: unidadeTxt!, colorScheme: cs));
     if (marcaNome != null) pills.add(_InlineInfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marcaNome!, colorScheme: cs));
     if (tipoNome != null) pills.add(_InlineInfoPill(icon: Icons.category_rounded, label: 'Tipo', value: tipoNome!, colorScheme: cs));
+    if (fornecedorNome != null) pills.add(_InlineInfoPill(icon: Icons.local_shipping_rounded, label: 'Fornecedor', value: fornecedorNome, colorScheme: cs));
     if (custoTxt != null) pills.add(_InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: '$custoTxt$custoSuffix', colorScheme: cs, calculated: true));
 
     if (pills.isEmpty) return const SizedBox.shrink();
@@ -4348,7 +4444,8 @@ class _RowCard extends StatelessWidget {
             ),
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested),
+              // Padrão do app: lápis e lixeira em uma única linha.
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, horizontal: true),
             ],
           ],
         ),
@@ -4475,14 +4572,17 @@ class _RowCard extends StatelessWidget {
   }
 
   TextStyle? _titleStyle(BuildContext context, CadastroDefinition def) {
-    // Compact title style for denser lists.
+    // Nome do registro em destaque (laranja, 15px) para separá-lo das
+    // informações dos cards. O peso varia por cadastro.
     final base = Theme.of(context).textTheme.titleSmall;
     // Marca e Unidade: nome com peso normal (mais leve).
-    if (def.keyName == 'marca' || def.keyName == 'unidade') return base?.copyWith(fontWeight: FontWeight.normal);
-    if (def.keyName == 'rateiodespesa' || def.keyName == 'produto' || def.keyName == 'kit') {
-      return base?.copyWith(fontWeight: FontWeight.w700);
+    if (def.keyName == 'marca' || def.keyName == 'unidade') {
+      return AppDestaque.nomeRegistro(context, base, fontWeight: FontWeight.normal);
     }
-    return base;
+    if (def.keyName == 'rateiodespesa' || def.keyName == 'produto' || def.keyName == 'kit') {
+      return AppDestaque.nomeRegistro(context, base, fontWeight: FontWeight.w700);
+    }
+    return AppDestaque.nomeRegistro(context, base);
   }
 
   String? _subtitleText(CadastroDefinition def, Map<String, dynamic> row) {
@@ -4886,7 +4986,7 @@ class _RowActions extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     this.onRefreshRequested,
-    this.horizontal = false,
+    this.horizontal = true,
   });
 
   final CadastroDefinition definition;
@@ -4897,8 +4997,8 @@ class _RowActions extends StatelessWidget {
   /// so the parent list can reload fresh totals from the backend.
   final VoidCallback? onRefreshRequested;
 
-  /// When true, render actions in a single horizontal row (Edit + Delete)
-  /// to save vertical space.
+  /// Padrão do app (true): ações em uma única linha (Editar + Excluir).
+  /// false empilha os botões em coluna (fora do padrão; evite).
   final bool horizontal;
 
   @override

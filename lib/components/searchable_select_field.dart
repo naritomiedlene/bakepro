@@ -28,6 +28,12 @@ class SearchableOption<T> {
 ///
 /// [onChanged] nulo desabilita o campo. [value] que não estiver em [options]
 /// é tratado como "nada selecionado" (mostra [hint]).
+///
+/// Cadastro sem sair da tela: com [onCreate] e [createLabel], o rodapé da lista
+/// mostra "+ [createLabel]" (com busca digitada: `[createLabel] "texto"`).
+/// [onCreate] recebe o texto buscado e devolve o valor do registro criado (ou
+/// null se cancelado); quem chama deve incluí-lo em [options] antes de
+/// devolvê-lo, e o campo então o seleciona via [onChanged].
 class SearchableSelectField<T> extends StatefulWidget {
   const SearchableSelectField({
     super.key,
@@ -40,7 +46,15 @@ class SearchableSelectField<T> extends StatefulWidget {
     this.searchThreshold = 8,
     this.searchHint = 'Digite para buscar...',
     this.emptyText = 'Nenhuma opção disponível',
+    this.createLabel,
+    this.onCreate,
   });
+
+  /// Texto da ação de cadastrar (ex.: "Cadastrar fornecedor"). Requer [onCreate].
+  final String? createLabel;
+
+  /// Abre o cadastro do novo registro; devolve o valor criado ou null.
+  final Future<T?> Function(String query)? onCreate;
 
   final List<SearchableOption<T>> options;
   final T? value;
@@ -120,6 +134,7 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
           searchHint: widget.searchHint,
           emptyText: widget.emptyText,
           title: sheet ? title : null,
+          createLabel: widget.onCreate != null ? widget.createLabel : null,
         );
 
     setState(() => _isOpen = true);
@@ -149,6 +164,15 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
     }
     if (!mounted) return;
     setState(() => _isOpen = false);
+
+    // "Cadastrar ...": abre o cadastro e seleciona o registro criado.
+    if (result != null && result.create) {
+      final created = await widget.onCreate?.call(result.query);
+      if (!mounted) return;
+      if (created != null) widget.onChanged?.call(created);
+      _focusNode.requestFocus();
+      return;
+    }
 
     if (result != null && result.hasValue) widget.onChanged?.call(result.value as T);
     if (result != null && result.moveNext) {
@@ -220,14 +244,28 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
 }
 
 class _SelectResult<T> {
-  const _SelectResult.value(this.value, {this.moveNext = false}) : hasValue = true;
+  const _SelectResult.value(this.value, {this.moveNext = false})
+      : hasValue = true,
+        create = false,
+        query = '';
   const _SelectResult.none({this.moveNext = false})
       : hasValue = false,
-        value = null;
+        value = null,
+        create = false,
+        query = '';
+  const _SelectResult.create(this.query)
+      : hasValue = false,
+        value = null,
+        moveNext = false,
+        create = true;
 
   final bool hasValue;
   final T? value;
   final bool moveNext;
+
+  /// Pediu para cadastrar um novo registro (com o texto buscado em [query]).
+  final bool create;
+  final String query;
 }
 
 /// Rota do menu em tela larga: painel posicionado abaixo (ou acima) do campo.
@@ -315,6 +353,7 @@ class _SearchableSelectPanel<T> extends StatefulWidget {
     required this.searchHint,
     required this.emptyText,
     this.title,
+    this.createLabel,
   });
 
   final List<SearchableOption<T>> options;
@@ -324,6 +363,7 @@ class _SearchableSelectPanel<T> extends StatefulWidget {
   final String searchHint;
   final String emptyText;
   final String? title;
+  final String? createLabel;
 
   @override
   State<_SearchableSelectPanel<T>> createState() => _SearchableSelectPanelState<T>();
@@ -420,8 +460,14 @@ class _SearchableSelectPanelState<T> extends State<_SearchableSelectPanel<T>> {
 
   void _choose(_Match<T> m, {bool moveNext = false}) => _close(_SelectResult<T>.value(m.option.value, moveNext: moveNext));
 
+  void _create() => _close(_SelectResult<T>.create(_query.text.trim()));
+
   void _chooseHighlighted({bool moveNext = false}) {
-    if (_filtered.isEmpty) return;
+    if (_filtered.isEmpty) {
+      // Busca sem resultado + Enter: vai direto para o cadastro.
+      if (!moveNext && widget.createLabel != null && _hasQuery) _create();
+      return;
+    }
     _choose(_filtered[_highlight.clamp(0, _filtered.length - 1)], moveNext: moveNext);
   }
 
@@ -582,7 +628,39 @@ class _SearchableSelectPanelState<T> extends State<_SearchableSelectPanel<T>> {
             ),
           ],
           Flexible(child: list),
+          if (widget.createLabel case final createLabel?) _buildCreateAction(context, createLabel),
         ],
+      ),
+    );
+  }
+
+  /// Rodapé "+ Cadastrar ..." (com o texto buscado entre aspas, se houver).
+  Widget _buildCreateAction(BuildContext context, String createLabel) {
+    final cs = Theme.of(context).colorScheme;
+    final accent = AppDestaque.cor(context);
+    final query = _query.text.trim();
+    final label = query.isEmpty ? createLabel : '$createLabel "$query"';
+    return DecoratedBox(
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outline.withValues(alpha: 0.25)))),
+      child: InkWell(
+        onTap: _create,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12),
+          child: Row(
+            children: [
+              Icon(Icons.add_rounded, size: 20, color: accent),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: accent, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

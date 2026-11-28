@@ -169,7 +169,7 @@ class _CompraListPageState extends State<CompraListPage> {
               children: [
                 IconButton(onPressed: () => context.go('/compras'), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar'),
                 const SizedBox(width: AppSpacing.sm),
-                Expanded(child: Text('Compras', style: Theme.of(context).textTheme.headlineSmall)),
+                Expanded(child: Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall))),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),

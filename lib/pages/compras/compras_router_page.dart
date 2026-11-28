@@ -49,7 +49,7 @@ class _ComprasIndex extends StatelessWidget {
                 tooltip: 'Voltar para Home',
               ),
             ),
-            Text('Compras', style: Theme.of(context).textTheme.headlineSmall),
+            Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Rotinas de compras.',

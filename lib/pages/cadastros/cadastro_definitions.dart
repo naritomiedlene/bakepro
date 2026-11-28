@@ -435,6 +435,14 @@ class Cadastros {
           required: true,
           fk: CadastroForeignKey(table: 'marca', idColumn: 'marcaid', labelColumn: 'nome', scopedByEmpresa: true),
         ),
+        // Fornecedor habitual do item (opcional); FK para `fornecedor`.
+        CadastroField(
+          column: 'fornecedorid',
+          label: 'Fornecedor',
+          type: CadastroFieldType.number,
+          required: false,
+          fk: CadastroForeignKey(table: 'fornecedor', idColumn: 'fornecedorid', labelColumn: 'nomefantasia', scopedByEmpresa: true),
+        ),
         CadastroField(
           column: 'unidadeid',
           label: 'Unidade de uso',

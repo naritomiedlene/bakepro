@@ -210,7 +210,7 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
                 const SizedBox(width: AppSpacing.sm),
                 // Mesmo padrão da tela do kit: título fixo (fora da rolagem) com o nome
                 // do produto, para ele continuar visível quando o card sai da tela.
-                Expanded(child: Text(_tituloComNome('Produto', _produto), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+                Expanded(child: Text(_tituloComNome('Produto', _produto), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800))),
                 const SizedBox(width: AppSpacing.sm),
                 OutlinedButton.icon(
                   onPressed: _loading ? null : _load,

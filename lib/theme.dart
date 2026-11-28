@@ -168,6 +168,29 @@ class AppDropdownStyle {
       Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface);
 }
 
+/// Destaque em laranja (tom do logo) para o que identifica a tela e o registro:
+/// - título da tela (ex.: "Item", "Fornecedor");
+/// - nome do registro nas listas (ex.: "Adesivo (Unid)").
+/// Diferente do salmão da cor principal (rótulos dos cards, "Unid:", "Marca:"),
+/// para o nome não se misturar às informações. No tema claro, um laranja mais
+/// escuro para manter contraste sobre o fundo branco.
+class AppDestaque {
+  static const light = Color(0xFFB5531A);
+  static const dark = Color(0xFFF0954F);
+
+  static Color cor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? dark : light;
+
+  /// Título da tela: laranja e negrito, mantendo o tamanho do [base].
+  static TextStyle? tituloTela(BuildContext context, TextStyle? base) =>
+      base?.copyWith(color: cor(context), fontWeight: FontWeight.w700);
+
+  /// Nome do registro na lista: laranja e um pouco maior (15px). O peso é
+  /// decidido pela tela (padrão: seminegrito).
+  static TextStyle? nomeRegistro(BuildContext context, TextStyle? base, {FontWeight fontWeight = FontWeight.w600}) =>
+      base?.copyWith(color: cor(context), fontSize: 15, fontWeight: fontWeight);
+}
+
 /// Ícones padronizados do app.
 class AppIcons {
   /// Ícone de todo card de valor calculado (papel com "$"), junto do fundo ameixa
@@ -299,6 +322,11 @@ ThemeData get lightTheme => ThemeData(
     ),
   ),
   textTheme: _buildTextTheme(Brightness.light),
+  inputDecorationTheme: _buildInputDecorationTheme(
+    primary: LightModeColors.lightPrimary,
+    error: LightModeColors.lightError,
+    disabled: LightModeColors.lightOnSurfaceVariant,
+  ),
 );
 
 /// Dark theme with good contrast and readability
@@ -357,7 +385,33 @@ ThemeData get darkTheme => ThemeData(
     ),
   ),
   textTheme: _buildTextTheme(Brightness.dark),
+  inputDecorationTheme: _buildInputDecorationTheme(
+    primary: DarkModeColors.darkPrimary,
+    error: DarkModeColors.darkError,
+    disabled: DarkModeColors.darkOnSurfaceVariant,
+  ),
 );
+
+/// Rótulo dos campos (inclusão/edição) em destaque quando flutua acima do
+/// conteúdo: cor principal + seminegrito, para separar visualmente o rótulo
+/// do valor digitado/selecionado. Mantém a cor de erro e o tom apagado quando
+/// desabilitado. Com o campo vazio, o rótulo dentro do campo segue o padrão.
+InputDecorationTheme _buildInputDecorationTheme({
+  required Color primary,
+  required Color error,
+  required Color disabled,
+}) {
+  return InputDecorationTheme(
+    floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+      final color = states.contains(WidgetState.error)
+          ? error
+          : states.contains(WidgetState.disabled)
+              ? disabled
+              : primary;
+      return TextStyle(color: color, fontWeight: FontWeight.w600, letterSpacing: 0.2);
+    }),
+  );
+}
 
 /// Build text theme using Inter font family
 TextTheme _buildTextTheme(Brightness brightness) {

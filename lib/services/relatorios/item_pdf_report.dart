@@ -108,9 +108,11 @@ class ItemPdfReport {
       headers: const [
         'Item',
         'Marca',
+        'Fornecedor',
         'Unidade de compra',
-        'Qtde de embalagens',
-        'Itens por embalagem',
+        // "embal." abreviado: valores pequenos (< 1000), colunas estreitas.
+        'Qtde de embal.',
+        'Itens por embal.',
         'Qtde de conteúdo por item',
         'Qtde comprada',
         'Fator de conversão',
@@ -130,6 +132,7 @@ class ItemPdfReport {
                 [
                   (r['nome'] ?? '').toString().trim(),
                   rel(r['marca'], 'nome') ?? '-',
+                  rel(r['fornecedor'], 'nomefantasia') ?? '-',
                   rel(r['compraunidade'], 'unidade') ?? '-',
                   inteiro(r['qtdembalagem']),
                   inteiro(r['qtditemporembalagem']),
@@ -145,22 +148,24 @@ class ItemPdfReport {
             ],
           ),
       ],
-      // Texto à esquerda (Item, Marca, unidades); números à direita.
-      colunasEsquerda: const {0, 1, 2, 10},
-      // Larguras para caber em uma linha: custo ("R$ 0,1500/Grama"), data e
-      // os cabeçalhos de embalagem; as demais colunas usam o padrão (1).
+      // Texto à esquerda (Item, Marca, Fornecedor, unidades); números à direita.
+      colunasEsquerda: const {0, 1, 2, 3, 11},
+      // Larguras para caber em uma linha: custo ("R$ 0,1500/Grama") e data
+      // ("dd/mm/aaaa"); as colunas de embalagem (cabeçalho abreviado) ficam
+      // estreitas e o espaço vai para a data. As demais usam o padrão (1).
       larguras: {
         0: const pw.FlexColumnWidth(1.45),
         1: const pw.FlexColumnWidth(1.1),
-        3: const pw.FlexColumnWidth(1.4),
-        4: const pw.FlexColumnWidth(1.25),
-        5: const pw.FlexColumnWidth(1.25),
-        6: const pw.FlexColumnWidth(1.3),
-        7: const pw.FlexColumnWidth(1.25),
-        8: const pw.FlexColumnWidth(1.4),
-        9: const pw.FlexColumnWidth(1.35),
-        11: const pw.FlexColumnWidth(1.85),
-        12: const pw.FlexColumnWidth(1.3),
+        2: const pw.FlexColumnWidth(1.3),
+        4: const pw.FlexColumnWidth(0.95),
+        5: const pw.FlexColumnWidth(0.95),
+        6: const pw.FlexColumnWidth(1.25),
+        7: const pw.FlexColumnWidth(1.3),
+        8: const pw.FlexColumnWidth(1.25),
+        9: const pw.FlexColumnWidth(1.4),
+        10: const pw.FlexColumnWidth(1.35),
+        12: const pw.FlexColumnWidth(1.85),
+        13: const pw.FlexColumnWidth(1.75),
       },
       mensagemVazio: 'Nenhum item encontrado para o filtro selecionado.',
     );

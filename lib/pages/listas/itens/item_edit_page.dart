@@ -95,7 +95,7 @@ class _ItemEditPageState extends State<ItemEditPage> {
                   tooltip: 'Voltar',
                 ),
                 const SizedBox(width: AppSpacing.xs),
-                Expanded(child: Text('Editar Item #${widget.itemId}', style: theme.textTheme.headlineSmall)),
+                Expanded(child: Text('Editar Item #${widget.itemId}', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall))),
                 IconButton(
                   tooltip: 'Recarregar',
                   onPressed: _loading ? null : _load,

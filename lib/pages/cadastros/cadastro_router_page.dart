@@ -162,7 +162,7 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
                 tooltip: 'Voltar para Home',
               ),
             ),
-            Text('Cadastros operacionais', style: Theme.of(context).textTheme.headlineSmall),
+            Text('Cadastros operacionais', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Selecione um cadastro para listar, incluir, editar ou excluir registros.',
@@ -242,7 +242,7 @@ class _CadastrosIndex extends StatelessWidget {
                 tooltip: 'Voltar para Home',
               ),
             ),
-            Text('Cadastros básicos', style: Theme.of(context).textTheme.headlineSmall),
+            Text('Cadastros básicos', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Selecione um cadastro para listar, incluir, editar ou excluir registros.',

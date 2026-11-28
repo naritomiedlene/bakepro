@@ -97,7 +97,7 @@ class _PrecoVendaProdutoPageState extends State<PrecoVendaProdutoPage> {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              Text('Preço de venda', style: theme.textTheme.headlineSmall),
+              Text('Preço de venda', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
               const SizedBox(height: AppSpacing.xs),
               Text(widget.nome, style: theme.textTheme.titleMedium?.copyWith(color: cs.onSurfaceVariant)),
               const SizedBox(height: AppSpacing.md),

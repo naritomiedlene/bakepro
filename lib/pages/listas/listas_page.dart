@@ -29,7 +29,7 @@ class ListasPage extends StatelessWidget {
                 tooltip: 'Voltar para Home',
               ),
             ),
-            Text('Listas', style: theme.textTheme.headlineSmall),
+            Text('Listas', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Selecione uma lista para visualizar informações.',

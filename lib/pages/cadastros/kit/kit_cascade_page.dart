@@ -523,7 +523,7 @@ class _KitCascadePageState extends State<KitCascadePage> {
                 const SizedBox(width: AppSpacing.sm),
                 // Título fixo (fora da rolagem) com o nome do kit, para ele continuar
                 // visível quando o card do kit sai da tela.
-                Expanded(child: Text(_tituloComNome('Kit', _kit), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+                Expanded(child: Text(_tituloComNome('Kit', _kit), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800))),
                 const SizedBox(width: AppSpacing.sm),
                 OutlinedButton.icon(
                   onPressed: _loading ? null : _load,

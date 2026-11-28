@@ -437,7 +437,7 @@ class _ItensTablePageState extends State<ItensTablePage> {
             ),
             Row(
               children: [
-                Expanded(child: Text('Itens', style: theme.textTheme.headlineSmall)),
+                Expanded(child: Text('Itens', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall))),
                 StackedListActions(isLoading: _loading, onRefresh: _load),
               ],
             ),
