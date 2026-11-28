@@ -1,4 +1,5 @@
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
@@ -22,7 +23,12 @@ class KitCascadePage extends StatefulWidget {
   State<KitCascadePage> createState() => _KitCascadePageState();
 }
 
-class _KitCascadePageState extends State<KitCascadePage> {
+class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMixin {
+  // Produtos e embalagens ficam em tabelas diferentes (ids podem coincidir):
+  // o destaque usa um id com prefixo.
+  static String _idProduto(Map<String, dynamic> row) => 'produto:${row['kitprodutoid']}';
+  static String _idEmbalagem(Map<String, dynamic> row) => 'embalagem:${row['kitembalagemid']}';
+
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _kit;
@@ -84,7 +90,9 @@ class _KitCascadePageState extends State<KitCascadePage> {
     _load();
   }
 
-  Future<void> _load() async {
+  /// [silent]: recarga "no lugar" (sem o indicador de carregamento, que fazia
+  /// a tela piscar e voltar ao topo) — usada depois de incluir/editar/excluir.
+  Future<void> _load({bool silent = false}) async {
     final kitId = widget.kitId;
     if (kitId == null) {
       setState(() {
@@ -94,8 +102,9 @@ class _KitCascadePageState extends State<KitCascadePage> {
       return;
     }
 
+    final showSpinner = !silent || _kit == null || _error != null;
     setState(() {
-      _loading = true;
+      if (showSpinner) _loading = true;
       _error = null;
     });
 
@@ -341,7 +350,7 @@ class _KitCascadePageState extends State<KitCascadePage> {
       backgroundColor: Colors.transparent,
       builder: (context) => GenericCadastroFormSheet(definition: def, initialRow: row),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
   }
 
   Future<void> _addKitProduto() async {
@@ -361,13 +370,15 @@ class _KitCascadePageState extends State<KitCascadePage> {
         readOnlyColumns: const {'kitid'},
       ),
     );
-    if (res != null) await _load();
+    if (res != null) await _load(silent: true);
   }
 
   Future<void> _editKitProduto(Map<String, dynamic> row) async {
     final def = Cadastros.byKey('kitproduto');
     final kitId = widget.kitId;
     if (def == null || kitId == null) return;
+    // Ao voltar (salvando ou cancelando), o produto fica em destaque.
+    marcarRegistroEditado(_idProduto(row));
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -382,7 +393,8 @@ class _KitCascadePageState extends State<KitCascadePage> {
         readOnlyColumns: const {'kitid'},
       ),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
+    mostrarRegistroEditado();
   }
 
   Future<void> _deleteKitProduto(Map<String, dynamic> row) async {
@@ -410,7 +422,7 @@ class _KitCascadePageState extends State<KitCascadePage> {
     try {
       await SupabaseService.delete('kitproduto', filters: {'kitprodutoid': id});
       if (!mounted) return;
-      await _load();
+      await _load(silent: true);
     } catch (e) {
       debugPrint('Delete kitproduto failed: $e');
       if (!mounted) return;
@@ -435,13 +447,15 @@ class _KitCascadePageState extends State<KitCascadePage> {
         readOnlyColumns: const {'kitid'},
       ),
     );
-    if (res != null) await _load();
+    if (res != null) await _load(silent: true);
   }
 
   Future<void> _editKitEmbalagem(Map<String, dynamic> row) async {
     final def = Cadastros.byKey('kitembalagem');
     final kitId = widget.kitId;
     if (def == null || kitId == null) return;
+    // Ao voltar (salvando ou cancelando), a embalagem fica em destaque.
+    marcarRegistroEditado(_idEmbalagem(row));
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -456,7 +470,8 @@ class _KitCascadePageState extends State<KitCascadePage> {
         readOnlyColumns: const {'kitid'},
       ),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
+    mostrarRegistroEditado();
   }
 
   Future<void> _deleteKitEmbalagem(Map<String, dynamic> row) async {
@@ -484,7 +499,7 @@ class _KitCascadePageState extends State<KitCascadePage> {
     try {
       await SupabaseService.delete('kitembalagem', filters: {'kitembalagemid': id});
       if (!mounted) return;
-      await _load();
+      await _load(silent: true);
     } catch (e) {
       debugPrint('Delete kitembalagem failed: $e');
       if (!mounted) return;
@@ -539,7 +554,7 @@ class _KitCascadePageState extends State<KitCascadePage> {
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                       ? _ErrorPanel(message: _error!, onRetry: _load)
-                      : ListView(
+                      : envolverListaComLimpeza(ListView(
                           children: [
                              _KitHeaderCard(
                                kit: _kit ?? const {},
@@ -570,9 +585,14 @@ class _KitCascadePageState extends State<KitCascadePage> {
                             if (_kitProdutos.isEmpty)
                               _EmptyInlineCard(message: 'Nenhum produto adicionado a este kit.')
                             else
-                              ..._kitProdutos.map((row) => Padding(
+                              for (final (i, row) in _kitProdutos.indexed)
+                                  Padding(
                                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                                     child: _KitChildCard(
+                                      key: chaveDoRegistro(_idProduto(row)),
+                                      posicao: i + 1,
+                                      total: _kitProdutos.length,
+                                      destaque: registroEmDestaque(_idProduto(row)),
                                       icon: Icons.local_offer_rounded,
                                       title: ((row['produto'] as Map?)?['nome'] ?? row['produtoid'] ?? 'Produto').toString(),
                                       titleTrailing: () {
@@ -619,7 +639,7 @@ class _KitCascadePageState extends State<KitCascadePage> {
                                       onEdit: () => _editKitProduto(row),
                                       onDelete: () => _deleteKitProduto(row),
                                     ),
-                                  )),
+                                  ),
                             const SizedBox(height: AppSpacing.lg),
                             _SectionHeader(
                               title: 'Embalagens do Kit',
@@ -640,9 +660,14 @@ class _KitCascadePageState extends State<KitCascadePage> {
                             if (_kitEmbalagens.isEmpty)
                               _EmptyInlineCard(message: 'Nenhuma embalagem adicionada a este kit.')
                             else
-                              ..._kitEmbalagens.map((row) => Padding(
+                              for (final (i, row) in _kitEmbalagens.indexed)
+                                  Padding(
                                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                                     child: _KitChildCard(
+                                      key: chaveDoRegistro(_idEmbalagem(row)),
+                                      posicao: i + 1,
+                                      total: _kitEmbalagens.length,
+                                      destaque: registroEmDestaque(_idEmbalagem(row)),
                                       icon: Icons.inventory_2_rounded,
                                       title: ((row['item'] as Map?)?['nome'] ?? row['itemid'] ?? 'Item').toString(),
                                       secondaryLine: _formatCustoUnitario(row['item']),
@@ -652,9 +677,9 @@ class _KitCascadePageState extends State<KitCascadePage> {
                                       onEdit: () => _editKitEmbalagem(row),
                                       onDelete: () => _deleteKitEmbalagem(row),
                                     ),
-                                  )),
+                                  ),
                           ],
-                        ),
+                        )),
             ),
           ],
         ),
@@ -923,6 +948,10 @@ class _ProdutoMetrics {
 
 class _KitChildCard extends StatelessWidget {
   const _KitChildCard({
+    super.key,
+    this.posicao,
+    this.total,
+    this.destaque = false,
     required this.icon,
     required this.title,
     required this.quantity,
@@ -951,6 +980,13 @@ class _KitChildCard extends StatelessWidget {
   final List<Widget> titleTrailing;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+
+  /// Posição na lista da seção ("1 de 3"); null = não mostrar.
+  final int? posicao;
+  final int? total;
+
+  /// Registro que acabou de ser editado: borda laranja até a próxima ação.
+  final bool destaque;
 
   @override
   Widget build(BuildContext context) {
@@ -989,12 +1025,12 @@ class _KitChildCard extends StatelessWidget {
             ],
           );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
-      ),
+    final posicao = this.posicao;
+    final total = this.total;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
+      decoration: registroCardDecoration(context, destaque: destaque),
       child: Padding(
         padding: AppSpacing.paddingLg,
         child: Column(
@@ -1030,7 +1066,7 @@ class _KitChildCard extends StatelessWidget {
                                     title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                                    style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium, fontWeight: FontWeight.w800),
                                   ),
                                 ),
                                 if (titleTrailing.isNotEmpty) ...[
@@ -1046,6 +1082,12 @@ class _KitChildCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: AppSpacing.sm),
+                          // Posição na mesma linha, à esquerda dos botões: a linha
+                          // de baixo (métricas) ocupa a largura toda do card.
+                          if (posicao != null && total != null) ...[
+                            PosicaoBadge(posicao: posicao, total: total),
+                            const SizedBox(width: AppSpacing.sm),
+                          ],
                           AppActionIconButton.edit(onPressed: onEdit),
                           const SizedBox(width: 6),
                           AppActionIconButton.delete(onPressed: onDelete),

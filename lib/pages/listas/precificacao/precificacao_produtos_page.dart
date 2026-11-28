@@ -112,7 +112,10 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
     if (_loadingCategorias || _loadingList) _load();
   }
 
-  Future<void> _load() async {
+  /// [silent]: recarga "no lugar" — o produto atual continua na tela, sem o
+  /// indicador de carregamento (que fazia a tela piscar e podia voltar o
+  /// paginador ao 1º produto). Usada ao voltar do preço de venda / produto.
+  Future<void> _load({bool silent = false}) async {
     final empresaId = context.read<AppSessionController>().empresaId;
     if (empresaId == null) {
       setState(() {
@@ -125,7 +128,7 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
 
     setState(() {
       _loadingCategorias = _categorias.isEmpty;
-      _loadingList = true;
+      if (!silent || _rows.isEmpty || _error != null) _loadingList = true;
       _error = null;
     });
 
@@ -585,6 +588,8 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
 
                                       Future<void> onEditProduto(_ProdutoPrecificacaoRow r) async {
                                         await context.push('${AppRoutes.cadastros}/produto/${r.produtoId}');
+                                        // O produto pode ter mudado (receitas, quantidades): recarrega no lugar.
+                                        if (mounted) await _load(silent: true);
                                       }
 
                                       Future<void> onEditPrecoVenda(_ProdutoPrecificacaoRow r) async {
@@ -600,7 +605,7 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
                                             'valorVendaInicial': r.valorVendaDefinido,
                                           },
                                         );
-                                        if (didSave == true && mounted) await _load();
+                                        if (didSave == true && mounted) await _load(silent: true);
                                       }
 
                                       return Padding(

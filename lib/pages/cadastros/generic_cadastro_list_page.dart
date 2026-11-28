@@ -1,4 +1,5 @@
 import 'package:bakepro/components/observacao_dialog.dart';
+import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/action_icon_button.dart';
@@ -277,12 +278,18 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     final taxaLabel = taxaLabelForRow(row);
                     final statusLabel = statusLabelForRow(row);
                     final isInativo = (row['status'] ?? '').toString().trim().toUpperCase() == 'I';
+                    final emDestaque = _isRegistroEmDestaque(row);
+                    final ultimoEditado =
+                        _ultimoEditadoRowId != null && row[widget.definition.idColumn] == _ultimoEditadoRowId;
 
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest.withValues(alpha: 0.28),
-                        borderRadius: BorderRadius.circular(AppRadius.lg),
-                        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.22)),
+                    return AnimatedContainer(
+                      // Chave estável: não muda quando o destaque sai.
+                      key: ultimoEditado ? _destaqueKey : null,
+                      duration: const Duration(milliseconds: 400),
+                      decoration: registroCardDecoration(
+                        context,
+                        destaque: emDestaque,
+                        color: Color.alphaBlend(cs.surfaceContainerHighest.withValues(alpha: 0.28), cs.surface),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
@@ -301,7 +308,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                           deliveryLabel,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                          style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleSmall, fontWeight: FontWeight.w700),
                                         ),
                                       ),
                                       if (isInativo) ...[
@@ -326,8 +333,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                               row: row,
                               onEdit: () => _openEdit(row),
                               onDelete: () => _delete(row),
-                              onRefreshRequested: _load,
+                              onRefreshRequested: _reloadSilently,
                               horizontal: true,
+                              // Posição dentro do grupo da empresa.
+                              posicao: '${i + 1} de ${items.length}',
                             ),
                           ],
                         ),
@@ -960,24 +969,32 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _applyReceitaFilter();
   }
 
+  /// Palavras da busca (sem acento/maiúsculas), para [_nomeBate].
+  static List<String> _palavrasDaBusca(String query) =>
+      semAcentoMinusculo(query).split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+  /// Filtro padrão por nome das listas: todas as palavras buscadas aparecem no
+  /// nome, em qualquer ordem, sem diferenciar maiúsculas e acentos
+  /// ("acucar" acha "Açúcar"; "leite creme" acha "Creme de Leite").
+  static bool _nomeBate(Object? nome, List<String> palavras) {
+    if (palavras.isEmpty) return true;
+    final n = semAcentoMinusculo(nome?.toString() ?? '');
+    return palavras.every(n.contains);
+  }
+
   void _applyReceitaFilter() {
     if (widget.definition.keyName != 'receita') {
       _filteredRows = _rows;
       return;
     }
 
-    final q = _receitaSearchQuery.trim().toLowerCase();
-    if (q.isEmpty) {
+    final palavras = _palavrasDaBusca(_receitaSearchQuery);
+    if (palavras.isEmpty) {
       _filteredRows = _rows;
       return;
     }
 
-    bool matches(Map<String, dynamic> row) {
-      final nome = row['nome']?.toString().trim().toLowerCase() ?? '';
-      return nome.contains(q);
-    }
-
-    _filteredRows = _rows.where(matches).toList(growable: false);
+    _filteredRows = _rows.where((row) => _nomeBate(row['nome'], palavras)).toList(growable: false);
   }
 
   void _applyProdutoFilter() {
@@ -986,18 +1003,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       return;
     }
 
-    final q = _produtoSearchQuery.trim().toLowerCase();
+    final palavras = _palavrasDaBusca(_produtoSearchQuery);
     final categoriaId = _produtoCategoriaFiltroId;
-    if (q.isEmpty && categoriaId == null) {
+    if (palavras.isEmpty && categoriaId == null) {
       _produtoFilteredRows = _rows;
       return;
     }
 
     bool matches(Map<String, dynamic> row) {
       if (categoriaId != null && (row['categoriaid'] as num?)?.toInt() != categoriaId) return false;
-      if (q.isEmpty) return true;
-      final nome = row['nome']?.toString().trim().toLowerCase() ?? '';
-      return nome.contains(q);
+      return _nomeBate(row['nome'], palavras);
     }
 
     _produtoFilteredRows = _rows.where(matches).toList(growable: false);
@@ -1009,16 +1024,15 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       return;
     }
 
-    final q = _itemSearchQuery.trim().toLowerCase();
+    final palavras = _palavrasDaBusca(_itemSearchQuery);
     final tipoId = _itemTipoFiltroId;
-    if (q.isEmpty && tipoId == null) {
+    if (palavras.isEmpty && tipoId == null) {
       _itemFilteredRows = _rows;
       return;
     }
 
     bool matches(Map<String, dynamic> row) {
-      final nome = row['nome']?.toString().trim().toLowerCase() ?? '';
-      if (q.isNotEmpty && !nome.contains(q)) return false;
+      if (!_nomeBate(row['nome'], palavras)) return false;
       if (tipoId != null && (row['tipoitemid'] as num?)?.toInt() != tipoId) return false;
       return true;
     }
@@ -1029,15 +1043,24 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   /// Recarrega a lista. Com [keepScroll] (padrão), volta à posição de rolagem
   /// em que o usuário estava — durante a recarga a lista dá lugar ao indicador
   /// de carregamento e, sem isso, voltaria ao topo.
-  Future<void> _load({bool keepScroll = true}) async {
+  ///
+  /// [silent]: recarga "no lugar" — a lista continua na tela e só os dados são
+  /// trocados, sem o indicador de carregamento (que fazia a lista piscar e
+  /// obrigava o usuário a conferir tudo de novo). Usada ao voltar de uma edição.
+  Future<void> _load({bool keepScroll = true, bool silent = false}) async {
     final offset = keepScroll && _listScrollController.hasClients ? _listScrollController.offset : null;
-    await _loadRows();
+    await _loadRows(silent: silent);
     if (mounted) _restaurarPosicaoDaLista(offset);
   }
 
-  Future<void> _loadRows() async {
+  /// Recarga sem piscar (ver [_load]).
+  Future<void> _reloadSilently() => _load(silent: true);
+
+  Future<void> _loadRows({bool silent = false}) async {
+    // Sem dados na tela (1ª carga, erro anterior), mostra o carregamento mesmo no modo silencioso.
+    final showSpinner = !silent || _rows.isEmpty || _error != null;
     setState(() {
-      _isLoading = true;
+      if (showSpinner) _isLoading = true;
       _error = null;
     });
 
@@ -1739,7 +1762,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       ),
     );
     if (result == null) return;
-    await _load();
+    await _reloadSilently();
 
     // For Produto, after creating we usually want to jump straight into the cascade editor.
     if (widget.definition.keyName == 'produto' && result is Map<String, dynamic>) {
@@ -1749,7 +1772,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         // As telas de cadastro ficam no navegador do menu lateral (ShellRoute), que o
         // RouteObserver não acompanha: por isso recarregamos explicitamente ao voltar.
         await context.push('/cadastros/produto/$id');
-        if (mounted) await _load();
+        if (mounted) await _reloadSilently();
       }
     }
 
@@ -1760,7 +1783,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         // As telas de cadastro ficam no navegador do menu lateral (ShellRoute), que o
         // RouteObserver não acompanha: por isso recarregamos explicitamente ao voltar.
         await context.push('/cadastros/kit/$id');
-        if (mounted) await _load();
+        if (mounted) await _reloadSilently();
       }
     }
   }
@@ -1779,7 +1802,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       builder: (context) => GenericCadastroFormSheet(definition: widget.definition, forcedValues: forced, hiddenColumns: hidden, readOnlyColumns: readOnly),
     );
     if (result == null) return;
-    await _load();
+    await _reloadSilently();
   }
 
   Future<void> _openEdit(Map<String, dynamic> row) async {
@@ -1811,7 +1834,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       if (id is num) {
         // Recarrega a lista ao voltar da tela de edição (descrição, classificação, itens...).
         await context.push('/cadastros/produto/$id');
-        if (mounted) await _load();
+        if (mounted) await _reloadSilently();
         return;
       }
     }
@@ -1821,7 +1844,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       if (id is num) {
         // Recarrega a lista ao voltar da tela de edição (descrição, classificação, itens...).
         await context.push('/cadastros/kit/$id');
-        if (mounted) await _load();
+        if (mounted) await _reloadSilently();
         return;
       }
     }
@@ -1846,7 +1869,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       ),
     );
     if (updated == true) {
-      await _load();
+      await _reloadSilently();
     }
   }
 
@@ -2105,7 +2128,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       }
       // Padrão adotado nos outros cadastros: após excluir, apenas recarrega a lista
       // (sem exibir SnackBar de sucesso, para evitar “poluição” visual).
-      await _load();
+      await _reloadSilently();
     } catch (e) {
       debugPrint('Delete ${widget.definition.table} failed: $e');
       if (!mounted) return;
@@ -2255,7 +2278,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                               .toList(growable: false)
                           : (isMarca && _marcaSearchQuery.isNotEmpty
                                 ? _rows
-                                    .where((r) => (r['nome'] ?? '').toString().toLowerCase().contains(_marcaSearchQuery.toLowerCase()))
+                                    .where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_marcaSearchQuery)))
                                     .toList(growable: false)
                                 : (isFornecedor ? _fornecedorFilteredRows : _rows)))));
 
@@ -2842,7 +2865,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   kitDeliveries: _kitDeliveries,
                                   onEdit: () => _openEdit(row),
                                   onDelete: () => _delete(row),
-                                  onRefreshRequested: _load,
+                                  onRefreshRequested: _reloadSilently,
                                 );
                               },
                             ),
@@ -2873,7 +2896,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     // - Produto: NÃO entra aqui. A lista já recarrega explicitamente ao voltar da
     //   tela do produto (await context.push + _load); recarregar também no foco
     //   fazia a lista carregar duas vezes seguidas.
-    if (widget.definition.keyName == 'receita' || widget.definition.keyName == 'item') {
+    // - Item: também NÃO entra. A edição é sempre pelo formulário sobreposto, que
+    //   já recarrega ao salvar; recarregar no foco fazia a lista piscar no 1º
+    //   clique depois de salvar (o botão focado some na recarga e o clique
+    //   devolve o foco à tela) e ainda apagava o filtro por nome.
+    // A recarga aqui é silenciosa (sem o indicador de carregamento).
+    if (widget.definition.keyName == 'receita') {
       content = Focus(
         autofocus: true,
         onFocusChange: (hasFocus) {
@@ -2900,22 +2928,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             }
           }
 
-          if (widget.definition.keyName == 'item') {
-            final hadQuery = _itemSearchQuery.trim().isNotEmpty || _itemSearchController.text.trim().isNotEmpty;
-            if (hadQuery) {
-              setState(() {
-                _itemSearchController.text = '';
-                _itemSearchQuery = '';
-                _applyItemFilter();
-              });
-            }
-          }
-
           final now = DateTime.now();
           final last = _lastAutoRefresh;
           if (last != null && now.difference(last) < const Duration(milliseconds: 600)) return;
           _lastAutoRefresh = now;
-          _load();
+          _reloadSilently();
         },
         child: content,
       );

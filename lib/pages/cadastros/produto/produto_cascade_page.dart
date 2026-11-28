@@ -1,4 +1,5 @@
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
@@ -21,7 +22,7 @@ class ProdutoCascadePage extends StatefulWidget {
   State<ProdutoCascadePage> createState() => _ProdutoCascadePageState();
 }
 
-class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
+class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDestaqueMixin {
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _produto;
@@ -47,7 +48,9 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
     _load();
   }
 
-  Future<void> _load() async {
+  /// [silent]: recarga "no lugar" (sem o indicador de carregamento, que fazia
+  /// a tela piscar e voltar ao topo) — usada depois de incluir/editar/excluir.
+  Future<void> _load({bool silent = false}) async {
     final produtoId = widget.produtoId;
     if (produtoId == null) {
       setState(() {
@@ -57,8 +60,9 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
       return;
     }
 
+    final showSpinner = !silent || _produto == null || _error != null;
     setState(() {
-      _loading = true;
+      if (showSpinner) _loading = true;
       _error = null;
     });
 
@@ -111,7 +115,7 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
       backgroundColor: Colors.transparent,
       builder: (context) => GenericCadastroFormSheet(definition: def, initialRow: row),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
   }
 
   Future<void> _addProdutoReceita() async {
@@ -131,13 +135,15 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
         readOnlyColumns: const {'produtoid'},
       ),
     );
-    if (ok != null) await _load();
+    if (ok != null) await _load(silent: true);
   }
 
   Future<void> _editProdutoReceita(Map<String, dynamic> prRow) async {
     final def = Cadastros.byKey('produtoreceita');
     final produtoId = widget.produtoId;
     if (def == null || produtoId == null) return;
+    // Ao voltar (salvando ou cancelando), a receita fica em destaque.
+    marcarRegistroEditado(prRow['produtoreceitaid']);
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -152,7 +158,8 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
         readOnlyColumns: const {'produtoid'},
       ),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
+    mostrarRegistroEditado();
   }
 
   Future<void> _deleteProdutoReceita(Map<String, dynamic> prRow) async {
@@ -181,7 +188,7 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
     try {
       await SupabaseService.delete('produtoreceita', filters: {'produtoreceitaid': id});
       if (!mounted) return;
-      await _load();
+      await _load(silent: true);
     } catch (e) {
       debugPrint('Delete produtoreceita failed: $e');
       if (!mounted) return;
@@ -226,7 +233,7 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                   ? _ErrorPanel(message: _error!, onRetry: _load)
-                  : ListView(
+                  : envolverListaComLimpeza(ListView(
                       children: [
                         _ProdutoHeaderCard(
                           produto: _produto ?? const {},
@@ -245,16 +252,21 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
                         if (_produtoReceitas.isEmpty)
                           _EmptyInlineCard(message: 'Nenhum Produto Receita cadastrado para este produto.')
                         else
-                          ..._produtoReceitas.map((pr) => Padding(
-                                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                                child: ProdutoReceitaCard(
-                                  prRow: pr,
-                                   onEdit: () => _editProdutoReceita(pr),
-                                  onDelete: () => _deleteProdutoReceita(pr),
-                                ),
-                              )),
+                          for (var i = 0; i < _produtoReceitas.length; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                              child: ProdutoReceitaCard(
+                                key: chaveDoRegistro(_produtoReceitas[i]['produtoreceitaid']),
+                                prRow: _produtoReceitas[i],
+                                posicao: i + 1,
+                                total: _produtoReceitas.length,
+                                destaque: registroEmDestaque(_produtoReceitas[i]['produtoreceitaid']),
+                                onEdit: () => _editProdutoReceita(_produtoReceitas[i]),
+                                onDelete: () => _deleteProdutoReceita(_produtoReceitas[i]),
+                              ),
+                            ),
                       ],
-                    ),
+                    )),
             ),
           ],
         ),
@@ -264,9 +276,24 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> {
 }
 
 class ProdutoReceitaCard extends StatefulWidget {
-  const ProdutoReceitaCard({super.key, required this.prRow, required this.onDelete, this.onEdit});
+  const ProdutoReceitaCard({
+    super.key,
+    required this.prRow,
+    required this.onDelete,
+    this.onEdit,
+    this.posicao,
+    this.total,
+    this.destaque = false,
+  });
 
   final Map<String, dynamic> prRow;
+
+  /// Posição na lista de receitas do produto ("1 de 3"); null = não mostrar.
+  final int? posicao;
+  final int? total;
+
+  /// Receita que acabou de ser editada: borda laranja até a próxima ação.
+  final bool destaque;
   final VoidCallback? onEdit;
   final VoidCallback onDelete;
 
@@ -318,12 +345,17 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
         ),
     ];
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.16)),
-      ),
+    final acoes = <Widget>[
+      AppActionIconButton.edit(onPressed: widget.onEdit),
+      const SizedBox(width: 6),
+      AppActionIconButton.delete(onPressed: widget.onDelete),
+    ];
+    final posicao = widget.posicao;
+    final total = widget.total;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
+      decoration: registroCardDecoration(context, destaque: widget.destaque),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.xl),
         child: Padding(
@@ -346,16 +378,17 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(receitaName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+                    Text(receitaName, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium)),
                     const SizedBox(height: 6),
                     Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pills),
                   ],
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              AppActionIconButton.edit(onPressed: widget.onEdit),
-              const SizedBox(width: 6),
-              AppActionIconButton.delete(onPressed: widget.onDelete),
+              if (posicao != null && total != null)
+                AcoesComPosicao(acoes: acoes, posicao: posicao, total: total)
+              else
+                ...acoes,
             ],
           ),
         ),

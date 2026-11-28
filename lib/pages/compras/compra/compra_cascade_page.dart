@@ -1,4 +1,5 @@
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
@@ -24,7 +25,7 @@ class CompraCascadePage extends StatefulWidget {
   State<CompraCascadePage> createState() => _CompraCascadePageState();
 }
 
-class _CompraCascadePageState extends State<CompraCascadePage> {
+class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDestaqueMixin {
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _compra;
@@ -36,7 +37,9 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
     _load();
   }
 
-  Future<void> _load() async {
+  /// [silent]: recarga "no lugar" (sem o indicador de carregamento, que fazia
+  /// a tela piscar e voltar ao topo) — usada depois de incluir/editar/excluir.
+  Future<void> _load({bool silent = false}) async {
     final compraId = widget.compraId;
     if (compraId == null) {
       setState(() {
@@ -46,8 +49,9 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
       return;
     }
 
+    final showSpinner = !silent || _compra == null || _error != null;
     setState(() {
-      _loading = true;
+      if (showSpinner) _loading = true;
       _error = null;
     });
 
@@ -100,7 +104,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
       backgroundColor: Colors.transparent,
       builder: (context) => GenericCadastroFormSheet(definition: def, initialRow: row),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
   }
 
   Future<void> _addItem() async {
@@ -114,7 +118,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
       backgroundColor: Colors.transparent,
       builder: (context) => CompraItemFormSheet(compraId: compraId),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
   }
 
   Future<void> _importItems() async {
@@ -128,12 +132,14 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
       backgroundColor: Colors.transparent,
       builder: (context) => CompraItemImportSheet(compraId: compraId),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
   }
 
   Future<void> _editItem(Map<String, dynamic> row) async {
     final compraId = widget.compraId;
     if (compraId == null) return;
+    // Ao voltar (salvando ou cancelando), o item fica em destaque.
+    marcarRegistroEditado(row['compraitemid']);
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -142,7 +148,8 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
       backgroundColor: Colors.transparent,
       builder: (context) => CompraItemFormSheet(compraId: compraId, initialRow: row),
     );
-    if (ok == true) await _load();
+    if (ok == true) await _load(silent: true);
+    mostrarRegistroEditado();
   }
 
   Future<void> _deleteItem(Map<String, dynamic> row) async {
@@ -170,7 +177,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
     try {
       await SupabaseService.delete('compraitem', filters: {'compraitemid': id});
       if (!mounted) return;
-      await _load();
+      await _load(silent: true);
     } catch (e) {
       debugPrint('Delete compraitem failed: $e');
       if (!mounted) return;
@@ -221,7 +228,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                   ? _ErrorPanel(message: _error!, onRetry: _load)
-                  : ListView(
+                  : envolverListaComLimpeza(ListView(
                       children: [
                         _CompraHeaderCard(compra: compra ?? const {}, onEdit: _editCompra),
                         const SizedBox(height: AppSpacing.lg),
@@ -239,14 +246,21 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
                         if (_itens.isEmpty)
                           const _EmptyInlineCard(message: 'Nenhum item cadastrado para esta compra.')
                         else
-                          ..._itens.map(
-                            (it) => Padding(
+                          for (var i = 0; i < _itens.length; i++)
+                            Padding(
                               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                              child: CompraItemCard(row: it, onEdit: () => _editItem(it), onDelete: () => _deleteItem(it)),
+                              child: CompraItemCard(
+                                key: chaveDoRegistro(_itens[i]['compraitemid']),
+                                row: _itens[i],
+                                posicao: i + 1,
+                                total: _itens.length,
+                                destaque: registroEmDestaque(_itens[i]['compraitemid']),
+                                onEdit: () => _editItem(_itens[i]),
+                                onDelete: () => _deleteItem(_itens[i]),
+                              ),
                             ),
-                          ),
                       ],
-                    ),
+                    )),
             ),
           ],
         ),
@@ -256,9 +270,24 @@ class _CompraCascadePageState extends State<CompraCascadePage> {
 }
 
 class CompraItemCard extends StatelessWidget {
-  const CompraItemCard({super.key, required this.row, required this.onEdit, required this.onDelete});
+  const CompraItemCard({
+    super.key,
+    required this.row,
+    required this.onEdit,
+    required this.onDelete,
+    this.posicao,
+    this.total,
+    this.destaque = false,
+  });
 
   final Map<String, dynamic> row;
+
+  /// Posição na lista de itens da compra ("2 de 5"); null = não mostrar.
+  final int? posicao;
+  final int? total;
+
+  /// Item que acabou de ser editado: borda laranja até a próxima ação.
+  final bool destaque;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -271,12 +300,18 @@ class CompraItemCard extends StatelessWidget {
     final total = _formatPtBrCurrency((_num(row['quantidade']) ?? 0) * (_num(row['valorunitario']) ?? 0));
     final validade = _formatBrDate(row['datavalidade']);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
-      ),
+    final acoes = <Widget>[
+      // Padrão do app: lápis e lixeira em uma única linha.
+      AppActionIconButton.edit(onPressed: onEdit),
+      const SizedBox(width: 6),
+      AppActionIconButton.delete(onPressed: onDelete),
+    ];
+    final posicao = this.posicao;
+    final totalItens = this.total;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
+      decoration: registroCardDecoration(context, destaque: destaque),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
         child: Row(
@@ -286,7 +321,7 @@ class CompraItemCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(itemNome, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                  Text(itemNome, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleSmall)),
                   const SizedBox(height: 4),
                   Text('Qtd: $qtd • Unit: $unit', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
                   const SizedBox(height: 2),
@@ -301,10 +336,10 @@ class CompraItemCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            // Padrão do app: lápis e lixeira em uma única linha.
-            AppActionIconButton.edit(onPressed: onEdit),
-            const SizedBox(width: 6),
-            AppActionIconButton.delete(onPressed: onDelete),
+            if (posicao != null && totalItens != null)
+              AcoesComPosicao(acoes: acoes, posicao: posicao, total: totalItens)
+            else
+              ...acoes,
           ],
         ),
       ),

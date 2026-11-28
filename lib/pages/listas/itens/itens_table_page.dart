@@ -1,3 +1,4 @@
+import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/observacao_dialog.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/count_badge.dart';
@@ -11,6 +12,7 @@ import 'package:bakepro/nav.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
+import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -23,7 +25,7 @@ class ItensTablePage extends StatefulWidget {
   State<ItensTablePage> createState() => _ItensTablePageState();
 }
 
-class _ItensTablePageState extends State<ItensTablePage> {
+class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMixin {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _allRows = const [];
@@ -87,9 +89,12 @@ class _ItensTablePageState extends State<ItensTablePage> {
     }
   }
 
-  Future<void> _load() async {
+  /// [silent]: recarga "no lugar" (sem o indicador de carregamento, que fazia
+  /// a lista piscar e voltar ao topo) — usada ao voltar da edição de um item.
+  Future<void> _load({bool silent = false}) async {
+    final showSpinner = !silent || _allRows.isEmpty || _error != null;
     setState(() {
-      _loading = true;
+      if (showSpinner) _loading = true;
       _error = null;
     });
 
@@ -348,10 +353,15 @@ class _ItensTablePageState extends State<ItensTablePage> {
   }
 
   void _applyFilterAndSort() {
-    final q = _filterCtrl.text.trim().toLowerCase();
-    final filtered = q.isEmpty
+    // Padrão das listas: sem diferenciar maiúsculas/acentos e com várias
+    // palavras em qualquer ordem ("acucar" acha "Açúcar").
+    final palavras = semAcentoMinusculo(_filterCtrl.text).split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    final filtered = palavras.isEmpty
         ? _allRows
-        : _allRows.where((r) => (r['nome']?.toString().toLowerCase() ?? '').contains(q)).toList(growable: false);
+        : _allRows.where((r) {
+            final nome = semAcentoMinusculo(r['nome']?.toString() ?? '');
+            return palavras.every(nome.contains);
+          }).toList(growable: false);
 
     if (_sortColumnIndex != null && _sortColumnIndex! >= 0 && _sortColumnIndex! < _columns.length) {
       final col = _columns[_sortColumnIndex!];
@@ -415,13 +425,19 @@ class _ItensTablePageState extends State<ItensTablePage> {
           })
         : _rows.isEmpty
         ? const _EmptyState()
-        : _ItensList(
+        : envolverListaComLimpeza(_ItensList(
             rows: _rows,
+            chaveDoItem: chaveDoRegistro,
+            itemEmDestaque: registroEmDestaque,
             onOpenItem: (itemId, row) async {
+              // Ao voltar (salvando ou cancelando), o item fica em destaque.
+              marcarRegistroEditado(itemId);
               final result = await context.push(AppRoutes.listasItemEdit(itemId), extra: row);
-              if (result == true) await _load();
+              if (!mounted) return;
+              if (result == true) await _load(silent: true);
+              mostrarRegistroEditado();
             },
-          );
+          ));
 
     return SafeArea(
       child: Padding(
@@ -496,7 +512,13 @@ class _ItensTablePageState extends State<ItensTablePage> {
 }
 
 class _ItensList extends StatelessWidget {
-  const _ItensList({required this.rows, required this.onOpenItem});
+  const _ItensList({required this.rows, required this.onOpenItem, required this.chaveDoItem, required this.itemEmDestaque});
+
+  /// Chave estável do card (só o último item editado recebe chave).
+  final Key? Function(Object? itemId) chaveDoItem;
+
+  /// Item que acabou de ser editado (borda laranja até a próxima ação).
+  final bool Function(Object? itemId) itemEmDestaque;
 
   final List<Map<String, dynamic>> rows;
   final Future<void> Function(int itemId, Map<String, dynamic> row) onOpenItem;
@@ -521,6 +543,10 @@ class _ItensList extends StatelessWidget {
                 itemCount: rows.length,
                 separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
                 itemBuilder: (context, i) => _ItemCard(
+                  key: chaveDoItem(_itemIdDe(rows[i])),
+                  posicao: i + 1,
+                  total: rows.length,
+                  destaque: itemEmDestaque(_itemIdDe(rows[i])),
                   row: rows[i],
                   onTap: () {
                     final idRaw = rows[i]['itemid'];
@@ -539,16 +565,34 @@ class _ItensList extends StatelessWidget {
   }
 }
 
+int? _itemIdDe(Map<String, dynamic> row) {
+  final idRaw = row['itemid'];
+  return (idRaw is num) ? idRaw.toInt() : int.tryParse(idRaw?.toString() ?? '');
+}
+
 class _ItemCard extends StatelessWidget {
-  const _ItemCard({required this.row, required this.onTap});
+  const _ItemCard({
+    super.key,
+    required this.row,
+    required this.onTap,
+    required this.posicao,
+    required this.total,
+    this.destaque = false,
+  });
 
   final Map<String, dynamic> row;
   final VoidCallback onTap;
 
+  /// Posição na lista exibida ("12 de 35").
+  final int posicao;
+  final int total;
+
+  /// Item que acabou de ser editado: borda laranja até a próxima ação.
+  final bool destaque;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
 
     final nome = (row['nome'] ?? '').toString().trim();
     final tipo = (row['tipoitem_nome'] ?? '').toString().trim();
@@ -564,41 +608,44 @@ class _ItemCard extends StatelessWidget {
 
     // Padrão das listas de cadastro: card com nome + lápis na 1ª linha e os
     // dados em cards (InfoPill) na 2ª; custo (calculado) no ameixa padrão.
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
-      ),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
+      decoration: registroCardDecoration(context, destaque: destaque),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Text(
                     nome.isEmpty ? '—' : nome,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
+                    style: AppDestaque.nomeRegistro(context, theme.textTheme.titleSmall),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                // Observação (bloco de notas) só quando o item tiver texto em `obs`.
-                if (observacaoDe(row) != null) ...[
-                  AppActionIconButton.observacao(
-                    onPressed: () => showObservacaoDialog(
-                      context,
-                      titulo: nome.isEmpty ? 'Observação' : nome,
-                      texto: observacaoDe(row)!,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                AppActionIconButton.edit(onPressed: onTap),
+                AcoesComPosicao(
+                  posicao: posicao,
+                  total: total,
+                  acoes: [
+                    // Observação (bloco de notas) só quando o item tiver texto em `obs`.
+                    if (observacaoDe(row) != null) ...[
+                      AppActionIconButton.observacao(
+                        onPressed: () => showObservacaoDialog(
+                          context,
+                          titulo: nome.isEmpty ? 'Observação' : nome,
+                          texto: observacaoDe(row)!,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    AppActionIconButton.edit(onPressed: onTap),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 6),

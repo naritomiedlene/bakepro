@@ -1,4 +1,5 @@
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/services/fk_delete_guard.dart';
@@ -18,7 +19,7 @@ class CompraListPage extends StatefulWidget {
   State<CompraListPage> createState() => _CompraListPageState();
 }
 
-class _CompraListPageState extends State<CompraListPage> {
+class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMixin {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _rows = const [];
@@ -29,9 +30,12 @@ class _CompraListPageState extends State<CompraListPage> {
     _load();
   }
 
-  Future<void> _load() async {
+  /// [silent]: recarga "no lugar" (sem o indicador de carregamento, que fazia
+  /// a lista piscar e voltar ao topo) — usada ao voltar de uma compra.
+  Future<void> _load({bool silent = false}) async {
+    final showSpinner = !silent || _rows.isEmpty || _error != null;
     setState(() {
-      _loading = true;
+      if (showSpinner) _loading = true;
       _error = null;
     });
 
@@ -86,7 +90,14 @@ class _CompraListPageState extends State<CompraListPage> {
     if (res == true) await _load();
   }
 
-  void _open(int compraId) => context.push('/compras/compra/$compraId');
+  /// Abre a compra; ao voltar, recarrega no lugar e destaca a compra aberta.
+  Future<void> _open(int compraId) async {
+    marcarRegistroEditado(compraId);
+    await context.push('/compras/compra/$compraId');
+    if (!mounted) return;
+    await _load(silent: true);
+    mostrarRegistroEditado();
+  }
 
   Future<void> _delete(Map<String, dynamic> row) async {
     final cs = Theme.of(context).colorScheme;
@@ -137,7 +148,7 @@ class _CompraListPageState extends State<CompraListPage> {
     try {
       await SupabaseService.delete('compra', filters: {'compraid': id});
       if (!mounted) return;
-      await _load();
+      await _load(silent: true);
     } catch (e) {
       debugPrint('Delete compra failed: $e');
       if (!mounted) return;
@@ -191,10 +202,23 @@ class _CompraListPageState extends State<CompraListPage> {
                   ? _ErrorPanel(message: _error!, onRetry: _load)
                   : _rows.isEmpty
                   ? const _EmptyPanel()
-                  : ListView.separated(
-                      itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
-                      itemBuilder: (context, i) => _CompraCard(row: _rows[i], onOpen: _open, onDelete: () => _delete(_rows[i])),
+                  : envolverListaComLimpeza(
+                      ListView.separated(
+                        itemCount: _rows.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
+                        itemBuilder: (context, i) {
+                          final row = _rows[i];
+                          return _CompraCard(
+                            key: chaveDoRegistro(row['compraid']),
+                            row: row,
+                            posicao: i + 1,
+                            total: _rows.length,
+                            destaque: registroEmDestaque(row['compraid']),
+                            onOpen: _open,
+                            onDelete: () => _delete(row),
+                          );
+                        },
+                      ),
                     ),
             ),
           ],
@@ -205,9 +229,20 @@ class _CompraListPageState extends State<CompraListPage> {
 }
 
 class _CompraCard extends StatelessWidget {
-  const _CompraCard({required this.row, required this.onOpen, required this.onDelete});
+  const _CompraCard({
+    super.key,
+    required this.row,
+    required this.posicao,
+    required this.total,
+    required this.destaque,
+    required this.onOpen,
+    required this.onDelete,
+  });
 
   final Map<String, dynamic> row;
+  final int posicao;
+  final int total;
+  final bool destaque;
   final void Function(int compraId) onOpen;
   final VoidCallback onDelete;
 
@@ -225,12 +260,9 @@ class _CompraCard extends StatelessWidget {
     return InkWell(
       onTap: (id is num) ? () => onOpen(id.toInt()) : null,
       borderRadius: BorderRadius.circular(AppRadius.xl),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(AppRadius.xl),
-          border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
-        ),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 400),
+        decoration: registroCardDecoration(context, destaque: destaque),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
           child: Row(
@@ -240,7 +272,8 @@ class _CompraCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(data, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                    // Data da compra = identificador do registro (laranja).
+                    Text(data, style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleSmall, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     if (fornecedorNome != null && fornecedorNome.isNotEmpty)
                       Text(fornecedorNome, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurface)),
@@ -252,9 +285,15 @@ class _CompraCard extends StatelessWidget {
                   ],
                 ),
               ),
-              AppActionIconButton.delete(onPressed: onDelete),
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+              AcoesComPosicao(
+                posicao: posicao,
+                total: total,
+                acoes: [
+                  AppActionIconButton.delete(onPressed: onDelete),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                ],
+              ),
             ],
           ),
         ),
