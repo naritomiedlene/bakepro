@@ -2508,7 +2508,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   Widget _buildPinnedFieldCard(BuildContext context, CadastroField f) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final labelStyle = theme.textTheme.bodyMedium?.copyWith(color: cs.primary);
+    // Mesmo terracota dos demais rótulos de campo.
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(color: AppRotuloCampo.cor(context), fontWeight: FontWeight.w600);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: cs.primary.withValues(alpha: 0.10),

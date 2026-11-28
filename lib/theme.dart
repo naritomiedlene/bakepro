@@ -191,6 +191,18 @@ class AppDestaque {
       base?.copyWith(color: cor(context), fontSize: 15, fontWeight: fontWeight);
 }
 
+/// Cor dos rótulos dos campos de inclusão/edição: terracota da marca.
+/// Mais avermelhada e escura que o salmão (cor principal do tema escuro), para
+/// se separar do conteúdo branco, e diferente do laranja de [AppDestaque]
+/// (títulos e nomes). No tema claro é a própria cor principal.
+class AppRotuloCampo {
+  static const light = LightModeColors.lightPrimary;
+  static const dark = Color(0xFFEE6A4E);
+
+  static Color cor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? dark : light;
+}
+
 /// Ícones padronizados do app.
 class AppIcons {
   /// Ícone de todo card de valor calculado (papel com "$"), junto do fundo ameixa
@@ -323,7 +335,7 @@ ThemeData get lightTheme => ThemeData(
   ),
   textTheme: _buildTextTheme(Brightness.light),
   inputDecorationTheme: _buildInputDecorationTheme(
-    primary: LightModeColors.lightPrimary,
+    primary: AppRotuloCampo.light,
     error: LightModeColors.lightError,
     disabled: LightModeColors.lightOnSurfaceVariant,
   ),
@@ -386,14 +398,14 @@ ThemeData get darkTheme => ThemeData(
   ),
   textTheme: _buildTextTheme(Brightness.dark),
   inputDecorationTheme: _buildInputDecorationTheme(
-    primary: DarkModeColors.darkPrimary,
+    primary: AppRotuloCampo.dark,
     error: DarkModeColors.darkError,
     disabled: DarkModeColors.darkOnSurfaceVariant,
   ),
 );
 
 /// Rótulo dos campos (inclusão/edição) em destaque quando flutua acima do
-/// conteúdo: cor principal + seminegrito, para separar visualmente o rótulo
+/// conteúdo: terracota ([AppRotuloCampo]) + seminegrito, para separar visualmente o rótulo
 /// do valor digitado/selecionado. Mantém a cor de erro e o tom apagado quando
 /// desabilitado. Com o campo vazio, o rótulo dentro do campo segue o padrão.
 InputDecorationTheme _buildInputDecorationTheme({
