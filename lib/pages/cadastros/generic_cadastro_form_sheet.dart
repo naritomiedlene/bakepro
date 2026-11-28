@@ -366,7 +366,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     if (c.contains('base64') || c.contains('mime')) return false;
 
     // Email/site are handled separately and are expected to have no spaces.
-    if (c == 'email' || c == 'site') return false;
+    if (c == 'email' || c == 'site' || c == 'urlfornecedor') return false;
     return true;
   }
   final Map<String, TextEditingController> _ctrls = {};

@@ -176,14 +176,14 @@ class Cadastros {
           ],
         ),
         CadastroField(column: 'nomefantasia', label: 'Nome fantasia', type: CadastroFieldType.text, required: true),
-        // Razão social pode ser nula no BD.
-        CadastroField(column: 'razaosocial', label: 'Razão social', type: CadastroFieldType.text, required: false),
+        CadastroField(column: 'razaosocial', label: 'Razão social', type: CadastroFieldType.text, required: true),
         // Obrigatoriedade de CNPJ/CPF é condicional (controlada no formulário):
         // - tipodocumento = 'J' => CNPJ obrigatório
         // - tipodocumento = 'F' => CPF obrigatório
         CadastroField(column: 'cnpj', label: 'CNPJ', type: CadastroFieldType.text),
         CadastroField(column: 'cpf', label: 'CPF', type: CadastroFieldType.text),
-        CadastroField(column: 'site', label: 'Site', type: CadastroFieldType.text),
+        // Site do fornecedor (opcional); a coluna no banco é `urlfornecedor`.
+        CadastroField(column: 'urlfornecedor', label: 'Site', type: CadastroFieldType.text),
         // Na criação o status é forçado para 'A' e oculto; na edição é exibido.
         CadastroField(column: 'status', label: 'Status (A/I)', type: CadastroFieldType.text, required: true),
       ],
