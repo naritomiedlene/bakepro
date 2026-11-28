@@ -228,7 +228,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                   ? _ErrorPanel(message: _error!, onRetry: _load)
-                  : envolverListaComLimpeza(ListView(
+                  : ListView(
                       children: [
                         _CompraHeaderCard(compra: compra ?? const {}, onEdit: _editCompra),
                         const SizedBox(height: AppSpacing.lg),
@@ -260,7 +260,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                               ),
                             ),
                       ],
-                    )),
+                    ),
             ),
           ],
         ),

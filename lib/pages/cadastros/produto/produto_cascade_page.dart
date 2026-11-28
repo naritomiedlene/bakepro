@@ -233,7 +233,7 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                   ? _ErrorPanel(message: _error!, onRetry: _load)
-                  : envolverListaComLimpeza(ListView(
+                  : ListView(
                       children: [
                         _ProdutoHeaderCard(
                           produto: _produto ?? const {},
@@ -266,7 +266,7 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
                               ),
                             ),
                       ],
-                    )),
+                    ),
             ),
           ],
         ),

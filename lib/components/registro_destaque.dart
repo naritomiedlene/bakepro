@@ -6,12 +6,13 @@ import 'package:flutter/material.dart';
 ///
 /// - Ao abrir um registro para edição ([marcarRegistroEditado]) ele passa a
 ///   ficar em destaque (borda laranja) ao voltar para a lista — salvando ou
-///   cancelando — até a próxima ação do usuário na lista (clique, toque ou
-///   rolagem), quando o destaque sai só redesenhando ([envolverListaComLimpeza]).
+///   cancelando — e continua marcado mesmo rolando a lista, até outro registro
+///   ser aberto para edição (o destaque passa para ele).
 /// - O card do último registro editado recebe uma chave estável
-///   ([chaveDoRegistro]): ela não muda quando o destaque sai (trocar a chave no
-///   meio de um clique recria o card e o clique se perde) e permite rolar até
-///   ele depois de recarregar ([mostrarRegistroEditado]).
+///   ([chaveDoRegistro]): ela só muda ao abrir outro registro, depois que o
+///   clique terminou (trocar a chave no meio de um clique recria o card e o
+///   clique se perde), e permite rolar até ele depois de recarregar
+///   ([mostrarRegistroEditado]).
 ///
 /// Mesma regra da lista genérica de cadastros (GenericCadastroListPage).
 mixin RegistroDestaqueMixin<T extends StatefulWidget> on State<T> {
@@ -28,7 +29,7 @@ mixin RegistroDestaqueMixin<T extends StatefulWidget> on State<T> {
     });
   }
 
-  /// Tira o destaque sem recarregar a lista.
+  /// Tira o destaque sem recarregar a lista (ex.: ao trocar de contexto).
   void limparDestaque() {
     if (!mounted || _registroEmDestaqueId == null) return;
     setState(() => _registroEmDestaqueId = null);
@@ -50,15 +51,6 @@ mixin RegistroDestaqueMixin<T extends StatefulWidget> on State<T> {
     });
   }
 
-  /// Envolve a lista: o primeiro clique/toque/rolagem tira o destaque.
-  /// Cliques dentro de formulários sobrepostos não chegam aqui.
-  Widget envolverListaComLimpeza(Widget child) => Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => limparDestaque(),
-        onPointerSignal: (_) => limparDestaque(),
-        onPointerPanZoomStart: (_) => limparDestaque(),
-        child: child,
-      );
 }
 
 /// Visual padrão do card de registro nas listas, com o destaque do registro

@@ -202,8 +202,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
                   ? _ErrorPanel(message: _error!, onRetry: _load)
                   : _rows.isEmpty
                   ? const _EmptyPanel()
-                  : envolverListaComLimpeza(
-                      ListView.separated(
+                  : ListView.separated(
                         itemCount: _rows.length,
                         separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
                         itemBuilder: (context, i) {
@@ -219,7 +218,6 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
                           );
                         },
                       ),
-                    ),
             ),
           ],
         ),

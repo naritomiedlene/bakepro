@@ -92,7 +92,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   final ScrollController _listScrollController = ScrollController();
 
   // Registro aberto para edição: fica em destaque ao voltar para a lista
-  // (salvando ou cancelando) até a próxima ação do usuário na lista.
+  // (salvando ou cancelando) até outro registro ser aberto para edição.
   Object? _destaqueRowId;
 
   // Chave do card do último registro editado (para rolar até ele). Fica no
@@ -830,8 +830,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
   }
 
-  /// Marca o registro aberto para edição. O destaque fica até a próxima ação
-  /// do usuário na lista (clique, toque ou rolagem) — ver [_limparDestaque].
+  /// Marca o registro aberto para edição. O destaque continua (mesmo rolando a
+  /// lista) até outro registro ser aberto para edição ou trocar de cadastro.
   void _marcarRegistroEditado(Map<String, dynamic> row) {
     final id = row[widget.definition.idColumn];
     if (id == null) return;
@@ -846,21 +846,18 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   /// (cancelou sem recarregar ou a lista recarregou).
   void _aoVoltarDaEdicao() {
     if (!mounted || _destaqueRowId == null) return;
-    _restaurarPosicaoDaLista(null);
+    _restaurarPosicaoDaLista(null, mostrarEditado: true);
   }
 
-  /// Tira o destaque sem recarregar a lista (só redesenha).
-  void _limparDestaque() {
-    if (!mounted || _destaqueRowId == null) return;
-    setState(() => _destaqueRowId = null);
-  }
 
   bool _isRegistroEmDestaque(Map<String, dynamic> row) =>
       _destaqueRowId != null && row[widget.definition.idColumn] == _destaqueRowId;
 
-  /// Depois de recarregar: volta a lista à posição em que estava e, se o
-  /// registro editado mudou de lugar (ex.: nome alterado), rola até ele.
-  void _restaurarPosicaoDaLista(double? offset) {
+  /// Depois de recarregar: volta a lista à posição em que estava. Com
+  /// [mostrarEditado] (só ao voltar da edição), se o registro editado mudou de
+  /// lugar (ex.: nome alterado), rola até ele — nas demais recargas não, já que
+  /// o destaque agora permanece e a lista não deve "pular" para ele.
+  void _restaurarPosicaoDaLista(double? offset, {bool mostrarEditado = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_listScrollController.hasClients) return;
       if (offset != null) {
@@ -868,7 +865,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         _listScrollController.jumpTo(offset.clamp(0.0, max));
       }
       // Só rola se o registro não estiver todo visível (acima ou abaixo).
-      final ctx = _destaqueKey.currentContext;
+      final ctx = mostrarEditado ? _destaqueKey.currentContext : null;
       if (ctx != null) {
         Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
         Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
@@ -2874,18 +2871,6 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           ],
         ),
       ),
-    );
-
-    // Destaque do registro editado: some na primeira ação do usuário na lista
-    // (clique/toque ou rolagem), só redesenhando — sem recarregar.
-    // Os cliques dentro do formulário de edição não chegam aqui (ficam na
-    // camada do formulário), então o destaque continua até voltar à lista.
-    content = Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _limparDestaque(),
-      onPointerSignal: (_) => _limparDestaque(),
-      onPointerPanZoomStart: (_) => _limparDestaque(),
-      child: content,
     );
 
     // When returning from nested pages, the navigation path may not always hit

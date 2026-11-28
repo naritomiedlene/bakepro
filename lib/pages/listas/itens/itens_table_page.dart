@@ -425,7 +425,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
           })
         : _rows.isEmpty
         ? const _EmptyState()
-        : envolverListaComLimpeza(_ItensList(
+        : _ItensList(
             rows: _rows,
             chaveDoItem: chaveDoRegistro,
             itemEmDestaque: registroEmDestaque,
@@ -437,7 +437,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
               if (result == true) await _load(silent: true);
               mostrarRegistroEditado();
             },
-          ));
+          );
 
     return SafeArea(
       child: Padding(

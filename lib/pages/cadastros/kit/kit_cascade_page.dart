@@ -554,7 +554,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                       ? _ErrorPanel(message: _error!, onRetry: _load)
-                      : envolverListaComLimpeza(ListView(
+                      : ListView(
                           children: [
                              _KitHeaderCard(
                                kit: _kit ?? const {},
@@ -679,7 +679,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                     ),
                                   ),
                           ],
-                        )),
+                        ),
             ),
           ],
         ),
