@@ -1385,9 +1385,6 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   bool _isOptionField(CadastroField f) => f.type == CadastroFieldType.option && (f.options?.isNotEmpty ?? false);
 
-  /// Item: rótulo da unidade de compra selecionada (ex.: "kg"), para o label da qtde.
-  String? _itemCompraUnidadeLabel() => _itemUnidadeLabel('compraunidadeid');
-
   /// Item: rótulo da unidade selecionada em [column] (`unidadeid`, `compraunidadeid`
   /// ou `conteudounidadeid`).
   String? _itemUnidadeLabel(String column) {
@@ -2070,13 +2067,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                             final base = unidade == null ? f.label : '${f.label} ($unidade)';
                             return f.required ? '$base *' : base;
                           }()
-                    : (_isItem && (f.column == 'qtdecomprada' || f.column == 'qtditemporembalagem' || f.column == 'conteudoitem'))
+                    : (_isItem && (f.column == 'qtdecomprada' || f.column == 'conteudoitem'))
                         ? () {
-                            // Itens por embalagem: unidade de compra;
-                            // conteúdo por item e qtde comprada: unidade de conteúdo.
-                            final unidade = f.column != 'qtditemporembalagem'
-                                ? _itemUnidadeLabel('conteudounidadeid')
-                                : _itemCompraUnidadeLabel();
+                            // Conteúdo por item e qtde comprada: unidade de conteúdo.
+                            // (Itens por embalagem fica sem unidade no rótulo.)
+                            final unidade = _itemUnidadeLabel('conteudounidadeid');
                             final base = unidade == null ? f.label : '${f.label} ($unidade)';
                             return f.required ? '$base *' : base;
                           }()
