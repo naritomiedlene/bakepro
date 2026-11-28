@@ -606,62 +606,77 @@ class _ItemCard extends StatelessWidget {
 
     bool has(String s) => s.isNotEmpty && s != 'null';
 
-    // Padrão das listas de cadastro: card com nome + lápis na 1ª linha e os
-    // dados em cards (InfoPill) na 2ª; custo (calculado) no ameixa padrão.
+    final cards = Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: 6,
+      children: [
+        if (has(unidade)) InfoPill(icon: Icons.straighten_rounded, label: 'Unid', value: unidade),
+        if (has(marca)) InfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marca),
+        if (has(tipo)) InfoPill(icon: Icons.category_rounded, label: 'Tipo', value: tipo),
+        InfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: custoUnitFmt, calculated: true),
+        InfoPill(icon: Icons.update_rounded, label: 'Atualização', value: dataAtualizacaoFmt),
+      ],
+    );
+    final nomeText = Text(
+      nome.isEmpty ? '—' : nome,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: AppDestaque.nomeRegistro(context, theme.textTheme.titleSmall),
+    );
+    final acoes = AcoesComPosicao(
+      posicao: posicao,
+      total: total,
+      acoes: [
+        // Observação (bloco de notas) só quando o item tiver texto em `obs`.
+        if (observacaoDe(row) != null) ...[
+          AppActionIconButton.observacao(
+            onPressed: () => showObservacaoDialog(
+              context,
+              titulo: nome.isEmpty ? 'Observação' : nome,
+              texto: observacaoDe(row)!,
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+        AppActionIconButton.edit(onPressed: onTap),
+      ],
+    );
+    // Tela estreita (celular): cards abaixo do nome e dos botões, na largura toda.
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+
+    // Padrão da lista de cadastro de Item: nome e, logo abaixo, os cards de
+    // dados ao lado do lápis/posição (sem deixar vão abaixo dos botões);
+    // custo (calculado) no ameixa padrão.
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
       decoration: registroCardDecoration(context, destaque: destaque),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    nome.isEmpty ? '—' : nome,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppDestaque.nomeRegistro(context, theme.textTheme.titleSmall),
+        child: estreito
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [Expanded(child: nomeText), const SizedBox(width: AppSpacing.sm), acoes],
                   ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                AcoesComPosicao(
-                  posicao: posicao,
-                  total: total,
-                  acoes: [
-                    // Observação (bloco de notas) só quando o item tiver texto em `obs`.
-                    if (observacaoDe(row) != null) ...[
-                      AppActionIconButton.observacao(
-                        onPressed: () => showObservacaoDialog(
-                          context,
-                          titulo: nome.isEmpty ? 'Observação' : nome,
-                          texto: observacaoDe(row)!,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    AppActionIconButton.edit(onPressed: onTap),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: 6,
-              children: [
-                if (has(unidade)) InfoPill(icon: Icons.straighten_rounded, label: 'Unid', value: unidade),
-                if (has(marca)) InfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marca),
-                if (has(tipo)) InfoPill(icon: Icons.category_rounded, label: 'Tipo', value: tipo),
-                InfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: custoUnitFmt, calculated: true),
-                InfoPill(icon: Icons.update_rounded, label: 'Atualização', value: dataAtualizacaoFmt),
-              ],
-            ),
-          ],
-        ),
+                  const SizedBox(height: 6),
+                  cards,
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [nomeText, const SizedBox(height: 6), cards],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  acoes,
+                ],
+              ),
       ),
     );
   }
