@@ -3887,7 +3887,17 @@ class _ReceitaInlineCostsRow extends StatelessWidget {
     final matTxt = _formatCurrency(mat);
     final totalTxt = _formatCurrency(total);
 
-    if (ingTxt == null && matTxt == null && totalTxt == null) return const SizedBox.shrink();
+    // Qtd receita (rendimento) + unidade, ex.: "1,5 kg".
+    final qtdNum = parsePtBrNumber(row['qtdreceita']);
+    final qtdNumTxt = qtdNum == null ? null : _formatCurrency(qtdNum, decimals: qtdNum % 1 == 0 ? 0 : 2);
+    final unidadeRel = row['unidade'];
+    final unidadeMap = unidadeRel is List ? (unidadeRel.isEmpty ? null : unidadeRel.first) : unidadeRel;
+    final unidadeTxt = unidadeMap is Map ? unidadeMap['unidade']?.toString().trim() : null;
+    final qtdTxt = qtdNumTxt == null
+        ? null
+        : (unidadeTxt == null || unidadeTxt.isEmpty || unidadeTxt == 'null') ? qtdNumTxt : '$qtdNumTxt $unidadeTxt';
+
+    if (qtdTxt == null && ingTxt == null && matTxt == null && totalTxt == null) return const SizedBox.shrink();
 
     Widget pill({required IconData icon, required String label, required String value, bool emphasize = false}) =>
         _InlineInfoPill(icon: icon, label: label, value: value, colorScheme: cs, calculated: true, total: emphasize);
@@ -3903,6 +3913,8 @@ class _ReceitaInlineCostsRow extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (qtdTxt != null) _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtd', value: qtdTxt, colorScheme: cs),
+              if (qtdTxt != null && (ingTxt != null || matTxt != null || totalTxt != null)) const SizedBox(width: AppSpacing.sm),
               if (ingTxt != null) pill(icon: Icons.restaurant_rounded, label: 'Ing', value: 'R\$ $ingTxt'),
               if (ingTxt != null && (matTxt != null || totalTxt != null)) const SizedBox(width: AppSpacing.sm),
               if (matTxt != null) pill(icon: Icons.handyman_rounded, label: 'Mat', value: 'R\$ $matTxt'),
@@ -4888,16 +4900,7 @@ class _RowCard extends StatelessWidget {
       final nome = row['nome']?.toString().trim();
       if (nome == null || nome.isEmpty) return _primaryTitle(def, row);
 
-      // 1ª linha: Nome da receita + (qtd + unidade) entre parêntesis.
-      // Ex.: "Bolo de cenoura (1,5 kg)".
-      final qtdTxt = _formatPtBrNumber(row['qtdreceita']);
-      final unidadeTxt = _relatedStringField(row['unidade'], 'unidade');
-      final hasQtd = qtdTxt != null && qtdTxt.isNotEmpty;
-      final hasUnidade = unidadeTxt != null && unidadeTxt.isNotEmpty && unidadeTxt != 'null';
-
-      if (hasQtd && hasUnidade) return '$nome (${qtdTxt} ${unidadeTxt!.trim()})';
-      if (hasQtd) return '$nome (${qtdTxt})';
-      if (hasUnidade) return '$nome (${unidadeTxt!.trim()})';
+      // 1ª linha: só o nome; a Qtd receita (+ unidade) aparece no card "Qtd".
       return nome;
     }
 
