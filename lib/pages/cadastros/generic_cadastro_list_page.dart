@@ -3325,9 +3325,12 @@ class _TotalCategoriaRateioLine extends StatelessWidget {
 }
 
 class _IngredienteInlineCostsRow extends StatelessWidget {
-  const _IngredienteInlineCostsRow({required this.row});
+  const _IngredienteInlineCostsRow({required this.row, this.alinharEsquerda = false});
 
   final Map<String, dynamic> row;
+
+  /// Ao lado dos botões (tela larga): cards alinhados à esquerda, sob o nome.
+  final bool alinharEsquerda;
 
   @override
   Widget build(BuildContext context) {
@@ -3369,7 +3372,8 @@ class _IngredienteInlineCostsRow extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 2),
-      child: Center(
+      child: Align(
+        alignment: alinharEsquerda ? Alignment.centerLeft : Alignment.center,
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -3410,9 +3414,12 @@ class _IngredienteInlineCostsRow extends StatelessWidget {
 }
 
 class _MaterialInlineCostsRow extends StatelessWidget {
-  const _MaterialInlineCostsRow({required this.row});
+  const _MaterialInlineCostsRow({required this.row, this.alinharEsquerda = false});
 
   final Map<String, dynamic> row;
+
+  /// Ao lado dos botões (tela larga): cards alinhados à esquerda, sob o nome.
+  final bool alinharEsquerda;
 
   @override
   Widget build(BuildContext context) {
@@ -3453,7 +3460,8 @@ class _MaterialInlineCostsRow extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 2),
-      child: Center(
+      child: Align(
+        alignment: alinharEsquerda ? Alignment.centerLeft : Alignment.center,
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -4451,6 +4459,25 @@ class _RowCard extends StatelessWidget {
                                          _ItemInlineInfoPills(row: row),
                                        ],
                                      )
+                              // Ingrediente/Material da receita: Qtde e custos logo abaixo
+                              // do nome, ao lado do lápis e da posição (sem linha própria).
+                              : (isIngrediente || isMaterial) && !estreito
+                                   ? Column(
+                                       crossAxisAlignment: CrossAxisAlignment.start,
+                                       children: [
+                                         Text(
+                                           titleText,
+                                           maxLines: 1,
+                                           overflow: TextOverflow.ellipsis,
+                                           style: titleStyle,
+                                         ),
+                                         const SizedBox(height: 4),
+                                         if (isIngrediente)
+                                           _IngredienteInlineCostsRow(row: row, alinharEsquerda: true)
+                                         else
+                                           _MaterialInlineCostsRow(row: row, alinharEsquerda: true),
+                                       ],
+                                     )
                               : titleWithKitClassificacao(Text(
                                   titleText,
                                   // Receita names can be long; allow up to 2 lines.
@@ -4580,10 +4607,11 @@ class _RowCard extends StatelessWidget {
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
                       ),
                     ],
-                  ] else if (isIngrediente)
-                    _IngredienteInlineCostsRow(row: row)
-                  else if (isMaterial)
-                    _MaterialInlineCostsRow(row: row)
+                  ] else if (isIngrediente || isMaterial) ...[
+                    // Tela larga: os cards já estão ao lado dos botões (acima).
+                    if (estreito && isIngrediente) _IngredienteInlineCostsRow(row: row),
+                    if (estreito && isMaterial) _MaterialInlineCostsRow(row: row),
+                  ]
                   else if (isDespesaVariavel)
                     const SizedBox.shrink()
                   else if (isReceita)
