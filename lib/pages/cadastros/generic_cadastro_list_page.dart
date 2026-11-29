@@ -9,6 +9,7 @@ import 'package:bakepro/services/receita_service.dart';
 import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/services/relatorios/item_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
+import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
@@ -1581,6 +1582,48 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     );
   }
 
+  /// Relatório PDF das receitas (custos totais, ingredientes e materiais).
+  /// Da lista de Receitas: as receitas visíveis (filtro por nome aplicado);
+  /// de dentro da receita (ingredientes/materiais): só ela.
+  /// Acima desta quantidade de receitas, o PDF pede confirmação antes de gerar.
+  static const int _receitaPdfLimiteSemAviso = 10;
+
+  Future<void> _openReceitaPdf(List<int> receitaIds, {String filtroNome = ''}) async {
+    final empresa = context.read<AppSessionController>().empresaLabel;
+    final ids = List<int>.from(receitaIds);
+    // Muitas receitas (lista sem filtro): confirmar antes, pois o PDF fica
+    // longo (cerca de meia página por receita) e demora a montar.
+    if (ids.length > _receitaPdfLimiteSemAviso) {
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.picture_as_pdf_rounded),
+          title: Text('Gerar o PDF de ${ids.length} receitas?'),
+          content: const Text(
+            'O relatório vai trazer todas as receitas da lista, com cerca de meia página cada, '
+            'e pode demorar alguns segundos para montar.\n\n'
+            'Para uma receita só, use o filtro por nome ou o botão PDF dentro da receita.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Gerar PDF')),
+          ],
+        ),
+      );
+      if (confirmar != true || !mounted) return;
+    }
+    await _showPdfPreview(
+      titulo: ids.length == 1 ? 'Relatório da receita' : 'Relatório de receitas',
+      arquivo: ids.length == 1 ? 'receita_${ids.first}' : 'receitas',
+      build: (format) async => ReceitaPdfReport.build(
+        format: format,
+        empresa: empresa,
+        filtroNome: filtroNome,
+        receitas: await ReceitaPdfReport.carregar(ids),
+      ),
+    );
+  }
+
   /// Tela cheia com a pré-visualização do PDF e os botões Imprimir e Salvar.
   Future<void> _showPdfPreview({
     required String titulo,
@@ -2258,7 +2301,18 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             child: _ReceitaCostsSummaryCard(
               custoIngredientes: _totalCustoIngredientesReceita,
               custoMateriais: _totalCustoMateriaisReceita,
-              actions: StackedListActions(isLoading: _isLoading, onRefresh: _load, onCreate: canCreate ? _openCreate : null),
+              actions: StackedListActions(
+                isLoading: _isLoading,
+                onRefresh: _load,
+                onCreate: canCreate ? _openCreate : null,
+                leadingActions: [
+                  OutlinedButton.icon(
+                    onPressed: _isLoading ? null : () => _openReceitaPdf([_contextReceitaId!]),
+                    icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
+                    label: Text('PDF', style: TextStyle(color: cs.primary)),
+                  ),
+                ],
+              ),
             ),
           )
         : const SizedBox.shrink();
@@ -2799,6 +2853,17 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                       if (isItem)
                         OutlinedButton.icon(
                           onPressed: _isLoading ? null : () => _openItemPdf(visibleRows),
+                          icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
+                          label: Text('PDF', style: TextStyle(color: cs.primary)),
+                        ),
+                      if (isReceita)
+                        OutlinedButton.icon(
+                          onPressed: _isLoading
+                              ? null
+                              : () => _openReceitaPdf(
+                                    [for (final r in visibleRows) (r['receitaid'] as num?)?.toInt()].whereType<int>().toList(),
+                                    filtroNome: _receitaSearchQuery,
+                                  ),
                           icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
                           label: Text('PDF', style: TextStyle(color: cs.primary)),
                         ),
@@ -3763,9 +3828,12 @@ class _ItemInlineInfoPills extends StatelessWidget {
 }
 
 class _ReceitaInlineCostsRow extends StatelessWidget {
-  const _ReceitaInlineCostsRow({required this.row});
+  const _ReceitaInlineCostsRow({required this.row, this.alinharEsquerda = false});
 
   final Map<String, dynamic> row;
+
+  /// Ao lado dos botões (tela larga): cards alinhados à esquerda, sob o nome.
+  final bool alinharEsquerda;
 
   @override
   Widget build(BuildContext context) {
@@ -3785,16 +3853,14 @@ class _ReceitaInlineCostsRow extends StatelessWidget {
     Widget pill({required IconData icon, required String label, required String value, bool emphasize = false}) =>
         _InlineInfoPill(icon: icon, label: label, value: value, colorScheme: cs, calculated: true, total: emphasize);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
-      child: Center(
+    // Sem caixa em volta (economiza espaço), como os cards de ingredientes.
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Align(
+        alignment: alinharEsquerda ? Alignment.centerLeft : Alignment.center,
         child: FittedBox(
           fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -4388,6 +4454,20 @@ class _RowCard extends StatelessWidget {
       );
     }
 
+    // Receita (tela larga): totais logo abaixo do nome, ao lado dos botões.
+    // No celular os totais descem para baixo dos botões (ver mais abaixo).
+    Widget titleWithReceitaCustos(Widget title) {
+      if (!isReceita || estreito) return title;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          title,
+          const SizedBox(height: 4),
+          _ReceitaInlineCostsRow(row: row, alinharEsquerda: true),
+        ],
+      );
+    }
+
     final destaque = AppDestaque.cor(context);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
@@ -4413,13 +4493,13 @@ class _RowCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: titleWithKitClassificacao(Text(
+                          child: titleWithReceitaCustos(titleWithKitClassificacao(Text(
                             titleText,
                             // Receita names can be long; allow up to 2 lines.
                             maxLines: isReceita ? 2 : 1,
                             overflow: TextOverflow.ellipsis,
                             style: titleStyle,
-                          )),
+                          ))),
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         const _StatusBadge(text: 'INATIVO'),
@@ -4491,13 +4571,13 @@ class _RowCard extends StatelessWidget {
                                            _MaterialInlineCostsRow(row: row, alinharEsquerda: true),
                                        ],
                                      )
-                              : titleWithKitClassificacao(Text(
+                              : titleWithReceitaCustos(titleWithKitClassificacao(Text(
                                   titleText,
                                   // Receita names can be long; allow up to 2 lines.
                                   maxLines: isReceita ? 2 : 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: titleStyle,
-                                )),
+                                ))),
                         ),
                         if (!estreito && isDespesaFixaCadastro && (despesaFixaCustoTxt?.trim().isNotEmpty ?? false)) ...[
                           const SizedBox(width: AppSpacing.sm),
@@ -4628,15 +4708,16 @@ class _RowCard extends StatelessWidget {
                   else if (isDespesaVariavel)
                     const SizedBox.shrink()
                   else if (isReceita)
-                    // Receita: descrição completa abaixo do nome (mesmo padrão de kit/produto).
+                    // Receita: totais (no celular; em tela larga já estão ao lado
+                    // dos botões) e depois a descrição — só quando cadastrada.
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (estreito) _ReceitaInlineCostsRow(row: row),
                         if ((row['descricao']?.toString().trim() ?? '').isNotEmpty) ...[
                           const SizedBox(height: 6),
                           _DescricaoChip(texto: row['descricao']?.toString()),
                         ],
-                        _ReceitaInlineCostsRow(row: row),
                       ],
                     )
                   else if (isProduto)

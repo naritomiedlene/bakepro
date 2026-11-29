@@ -44,44 +44,68 @@ class RelatorioPdfBase {
     return '${two(agora.day)}/${two(agora.month)}/${agora.year} ${two(agora.hour)}:${two(agora.minute)}';
   }
 
-  /// Gera um relatório em tabela.
-  /// [infoLinhas]: linhas de informação abaixo do título (empresa, filtros...).
+  /// Tabela padrão dos relatórios (cabeçalho marrom, linhas zebradas).
   /// [colunasEsquerda]: índices das colunas de texto (as demais ficam à direita).
-  static Future<Uint8List> gerarTabela({
+  /// [linhasDestaque]: índices de linhas em negrito (ex.: linha de total).
+  static pw.Widget tabela({
+    required List<String> headers,
+    required List<List<String>> data,
+    Set<int> colunasEsquerda = const {0},
+    Map<int, pw.TableColumnWidth>? larguras,
+    Set<int> linhasDestaque = const {},
+  }) {
+    final t = pw.TableHelper.fromTextArray(
+      headers: headers,
+      data: data,
+      headerStyle: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
+      headerDecoration: const pw.BoxDecoration(color: PdfColors.brown700),
+      cellStyle: const pw.TextStyle(fontSize: 9),
+      oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+      cellAlignment: pw.Alignment.centerRight,
+      cellAlignments: {for (final i in colunasEsquerda) i: pw.Alignment.centerLeft},
+      // Toda coluna sem largura definida fica proporcional (Flex 1); misturar com
+      // colunas "do tamanho do conteúdo" fazia colunas de texto sumirem.
+      columnWidths: {
+        for (var i = 0; i < headers.length; i++) i: larguras?[i] ?? const pw.FlexColumnWidth(1),
+      },
+      textStyleBuilder: linhasDestaque.isEmpty
+          ? null
+          : (index, data, rowNum) => linhasDestaque.contains(rowNum - 1)
+              ? pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)
+              : const pw.TextStyle(fontSize: 9),
+    );
+    return t;
+  }
+
+  /// Faixa de título de um grupo (ex.: categoria, receita), com informação opcional.
+  static pw.Widget tituloGrupo(String titulo, {String? info}) => pw.Container(
+        margin: const pw.EdgeInsets.only(top: 10, bottom: 4),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: const pw.BoxDecoration(color: PdfColors.green700),
+        child: pw.Row(
+          children: [
+            pw.Text(titulo, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+            if (info != null) ...[
+              pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: pw.Text(info, style: const pw.TextStyle(fontSize: 9, color: PdfColors.white)),
+              ),
+            ],
+          ],
+        ),
+      );
+
+  /// Gera um relatório com cabeçalho (título, logo, [infoLinhas]) e rodapé
+  /// padrão; o corpo é montado pelo próprio relatório em [conteudo].
+  static Future<Uint8List> gerarDocumento({
     required PdfPageFormat format,
     required String titulo,
     required List<String> infoLinhas,
-    required List<String> headers,
-    List<List<String>> data = const [],
-    /// Quando informado, a tabela é dividida em grupos (título + tabela de cada grupo)
-    /// e [data] é ignorado.
-    List<RelatorioPdfGrupo>? grupos,
-    Set<int> colunasEsquerda = const {0},
-    Map<int, pw.TableColumnWidth>? larguras,
-    String mensagemVazio = 'Nenhum registro encontrado para o filtro selecionado.',
-    String? notaFinal,
+    required List<pw.Widget> conteudo,
     bool paisagem = true,
   }) async {
     final theme = await _tema();
     final logoSvg = await _logoSvg();
-
-    pw.Widget tabela(List<List<String>> linhas) => pw.TableHelper.fromTextArray(
-          headers: headers,
-          data: linhas,
-          headerStyle: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
-          headerDecoration: const pw.BoxDecoration(color: PdfColors.brown700),
-          cellStyle: const pw.TextStyle(fontSize: 9),
-          oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
-          cellAlignment: pw.Alignment.centerRight,
-          cellAlignments: {for (final i in colunasEsquerda) i: pw.Alignment.centerLeft},
-          // Toda coluna sem largura definida fica proporcional (Flex 1); misturar com
-          // colunas "do tamanho do conteúdo" fazia colunas de texto sumirem.
-          columnWidths: {
-            for (var i = 0; i < headers.length; i++) i: larguras?[i] ?? const pw.FlexColumnWidth(1),
-          },
-        );
-
-    final semDados = grupos == null ? data.isEmpty : grupos.every((g) => g.data.isEmpty);
 
     final doc = pw.Document(theme: theme, title: titulo, author: 'BakePro');
     doc.addPage(
@@ -115,39 +139,55 @@ class RelatorioPdfBase {
           child: pw.Text('Página ${context.pageNumber} de ${context.pagesCount}',
               style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
         ),
-        build: (context) => [
-          if (semDados)
-            pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text(mensagemVazio))
-          else if (grupos == null)
-            tabela(data)
-          else
-            for (final g in grupos.where((g) => g.data.isNotEmpty)) ...[
-              // Título do grupo (ex.: categoria) + informações do grupo.
-              pw.Container(
-                margin: const pw.EdgeInsets.only(top: 10, bottom: 4),
-                padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: const pw.BoxDecoration(color: PdfColors.green700),
-                child: pw.Row(
-                  children: [
-                    pw.Text(g.titulo, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
-                    if (g.info != null) ...[
-                      pw.SizedBox(width: 12),
-                      pw.Expanded(
-                        child: pw.Text(g.info!, style: const pw.TextStyle(fontSize: 9, color: PdfColors.white)),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              tabela(g.data),
-            ],
-          if (notaFinal != null) ...[
-            pw.SizedBox(height: 10),
-            pw.Text(notaFinal, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
-          ],
-        ],
+        build: (context) => conteudo,
       ),
     );
     return doc.save();
+  }
+
+  /// Gera um relatório em tabela.
+  /// [infoLinhas]: linhas de informação abaixo do título (empresa, filtros...).
+  /// [colunasEsquerda]: índices das colunas de texto (as demais ficam à direita).
+  static Future<Uint8List> gerarTabela({
+    required PdfPageFormat format,
+    required String titulo,
+    required List<String> infoLinhas,
+    required List<String> headers,
+    List<List<String>> data = const [],
+    /// Quando informado, a tabela é dividida em grupos (título + tabela de cada grupo)
+    /// e [data] é ignorado.
+    List<RelatorioPdfGrupo>? grupos,
+    Set<int> colunasEsquerda = const {0},
+    Map<int, pw.TableColumnWidth>? larguras,
+    String mensagemVazio = 'Nenhum registro encontrado para o filtro selecionado.',
+    String? notaFinal,
+    bool paisagem = true,
+  }) {
+    pw.Widget tab(List<List<String>> linhas) =>
+        tabela(headers: headers, data: linhas, colunasEsquerda: colunasEsquerda, larguras: larguras);
+
+    final semDados = grupos == null ? data.isEmpty : grupos.every((g) => g.data.isEmpty);
+
+    return gerarDocumento(
+      format: format,
+      titulo: titulo,
+      infoLinhas: infoLinhas,
+      paisagem: paisagem,
+      conteudo: [
+        if (semDados)
+          pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text(mensagemVazio))
+        else if (grupos == null)
+          tab(data)
+        else
+          for (final g in grupos.where((g) => g.data.isNotEmpty)) ...[
+            tituloGrupo(g.titulo, info: g.info),
+            tab(g.data),
+          ],
+        if (notaFinal != null) ...[
+          pw.SizedBox(height: 10),
+          pw.Text(notaFinal, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+        ],
+      ],
+    );
   }
 }
