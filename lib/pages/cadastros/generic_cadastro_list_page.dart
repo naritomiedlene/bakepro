@@ -3680,11 +3680,24 @@ class _ItemInlineInfoPills extends StatelessWidget {
     final custoTxt = custoUnit == null ? null : 'R\$ ${_formatCurrencyPtBr(custoUnit, decimals: 4)}';
     final custoSuffix = (unidadeTxt == null) ? '' : '/${unidadeTxt!.trim()}';
 
+    // Dados da compra (mesmo formato do relatório PDF): Qtde comprada na
+    // unidade de conteúdo e valor pago. Sem valor (vazio/0), o card não aparece.
+    final qtdeComprada = parsePtBrNumber(row['qtdecomprada']);
+    final conteudoUnidade = _relatedStringField(row['conteudounidade'], 'unidade');
+    final valorCompra = parsePtBrNumber(row['valorcompra']);
+
     final pills = <Widget>[];
     if (unidadeTxt != null) pills.add(_InlineInfoPill(icon: Icons.straighten_rounded, label: 'Unid', value: unidadeTxt!, colorScheme: cs));
     if (marcaNome != null) pills.add(_InlineInfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marcaNome!, colorScheme: cs));
     if (tipoNome != null) pills.add(_InlineInfoPill(icon: Icons.category_rounded, label: 'Tipo', value: tipoNome!, colorScheme: cs));
     if (fornecedorNome != null) pills.add(_InlineInfoPill(icon: Icons.local_shipping_rounded, label: 'Fornecedor', value: fornecedorNome, colorScheme: cs));
+    if (qtdeComprada != null && qtdeComprada != 0) {
+      final unidadeSuffix = (conteudoUnidade == null || conteudoUnidade == 'null') ? '' : ' $conteudoUnidade';
+      pills.add(_InlineInfoPill(icon: Icons.inventory_2_rounded, label: 'Qtde comprada', value: '${formatPtBrMoneyThousands(qtdeComprada)}$unidadeSuffix', colorScheme: cs));
+    }
+    if (valorCompra != null && valorCompra != 0) {
+      pills.add(_InlineInfoPill(icon: Icons.shopping_cart_rounded, label: 'Valor compra', value: formatPtBrCurrency(valorCompra), colorScheme: cs));
+    }
     if (custoTxt != null) pills.add(_InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: '$custoTxt$custoSuffix', colorScheme: cs, calculated: true));
 
     if (pills.isEmpty) return const SizedBox.shrink();

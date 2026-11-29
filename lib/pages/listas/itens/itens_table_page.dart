@@ -124,7 +124,8 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
         'item',
         // NOTE: Unidade table uses column `unidade` (not `nome`) in this project.
         // Selecting `nome` causes: "column unidade_1.nome does not exist".
-        select: '*, tipoitem:tipoitemid(nome), marca:marcaid(nome), unidade:unidadeid(unidade)',
+        // conteudounidade: unidade da Qtde comprada (card "Qtde comprada").
+        select: '*, tipoitem:tipoitemid(nome), marca:marcaid(nome), unidade:unidadeid(unidade), conteudounidade:conteudounidadeid(unidade)',
         filters: filters,
         orderBy: 'itemid',
         ascending: true,
@@ -199,11 +200,14 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
         final unidade = m['unidade'];
         m['unidade_nome'] = _extractEmbeddedField(unidade, 'unidade');
 
+        m['conteudounidade_nome'] = _extractEmbeddedField(m['conteudounidade'], 'unidade');
+
         // Keep the table "flat"; hide the embedded objects to avoid showing
         // raw Map(...) in a cell.
         m.remove('tipoitem');
         m.remove('marca');
         m.remove('unidade');
+        m.remove('conteudounidade');
         return m;
       }).toList(growable: false);
 
@@ -314,6 +318,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
       // Keep the fields in each row (for display), but remove them from the columns.
       ordered.remove('tipoitem_nome');
       ordered.remove('marca_nome');
+      ordered.remove('conteudounidade_nome');
 
       // unidadeid is hidden; keep only the friendly label.
       if (ordered.remove('unidade_nome')) {
@@ -601,6 +606,12 @@ class _ItemCard extends StatelessWidget {
     final custoUnit = row['custounitario'];
     final custoUnitFmt = _formatCustoPerUnidade(custoUnit, unidade);
 
+    // Dados da compra (mesmo formato do relatório PDF): Qtde comprada na
+    // unidade de conteúdo e valor pago. Sem valor (vazio/0), o card não aparece.
+    final qtdeComprada = parsePtBrNumber(row['qtdecomprada']);
+    final conteudoUnidade = (row['conteudounidade_nome'] ?? '').toString().trim();
+    final valorCompra = parsePtBrNumber(row['valorcompra']);
+
     final dataAtualizacao = row['dataatualizacao'];
     final dataAtualizacaoFmt = _formatBrDateTime(dataAtualizacao);
 
@@ -613,6 +624,14 @@ class _ItemCard extends StatelessWidget {
         if (has(unidade)) InfoPill(icon: Icons.straighten_rounded, label: 'Unid', value: unidade),
         if (has(marca)) InfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marca),
         if (has(tipo)) InfoPill(icon: Icons.category_rounded, label: 'Tipo', value: tipo),
+        if (qtdeComprada != null && qtdeComprada != 0)
+          InfoPill(
+            icon: Icons.inventory_2_rounded,
+            label: 'Qtde comprada',
+            value: '${formatPtBrMoneyThousands(qtdeComprada)}${has(conteudoUnidade) ? ' $conteudoUnidade' : ''}',
+          ),
+        if (valorCompra != null && valorCompra != 0)
+          InfoPill(icon: Icons.shopping_cart_rounded, label: 'Valor compra', value: formatPtBrCurrency(valorCompra)),
         InfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: custoUnitFmt, calculated: true),
         InfoPill(icon: Icons.update_rounded, label: 'Atualização', value: dataAtualizacaoFmt),
       ],
