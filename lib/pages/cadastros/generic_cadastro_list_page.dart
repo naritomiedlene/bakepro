@@ -3096,6 +3096,89 @@ class _ReceitaCostsSummaryCard extends StatelessWidget {
 
     String fmt(num? v) => v == null ? '—' : 'R\$ ${_format(v)}';
 
+    final titulo = Row(
+      children: [
+        Icon(Icons.summarize_rounded, size: 18, color: cs.onSurfaceVariant),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            'Custos da receita',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+
+    Widget cards({required Alignment alinhamento}) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: alinhamento,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ReceitaCostMiniCard(icon: Icons.spa, label: 'Ingredientes', value: fmt(custoIngredientes)),
+              const SizedBox(width: 10),
+              _ReceitaCostMiniCard(icon: Icons.all_inbox_rounded, label: 'Materiais', value: fmt(custoMateriais)),
+              const SizedBox(width: 10),
+              _ReceitaCostMiniCard(icon: Icons.summarize, label: 'Total', value: 'R\$ ${_format(total)}', emphasize: true),
+            ],
+          ),
+        );
+
+    // Tela larga: título e cards de totais à esquerda, botões à direita — os
+    // cards sobem para a altura dos botões, sem linha própria. No celular os
+    // botões ficam empilhados e os cards continuam abaixo, na largura toda.
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+
+    final Widget conteudo;
+    if (!estreito && actions != null) {
+      conteudo = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                titulo,
+                const SizedBox(height: 8),
+                Align(alignment: Alignment.centerLeft, child: cards(alinhamento: Alignment.centerLeft)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            flex: 2,
+            child: Align(alignment: Alignment.centerRight, child: actions!),
+          ),
+        ],
+      );
+    } else {
+      conteudo = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: titulo),
+              if (actions != null) ...[
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: actions!,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          Center(child: cards(alinhamento: Alignment.center)),
+        ],
+      );
+    }
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
@@ -3104,51 +3187,7 @@ class _ReceitaCostsSummaryCard extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.summarize_rounded, size: 18, color: cs.onSurfaceVariant),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Custos da receita',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (actions != null) ...[
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: actions!,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 10),
-            Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.center,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ReceitaCostMiniCard(icon: Icons.spa, label: 'Ingredientes', value: fmt(custoIngredientes)),
-                    const SizedBox(width: 10),
-                    _ReceitaCostMiniCard(icon: Icons.all_inbox_rounded, label: 'Materiais', value: fmt(custoMateriais)),
-                    const SizedBox(width: 10),
-                    _ReceitaCostMiniCard(icon: Icons.summarize, label: 'Total', value: 'R\$ ${_format(total)}', emphasize: true),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+        child: conteudo,
       ),
     );
   }
