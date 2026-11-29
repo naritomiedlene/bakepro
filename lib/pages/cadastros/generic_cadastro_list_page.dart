@@ -699,7 +699,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     // (Ingredientes/Materiais), the expected back behavior is to return
     // to the Receita list, not the Cadastros menu.
     final isNestedReceitaChildren = _contextReceitaId != null && (widget.definition.keyName == 'ingrediente' || widget.definition.keyName == 'material');
-    if (isNestedReceitaChildren) return '/cadastros/receita';
+    if (isNestedReceitaChildren) return '/cadastros-operacional/receita';
 
     // If the entity belongs to “Cadastros operacionais”, default back to its index.
     // This only matters when there is no navigation stack (e.g., deep link or
@@ -2777,14 +2777,23 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
               child: IconButton(
                 tooltip: isBackToCompras
                     ? 'Menu de Compras'
-                      : (_backLocation == '/cadastros/receita'
+                      : (_backLocation == '/cadastros-operacional/receita'
                           ? 'Lista de Receitas'
                           : (_backLocation == '/cadastros-operacional' ? 'Menu de Cadastros operacionais' : 'Menu de Cadastros básicos')),
                 onPressed: () {
                   // Prefer pop to preserve state and let RouteObserver notify the
                   // previous screen (so lists refresh reliably). Fallback to go()
                   // when there is no back stack.
-                  if (context.canPop()) {
+                  // Cadastro operacional aberto pela árvore /cadastros/... (básico):
+                  // o pop cairia no menu de Cadastros básicos, então vai direto
+                  // ao menu operacional.
+                  final path = GoRouterState.of(context).uri.path;
+                  final abertoPeloBasico = _backLocation == '/cadastros-operacional' && path.startsWith('/cadastros/');
+                  // Ingredientes/Materiais abertos direto pela URL (sem push):
+                  // a página de baixo é o menu básico, então vai para a Receita.
+                  final ultimaRota = GoRouter.of(context).routerDelegate.currentConfiguration.lastOrNull;
+                  final filhoReceitaSemPush = _backLocation == '/cadastros-operacional/receita' && ultimaRota is! ImperativeRouteMatch;
+                  if (!abertoPeloBasico && !filhoReceitaSemPush && context.canPop()) {
                     context.pop();
                   } else {
                     context.go(_backLocation);
