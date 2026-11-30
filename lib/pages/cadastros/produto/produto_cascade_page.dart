@@ -375,12 +375,15 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
         ? null
         : (qtdTotalReceita % 1 == 0 ? qtdTotalReceita.toStringAsFixed(0) : formatPtBrMoney(qtdTotalReceita, decimalDigits: 4));
 
-    final pills = <Widget>[
-      // Ordem: dados da receita (qtd total → custo total) e depois do produto
-      // (qtd no produto → custo no produto).
+    // Duas linhas fixas, iguais em todas as receitas: primeiro os dados da
+    // receita (qtd total → custo total), depois os do produto (qtd no
+    // produto → custo no produto). Cada linha quebra sozinha se não couber.
+    final pillsReceita = <Widget>[
       if (qtdTotalText != null) InfoPill(icon: Icons.inventory_rounded, label: 'Qtd total da receita', value: comUnidade(qtdTotalText)),
       if (custoReceita != null)
         InfoPill(icon: Icons.receipt_long_rounded, label: 'Custo total da receita', value: formatPtBrCurrency(custoReceita), calculated: true),
+    ];
+    final pillsProduto = <Widget>[
       InfoPill(icon: Icons.scale_rounded, label: 'Qtd no produto', value: comUnidade(qtdText)),
       if (custoNoProduto != null)
         InfoPill(
@@ -409,7 +412,14 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
       overflow: TextOverflow.ellipsis,
       style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium),
     );
-    final etiquetas = Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pills);
+    final etiquetas = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (pillsReceita.isNotEmpty) Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pillsReceita),
+        if (pillsReceita.isNotEmpty) const SizedBox(height: 6),
+        Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pillsProduto),
+      ],
+    );
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
