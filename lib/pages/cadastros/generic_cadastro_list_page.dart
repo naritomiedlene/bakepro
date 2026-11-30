@@ -3065,6 +3065,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onDelete: () => _delete(row),
                                   onRefreshRequested: _reloadSilently,
                                   onCopy: widget.definition.keyName == 'receita' && canCreate ? () => _copiarReceita(row) : null,
+                                  onPdf: widget.definition.keyName == 'receita' && row['receitaid'] is num
+                                      ? () => _openReceitaPdf([(row['receitaid'] as num).toInt()])
+                                      : null,
                                 );
                               },
                             ),
@@ -4668,6 +4671,7 @@ class _RowCard extends StatelessWidget {
     required this.onDelete,
     this.onRefreshRequested,
     this.onCopy,
+    this.onPdf,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
     this.kitDeliveries = const [],
@@ -4711,6 +4715,9 @@ class _RowCard extends StatelessWidget {
 
   /// Receita: copia para uma nova receita (com ingredientes e materiais).
   final VoidCallback? onCopy;
+
+  /// Receita: PDF só desta receita.
+  final VoidCallback? onPdf;
 
   @override
   Widget build(BuildContext context) {
@@ -4924,6 +4931,7 @@ class _RowCard extends StatelessWidget {
                             onDelete: onDelete,
                             onRefreshRequested: onRefreshRequested,
                             onCopy: onCopy,
+                            onPdf: onPdf,
                             horizontal: true,
                             posicao: posicao,
                             posicaoNaLinha: _posicaoNaLinha(context),
@@ -5015,7 +5023,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5177,7 +5185,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -5710,6 +5718,7 @@ class _RowActions extends StatelessWidget {
     required this.onDelete,
     this.onRefreshRequested,
     this.onCopy,
+    this.onPdf,
     this.horizontal = true,
     this.posicao,
     this.posicaoNaLinha = false,
@@ -5725,6 +5734,9 @@ class _RowActions extends StatelessWidget {
 
   /// Receita: copia para uma nova receita (com ingredientes e materiais).
   final VoidCallback? onCopy;
+
+  /// Receita: PDF só desta receita.
+  final VoidCallback? onPdf;
 
   /// Padrão do app (true): ações em uma única linha (Editar + Excluir).
   /// false empilha os botões em coluna (fora do padrão; evite).
@@ -5786,25 +5798,32 @@ class _RowActions extends StatelessWidget {
       final Widget editBtn = AppActionIconButton.edit(onPressed: onEdit);
       final Widget delBtn = AppActionIconButton.delete(onPressed: onDelete);
       final copyBtn = onCopy == null ? null : AppActionIconButton.copiar(onPressed: onCopy, tooltip: 'Copiar para uma nova receita');
+      final pdfBtn = onPdf == null ? null : AppActionIconButton.pdf(onPressed: onPdf, tooltip: 'PDF desta receita');
 
-      // Celular: com o Copiar são 5 botões; em duas linhas (3 + 2) para não
-      // espremer o nome da receita.
-      if (copyBtn != null && MediaQuery.sizeOf(context).width < 600) {
+      // Ordem: Ingredientes, Materiais, PDF, Copiar, Editar, Excluir.
+      final botoes = <Widget>[ingBtn, matBtn, if (pdfBtn != null) pdfBtn, if (copyBtn != null) copyBtn, editBtn, delBtn];
+
+      // Celular: com PDF e Copiar são 6 botões; em duas linhas (3 + 3) para
+      // não espremer o nome da receita.
+      if (botoes.length > 4 && MediaQuery.sizeOf(context).width < 600) {
+        final meio = (botoes.length / 2).ceil();
+        Widget linha(List<Widget> ws) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < ws.length; i++) ...[if (i > 0) const SizedBox(width: 4), ws[i]],
+              ],
+            );
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [ingBtn, const SizedBox(width: 4), matBtn, const SizedBox(width: 4), copyBtn]),
-            const SizedBox(height: 4),
-            Row(mainAxisSize: MainAxisSize.min, children: [editBtn, const SizedBox(width: 4), delBtn]),
-          ],
+          children: [linha(botoes.sublist(0, meio)), const SizedBox(height: 4), linha(botoes.sublist(meio))],
         );
       }
 
       // Receita cards have 4 actions. Keep predictable layout by default.
       // If horizontal is requested, prefer a compact Wrap so it can fit in-line.
       if (horizontal) {
-        return Wrap(spacing: 4, runSpacing: 4, children: [ingBtn, matBtn, if (copyBtn != null) copyBtn, editBtn, delBtn]);
+        return Wrap(spacing: 4, runSpacing: 4, children: botoes);
       }
 
       return Column(
