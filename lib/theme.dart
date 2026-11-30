@@ -239,6 +239,10 @@ class AppStatusColors {
   static const lucroPrejuizoBackground = Color(0xFF7A1F2B);
   static const lucroAtencaoBackground = Color(0xFF7A4E00);
 
+  /// Verde-jade do card "Preço de venda" (valor definido pelo usuário) nos
+  /// produtos do kit, para destacá-lo dos cards calculados. Texto branco.
+  static const precoVendaBackground = Color(0xFF1F5E57);
+
   /// Azul-ardósia dos cards de Categoria (produto) e Classificação (kit).
   /// Mesmo tom nos dois temas; texto em [onCategoria].
   static const categoriaBackground = Color(0xFF3C4F7A);

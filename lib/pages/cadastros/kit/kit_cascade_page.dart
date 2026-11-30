@@ -540,11 +540,19 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                 // visível quando o card do kit sai da tela.
                 Expanded(child: Text(_tituloComNome('Kit', _kit), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800))),
                 const SizedBox(width: AppSpacing.sm),
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : _load,
-                  icon: Icon(Icons.refresh_rounded, color: cs.primary),
-                  label: Text('Atualizar', style: TextStyle(color: cs.primary)),
-                ),
+                // Tela estreita (celular): só o ícone, para o título caber.
+                if (_estreito(context))
+                  IconButton.outlined(
+                    onPressed: _loading ? null : _load,
+                    tooltip: 'Atualizar',
+                    icon: Icon(Icons.refresh_rounded, color: cs.primary),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: _loading ? null : _load,
+                    icon: Icon(Icons.refresh_rounded, color: cs.primary),
+                    label: Text('Atualizar', style: TextStyle(color: cs.primary)),
+                  ),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -607,6 +615,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                         ];
                                       }(),
                                       secondaryLine: _formatValorVendaUnitario(row['produto']),
+                                      secondaryLineColor: AppStatusColors.precoVendaBackground,
                                       quantity: row['quantidade'],
                                       unitValue: parsePtBrNumber((row['produto'] as Map?)?['valorvenda']),
                                       oneLineMetrics: true,
@@ -710,6 +719,10 @@ num? _parseCustoUnitario(Object? itemRaw) {
   return parsePtBrNumber(raw);
 }
 
+/// Tela estreita (celular), mesmo limite de 600px das outras telas: cards e
+/// botões vão para baixo do nome em vez de ficarem ao lado.
+bool _estreito(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
+
 class _KitHeaderCard extends StatelessWidget {
   const _KitHeaderCard({
     required this.kit,
@@ -744,6 +757,62 @@ class _KitHeaderCard extends StatelessWidget {
         : totalEmbalagens! * (1 + ((taxaAdmPct ?? 0) / 100));
     final totalEmbalagensComTaxaValue = totalEmbalagensComTaxa ?? totalEmbalagensComTaxaComputed;
 
+    final nomeText = Text(
+      nome,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -0.2, height: 1.05),
+    );
+    final nomeRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Flexible(child: nomeText),
+        if (isInactive) ...[
+          const SizedBox(width: AppSpacing.sm),
+          Padding(padding: const EdgeInsets.only(top: 2), child: _KitPill(text: 'Inativo')),
+        ],
+      ],
+    );
+    final descricaoText = descricao.isEmpty
+        ? null
+        // Descrição completa (mantém as quebras de linha digitadas).
+        : Text(descricao, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25));
+    final pills = Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: 6,
+      children: [
+        _InlineValuePill(icon: Icons.local_offer_rounded, label: 'Produtos', value: totalProdutos == null ? '—' : formatPtBrCurrency(totalProdutos!), calculated: true),
+        _InlineValuePill(icon: Icons.inventory_2_rounded, label: 'Embalagens', value: totalEmbalagens == null ? '—' : formatPtBrCurrency(totalEmbalagens!), calculated: true),
+        _InlineValuePill(icon: Icons.percent_rounded, label: 'Taxa adm embalagem', value: taxaPillValue),
+        _InlineValuePill(
+          icon: Icons.payments_rounded,
+          label: 'Valor total embalagem - R\$',
+          total: true,
+          value: totalEmbalagensComTaxaValue == null ? '—' : formatPtBrCurrency(totalEmbalagensComTaxaValue),
+        ),
+        _InlineValuePill(
+          icon: Icons.account_balance_wallet_rounded,
+          label: 'Valor total do kit - R\$',
+          total: true,
+          value: totalKit == null ? '—' : formatPtBrCurrency(totalKit!),
+        ),
+      ],
+    );
+    final estreito = _estreito(context);
+    final editar = estreito
+        ? IconButton.filled(
+            onPressed: onEdit,
+            tooltip: 'Editar dados',
+            style: IconButton.styleFrom(backgroundColor: AppBrandColors.terracotta),
+            icon: const Icon(Icons.edit_rounded, color: AppBrandColors.onTerracotta),
+          )
+        : FilledButton.icon(
+            onPressed: onEdit,
+            style: FilledButton.styleFrom(backgroundColor: AppBrandColors.terracotta),
+            icon: const Icon(Icons.edit_rounded, color: AppBrandColors.onTerracotta),
+            label: const Text('Editar dados', style: TextStyle(color: AppBrandColors.onTerracotta)),
+          );
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: cs.surface,
@@ -752,84 +821,42 @@ class _KitHeaderCard extends StatelessWidget {
       ),
       child: Padding(
         padding: AppSpacing.paddingLg,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
+        // Tela estreita: nome e botão em cima; descrição e cards embaixo, na
+        // largura toda do card (ao lado do botão eles estouravam).
+        child: estreito
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              nome,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -0.2, height: 1.05),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Flexible(
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              alignment: WrapAlignment.end,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (isInactive) Padding(padding: const EdgeInsets.only(top: 2), child: _KitPill(text: 'Inativo')),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (descricao.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        // Descrição completa (mantém as quebras de linha digitadas).
-                        Text(
-                          descricao,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: 6,
-                        children: [
-                          _InlineValuePill(icon: Icons.local_offer_rounded, label: 'Produtos', value: totalProdutos == null ? '—' : formatPtBrCurrency(totalProdutos!), calculated: true),
-                          _InlineValuePill(icon: Icons.inventory_2_rounded, label: 'Embalagens', value: totalEmbalagens == null ? '—' : formatPtBrCurrency(totalEmbalagens!), calculated: true),
-                          _InlineValuePill(icon: Icons.percent_rounded, label: 'Taxa adm embalagem', value: taxaPillValue),
-                          _InlineValuePill(
-                            icon: Icons.payments_rounded,
-                            label: 'Valor total embalagem - R\$',
-                            total: true,
-                            value: totalEmbalagensComTaxaValue == null ? '—' : formatPtBrCurrency(totalEmbalagensComTaxaValue),
-                          ),
-                          _InlineValuePill(
-                            icon: Icons.account_balance_wallet_rounded,
-                            label: 'Valor total do kit - R\$',
-                            total: true,
-                            value: totalKit == null ? '—' : formatPtBrCurrency(totalKit!),
-                          ),
-                        ],
-                      ),
+                      Expanded(child: Padding(padding: const EdgeInsets.only(top: 6), child: nomeRow)),
+                      const SizedBox(width: AppSpacing.sm),
+                      editar,
                     ],
                   ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                FilledButton.icon(
-                  onPressed: onEdit,
-                  style: FilledButton.styleFrom(backgroundColor: AppBrandColors.terracotta),
-                  icon: const Icon(Icons.edit_rounded, color: AppBrandColors.onTerracotta),
-                  label: const Text('Editar dados', style: TextStyle(color: AppBrandColors.onTerracotta)),
-                ),
-              ],
-            ),
-          ],
-        ),
+                  if (descricaoText != null) ...[const SizedBox(height: 6), descricaoText],
+                  const SizedBox(height: 10),
+                  pills,
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        nomeRow,
+                        if (descricaoText != null) ...[const SizedBox(height: 6), descricaoText],
+                        const SizedBox(height: 10),
+                        pills,
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  editar,
+                ],
+              ),
       ),
     );
   }
@@ -967,6 +994,7 @@ class _KitChildCard extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     this.secondaryLine,
+    this.secondaryLineColor,
     this.unitValue,
     this.oneLineMetrics = false,
     this.extraOneLineMetrics = const <Widget>[],
@@ -977,6 +1005,9 @@ class _KitChildCard extends StatelessWidget {
   final String title;
   final Object? quantity;
   final String? secondaryLine;
+  /// Fundo do card de [secondaryLine] na linha única (null = marrom neutro).
+  /// Produtos do kit: verde-jade no "Preço de venda".
+  final Color? secondaryLineColor;
   /// Optional unit price used to compute total value inside the kit.
   /// When provided, the card will show an extra metric: "Valor no kit".
   final num? unitValue;
@@ -1005,8 +1036,11 @@ class _KitChildCard extends StatelessWidget {
     final parsedSecondary = _KeyValueText.tryParse(secondaryLine);
     final totalValue = (unitValue != null && qtyNumber != null) ? unitValue! * qtyNumber : null;
 
+    final estreito = _estreito(context);
     final metrics = oneLineMetrics
         ? _OneLineMetricsRow(
+            // Tela estreita: os cards quebram linha em vez de encolher até ficarem ilegíveis.
+            quebrarLinha: estreito,
             children: [
               _InlineMetricPill(icon: Icons.numbers_rounded, label: 'Qtde', value: qty),
               if (secondaryLine != null)
@@ -1014,6 +1048,7 @@ class _KitChildCard extends StatelessWidget {
                   icon: Icons.sell_rounded,
                   label: parsedSecondary?.key ?? 'Unit',
                   value: parsedSecondary?.value ?? secondaryLine!,
+                  fillColor: secondaryLineColor,
                 ),
               ...extraOneLineMetrics,
               if (totalValue != null) _InlineMetricPill(icon: Icons.payments_rounded, label: 'Total', value: formatPtBrCurrency(totalValue), total: true),
@@ -1036,6 +1071,55 @@ class _KitChildCard extends StatelessWidget {
 
     final posicao = this.posicao;
     final total = this.total;
+
+    // Tela estreita (celular): nome e botões em cima; os cards extras do nome
+    // (ex.: Preço venda calc.) e as métricas embaixo, na largura toda do card.
+    if (estreito) {
+      final acoes = <Widget>[
+        AppActionIconButton.edit(onPressed: onEdit),
+        const SizedBox(width: 6),
+        AppActionIconButton.delete(onPressed: onDelete),
+      ];
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 400),
+        decoration: registroCardDecoration(context, destaque: destaque),
+        child: Padding(
+          padding: AppSpacing.paddingLg,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  if (posicao != null && total != null)
+                    AcoesComPosicao(acoes: acoes, posicao: posicao, total: total)
+                  else
+                    Row(mainAxisSize: MainAxisSize.min, children: acoes),
+                ],
+              ),
+              if (titleTrailing.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 6, children: titleTrailing),
+              ],
+              const SizedBox(height: 6),
+              metrics,
+            ],
+          ),
+        ),
+      );
+    }
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
@@ -1130,6 +1214,31 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final subtitleTrim = subtitle.trim();
+    final botao = FilledButton.icon(
+      onPressed: onPrimaryAction,
+      icon: Icon(primaryActionIcon, color: cs.onPrimary),
+      label: Text(primaryActionLabel, style: TextStyle(color: cs.onPrimary)),
+    );
+    // Tela estreita: título e botão na primeira linha; o card de valor embaixo.
+    if (_estreito(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+              const SizedBox(width: AppSpacing.sm),
+              botao,
+            ],
+          ),
+          if (titleTrailing != null) ...[const SizedBox(height: 6), titleTrailing!],
+          if (subtitleTrim.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(subtitleTrim, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.3)),
+          ],
+        ],
+      );
+    }
     return Row(
       children: [
         Expanded(
@@ -1153,11 +1262,7 @@ class _SectionHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
-        FilledButton.icon(
-          onPressed: onPrimaryAction,
-          icon: Icon(primaryActionIcon, color: cs.onPrimary),
-          label: Text(primaryActionLabel, style: TextStyle(color: cs.onPrimary)),
-        ),
+        botao,
       ],
     );
   }
@@ -1240,7 +1345,10 @@ class _InlineMetricPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final green = calculated || total;
+    final calc = calculated || total;
+    // Colorido: calculado (ameixa ou [fillColor]) ou valor definido com
+    // [fillColor] (ex.: preço de venda em verde-jade), sempre com texto branco.
+    final green = calc || fillColor != null;
     const onCalc = AppStatusColors.onCalculatedValue;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1255,7 +1363,7 @@ class _InlineMetricPill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(green ? AppIcons.valorCalculado : icon, size: 15, color: green ? onCalc : cs.tertiary),
+            Icon(calc ? AppIcons.valorCalculado : icon, size: 15, color: green ? onCalc : cs.tertiary),
             const SizedBox(width: 6),
             Text(
               label,
@@ -1281,11 +1389,17 @@ class _InlineMetricPill extends StatelessWidget {
 }
 
 class _OneLineMetricsRow extends StatelessWidget {
-  const _OneLineMetricsRow({required this.children});
+  const _OneLineMetricsRow({required this.children, this.quebrarLinha = false});
   final List<Widget> children;
+
+  /// Em vez de uma linha só (encolhida), quebra em várias linhas (celular).
+  final bool quebrarLinha;
 
   @override
   Widget build(BuildContext context) {
+    if (quebrarLinha) {
+      return Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: children);
+    }
     // Keep everything in a single line by scaling down when needed.
     return Align(
       alignment: Alignment.centerLeft,
