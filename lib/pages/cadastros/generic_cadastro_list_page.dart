@@ -3,6 +3,7 @@ import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
@@ -1104,6 +1105,28 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
   /// Recarga sem piscar (ver [_load]).
   Future<void> _reloadSilently() => _load(silent: true);
+
+  /// Produto: abre a tela "Preço de venda" (a mesma da Precificação) com os
+  /// valores por unidade já calculados na lista; ao salvar, recarrega a lista.
+  Future<void> _editarPrecoVenda(Map<String, dynamic> row) async {
+    final id = (row['produtoid'] as num).toInt();
+    _marcarRegistroEditado(row);
+    final categoria = row['categoria'];
+    double num0(Object? v) => parsePtBrNumber(v)?.toDouble() ?? 0.0;
+    final didSave = await context.push<bool>(
+      '${AppRoutes.listasPrecificacaoProdutos}/$id/preco-venda',
+      extra: {
+        'produtoId': id,
+        'nome': row['nome']?.toString().trim() ?? '',
+        'percentualLucro': categoria is Map ? num0(categoria['percentuallucro']) : 0.0,
+        'custoProdUn': num0(row['_custo_unitario']),
+        'despesaFixaUn': num0(row['_despesa_fixa_un']),
+        'despesaVarUn': num0(row['_despesa_variavel_un']),
+        'valorVendaInicial': parsePtBrNumber(row['valorvenda'])?.toDouble(),
+      },
+    );
+    if (didSave == true && mounted) await _reloadSilently();
+  }
 
   Future<void> _loadRows({bool silent = false}) async {
     // Sem dados na tela (1ª carga, erro anterior), mostra o carregamento mesmo no modo silencioso.
@@ -3068,6 +3091,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onPdf: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _openReceitaPdf([(row['receitaid'] as num).toInt()])
                                       : null,
+                                  onPrecoVenda: widget.definition.keyName == 'produto' && row['produtoid'] is num
+                                      ? () => _editarPrecoVenda(row)
+                                      : null,
                                 );
                               },
                             ),
@@ -4419,8 +4445,6 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
     final lucroAtual = (precoDefinido == null || base == 0) ? null : ((precoDefinido / base) - 1.0) * 100.0;
     final lucroTxt = lucroAtual == null ? '—' : '${lucroAtual >= 0 ? '+' : '-'}${formatPtBrMoney(lucroAtual.abs())}%';
     final atualizadoEm = _dataHora(row['dataatualizacaovalorvenda']);
-    final corPrecoDefinido =
-        theme.brightness == Brightness.dark ? AppStatusColors.sellingPriceDefinedDark : AppStatusColors.sellingPriceDefinedLight;
 
     final metricas = <Widget>[
       _ProdutoMetric(label: 'Custo de produção', value: moeda(custoProducao), total: true),
@@ -4429,7 +4453,12 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
       _ProdutoMetric(label: 'Despesa fixa / un.', value: moeda(fixaUn), calculated: true),
       _ProdutoMetric(label: 'Despesa variável / un.', value: moeda(variavelUn), calculated: true),
       _ProdutoMetric(label: 'Preço venda calculado / un.', value: moeda(precoCalculado), total: true),
-      _ProdutoMetric(label: 'Preço venda definido / un.', value: moeda(precoDefinido), valueColor: precoDefinido == null ? null : corPrecoDefinido),
+      // Preço definido em verde-jade (mesma cor do card Preço de venda nos kits).
+      _ProdutoMetric(
+        label: 'Preço venda definido / un.',
+        value: moeda(precoDefinido),
+        backgroundColor: precoDefinido == null ? null : AppStatusColors.precoVendaBackground,
+      ),
       _ProdutoMetric(
         label: 'Lucro atual - %',
         value: lucroTxt,
@@ -4515,7 +4544,6 @@ class _ProdutoMetric extends StatelessWidget {
   const _ProdutoMetric({
     required this.label,
     required this.value,
-    this.valueColor,
     this.calculated = false,
     this.total = false,
     this.backgroundColor,
@@ -4523,7 +4551,6 @@ class _ProdutoMetric extends StatelessWidget {
 
   final String label;
   final String value;
-  final Color? valueColor;
   final bool calculated;
   final bool total;
   final Color? backgroundColor;
@@ -4533,8 +4560,10 @@ class _ProdutoMetric extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final calc = calculated || total;
-    final labelColor = calc ? AppStatusColors.onCalculatedValue.withValues(alpha: 0.85) : cs.onSurfaceVariant;
-    final corValor = calc ? AppStatusColors.onCalculatedValue : (valueColor ?? cs.onSurface);
+    // Fundo colorido (ex.: verde-jade do preço definido): texto claro, como nos calculados.
+    final claro = calc || backgroundColor != null;
+    final labelColor = claro ? AppStatusColors.onCalculatedValue.withValues(alpha: 0.85) : cs.onSurfaceVariant;
+    final corValor = claro ? AppStatusColors.onCalculatedValue : cs.onSurface;
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -4672,6 +4701,7 @@ class _RowCard extends StatelessWidget {
     this.onRefreshRequested,
     this.onCopy,
     this.onPdf,
+    this.onPrecoVenda,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
     this.kitDeliveries = const [],
@@ -4718,6 +4748,9 @@ class _RowCard extends StatelessWidget {
 
   /// Receita: PDF só desta receita.
   final VoidCallback? onPdf;
+
+  /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
+  final VoidCallback? onPrecoVenda;
 
   @override
   Widget build(BuildContext context) {
@@ -4932,6 +4965,7 @@ class _RowCard extends StatelessWidget {
                             onRefreshRequested: onRefreshRequested,
                             onCopy: onCopy,
                             onPdf: onPdf,
+                            onPrecoVenda: onPrecoVenda,
                             horizontal: true,
                             posicao: posicao,
                             posicaoNaLinha: _posicaoNaLinha(context),
@@ -5023,7 +5057,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5185,7 +5219,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -5719,6 +5753,7 @@ class _RowActions extends StatelessWidget {
     this.onRefreshRequested,
     this.onCopy,
     this.onPdf,
+    this.onPrecoVenda,
     this.horizontal = true,
     this.posicao,
     this.posicaoNaLinha = false,
@@ -5737,6 +5772,9 @@ class _RowActions extends StatelessWidget {
 
   /// Receita: PDF só desta receita.
   final VoidCallback? onPdf;
+
+  /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
+  final VoidCallback? onPrecoVenda;
 
   /// Padrão do app (true): ações em uma única linha (Editar + Excluir).
   /// false empilha os botões em coluna (fora do padrão; evite).
@@ -5851,11 +5889,31 @@ class _RowActions extends StatelessWidget {
             ),
           );
 
+    final precoBtn = onPrecoVenda == null ? null : AppActionIconButton.precoVenda(onPressed: onPrecoVenda);
+
+    // Celular: o preço de venda desce para baixo de Editar/Excluir, para não
+    // cortar o nome do produto.
+    if (horizontal && precoBtn != null && MediaQuery.sizeOf(context).width < 600) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [editBtn, if (canDelete) ...[const SizedBox(width: 4), delBtn]],
+          ),
+          const SizedBox(height: 4),
+          precoBtn,
+        ],
+      );
+    }
+
     if (horizontal) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (obsBtn != null) ...[obsBtn, const SizedBox(width: 4)],
+          if (precoBtn != null) ...[precoBtn, const SizedBox(width: 4)],
           editBtn,
           if (canDelete) ...[const SizedBox(width: 4), delBtn],
         ],

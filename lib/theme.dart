@@ -257,6 +257,9 @@ class AppStatusColors {
   /// Âmbar do botão "Materiais" da receita (diferente de editar/excluir/ingredientes).
   static const materiaisActionLight = Color(0xFF9A6700);
   static const materiaisActionDark = Color(0xFFFFC66B);
+
+  /// Verde-jade do botão "Preço de venda" do produto (tom claro no tema escuro).
+  static const precoVendaActionDark = Color(0xFF6CC2B4);
 }
 
 /// Font size constants

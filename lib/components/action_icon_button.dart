@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf }
+enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda }
 
 /// Botões de ação padrão do app.
 ///
@@ -13,7 +13,8 @@ enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pd
 /// - materiais da receita: âmbar;
 /// - observação do item: fundo azul-petróleo, ícone dourado-mel (bloco de notas);
 /// - copiar (duas folhas): neutro (cor do texto sobre fundo cinza);
-/// - PDF do registro: secundária.
+/// - PDF do registro: secundária;
+/// - preço de venda do produto: verde-jade.
 /// Use sempre estes construtores em vez de `IconButton` solto.
 class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton._(this._kind, {required this.icon, required this.tooltip, required this.onPressed});
@@ -41,6 +42,10 @@ class AppActionIconButton extends StatelessWidget {
   /// PDF: relatório só deste registro (ex.: receita).
   const AppActionIconButton.pdf({required VoidCallback? onPressed, String tooltip = 'PDF'})
       : this._(_ActionKind.pdf, icon: Icons.picture_as_pdf_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Etiqueta de preço: edita o preço de venda definido do produto.
+  const AppActionIconButton.precoVenda({required VoidCallback? onPressed, String tooltip = 'Editar preço de venda'})
+      : this._(_ActionKind.precoVenda, icon: Icons.price_change_outlined, tooltip: tooltip, onPressed: onPressed);
 
   /// Bloco de notas: mostra a observação do registro (só exibir quando houver).
   const AppActionIconButton.observacao({required VoidCallback? onPressed, String tooltip = 'Ver observação'})
@@ -71,15 +76,21 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.observacao => (AppStatusColors.observacaoActionDark, AppStatusColors.observacaoBackground),
       _ActionKind.copiar => (cs.onSurface, cs.onSurface.withValues(alpha: 0.10)),
       _ActionKind.pdf => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
+      _ActionKind.precoVenda => () {
+          final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
+          return (c, c.withValues(alpha: 0.20));
+        }(),
     };
 
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      icon: Icon(icon, color: fg),
+      // Preço de venda: o desenho fino da etiqueta fica pequeno no tamanho
+      // padrão; ícone maior com menos margem, mantendo o botão do mesmo tamanho.
+      icon: Icon(icon, color: fg, size: _kind == _ActionKind.precoVenda ? 28 : null),
       style: IconButton.styleFrom(
         backgroundColor: bg,
-        padding: const EdgeInsets.all(10),
+        padding: EdgeInsets.all(_kind == _ActionKind.precoVenda ? 8 : 10),
         minimumSize: const Size(40, 40),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         splashFactory: NoSplash.splashFactory,

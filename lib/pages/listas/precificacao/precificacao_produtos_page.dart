@@ -1123,8 +1123,10 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
             height: perRowHeight,
             label: 'Preço venda definido R\$/un.',
             value: row.valorVendaDefinido == null ? '—' : formatPtBrCurrency(row.valorVendaDefinido!),
-            labelColor: cs.onSurfaceVariant,
-            valueColor: sellingPriceDefinedColor,
+            // Verde-jade (mesma cor do Preço de venda nos kits e na lista de Produto).
+            labelColor: row.valorVendaDefinido == null ? cs.onSurfaceVariant : AppStatusColors.onCalculatedValue.withValues(alpha: 0.85),
+            valueColor: row.valorVendaDefinido == null ? sellingPriceDefinedColor : AppStatusColors.onCalculatedValue,
+            backgroundColor: row.valorVendaDefinido == null ? null : AppStatusColors.precoVendaBackground,
             dense: true,
           ),
           _Metric(
