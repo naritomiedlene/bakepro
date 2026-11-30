@@ -1,0 +1,100 @@
+import 'package:bakepro/components/pdf_preview_dialog.dart';
+import 'package:bakepro/services/relatorios/produto_pdf_report.dart';
+import 'package:flutter/material.dart';
+
+/// Acima desta quantidade de produtos, o PDF pede confirmação antes de gerar.
+const int _produtoPdfLimiteSemAviso = 10;
+
+/// Pergunta qual PDF gerar (Ficha do produto ou Ficha completa) e abre a
+/// pré-visualização com Imprimir e Salvar. Usado na lista de Produtos (produtos
+/// visíveis, com os filtros) e dentro do produto (só ele).
+Future<void> abrirPdfProdutos(
+  BuildContext context, {
+  required List<int> produtoIds,
+  required String empresa,
+  String filtroNome = '',
+  String filtroCategoria = '',
+}) async {
+  final ids = List<int>.from(produtoIds);
+  final umSo = ids.length == 1;
+
+  final tipo = await showDialog<ProdutoPdfTipo>(
+    context: context,
+    builder: (ctx) {
+      final cs = Theme.of(ctx).colorScheme;
+      Widget opcao(ProdutoPdfTipo t, IconData icon, String titulo, String descricao) => ListTile(
+            leading: Icon(icon, color: cs.primary),
+            title: Text(titulo),
+            subtitle: Text(descricao),
+            onTap: () => Navigator.of(ctx).pop(t),
+          );
+      return AlertDialog(
+        icon: const Icon(Icons.picture_as_pdf_rounded),
+        title: Text(umSo ? 'PDF do produto' : 'PDF de ${ids.length} produtos'),
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              opcao(ProdutoPdfTipo.ficha, Icons.description_outlined, 'Ficha do produto',
+                  'Custos, preço de venda e as receitas que compõem o produto.'),
+              opcao(ProdutoPdfTipo.completa, Icons.list_alt_rounded, 'Ficha completa',
+                  'A ficha e, em cada receita, os ingredientes e materiais.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+        ],
+      );
+    },
+  );
+  if (tipo == null || !context.mounted) return;
+
+  // Muitos produtos (lista sem filtro): confirmar antes, pois o PDF fica longo.
+  if (ids.length > _produtoPdfLimiteSemAviso) {
+    final completa = tipo == ProdutoPdfTipo.completa;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.picture_as_pdf_rounded),
+        title: Text('Gerar o PDF de ${ids.length} produtos?'),
+        content: Text(
+          'O relatório vai trazer todos os produtos da lista'
+          '${completa ? ', cada um em uma página ou mais' : ''}, '
+          'e pode demorar alguns segundos para montar.\n\n'
+          'Para um produto só, use o filtro ou o botão PDF dentro do produto.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Gerar PDF')),
+        ],
+      ),
+    );
+    if (confirmar != true || !context.mounted) return;
+  }
+
+  final completa = tipo == ProdutoPdfTipo.completa;
+  await showPdfPreviewDialog(
+    context,
+    titulo: completa
+        ? (umSo ? 'Ficha completa do produto' : 'Ficha completa dos produtos')
+        : (umSo ? 'Ficha do produto' : 'Fichas dos produtos'),
+    arquivo: umSo
+        ? '${completa ? 'produto_completo' : 'produto'}_${ids.first}'
+        : (completa ? 'produtos_completo' : 'produtos'),
+    build: (format) async {
+      final (produtos, detalhes) = await ProdutoPdfReport.carregar(ids, tipo: tipo);
+      return ProdutoPdfReport.build(
+        format: format,
+        empresa: empresa,
+        tipo: tipo,
+        filtroNome: filtroNome,
+        filtroCategoria: filtroCategoria,
+        produtos: produtos,
+        detalhesReceitas: detalhes,
+      );
+    },
+  );
+}

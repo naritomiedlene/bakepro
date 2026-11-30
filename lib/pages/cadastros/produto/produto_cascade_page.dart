@@ -4,12 +4,15 @@ import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/info_pill.dart';
+import 'package:bakepro/components/produto_pdf_dialog.dart';
+import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 /// Editor em cascata do Produto:
 /// Produto -> ProdutoReceita -> Receita -> (Ingredientes + Materiais)
@@ -200,6 +203,8 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final custoProducao = _calcCustoProducao(_produtoReceitas);
+    // Tela estreita (celular): botões do topo só com ícone, para o título caber.
+    final estreito = MediaQuery.sizeOf(context).width < 600;
 
     return SafeArea(
       child: Padding(
@@ -219,10 +224,25 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
                 // do produto, para ele continuar visível quando o card sai da tela.
                 Expanded(child: Text(_tituloComNome('Produto', _produto), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800))),
                 const SizedBox(width: AppSpacing.sm),
-                OutlinedButton.icon(
+                // PDF só deste produto (Ficha do produto ou Ficha completa).
+                _AcaoTopo(
+                  estreito: estreito,
+                  icon: Icons.picture_as_pdf_rounded,
+                  label: 'PDF',
+                  onPressed: _loading || _produto == null || widget.produtoId == null
+                      ? null
+                      : () => abrirPdfProdutos(
+                            context,
+                            produtoIds: [widget.produtoId!],
+                            empresa: context.read<AppSessionController>().empresaLabel,
+                          ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                _AcaoTopo(
+                  estreito: estreito,
+                  icon: Icons.refresh_rounded,
+                  label: 'Atualizar',
                   onPressed: _loading ? null : _load,
-                  icon: Icon(Icons.refresh_rounded, color: cs.primary),
-                  label: Text('Atualizar', style: TextStyle(color: cs.primary)),
                 ),
               ],
             ),
@@ -271,6 +291,33 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Botão do topo da tela: com rótulo em tela larga; só o ícone (com dica) no celular.
+class _AcaoTopo extends StatelessWidget {
+  const _AcaoTopo({required this.estreito, required this.icon, required this.label, required this.onPressed});
+
+  final bool estreito;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    if (estreito) {
+      return IconButton.outlined(
+        onPressed: onPressed,
+        tooltip: label,
+        icon: Icon(icon, color: cs.primary),
+      );
+    }
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, color: cs.primary),
+      label: Text(label, style: TextStyle(color: cs.primary)),
     );
   }
 }
@@ -353,6 +400,17 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
     final posicao = widget.posicao;
     final total = widget.total;
 
+    final acoesWidget = posicao != null && total != null
+        ? AcoesComPosicao(acoes: acoes, posicao: posicao, total: total)
+        : Row(mainAxisSize: MainAxisSize.min, children: acoes);
+    final nome = Text(
+      receitaName,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium),
+    );
+    final etiquetas = Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pills);
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
       decoration: registroCardDecoration(context, destaque: widget.destaque),
@@ -360,36 +418,56 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
         borderRadius: BorderRadius.circular(AppRadius.xl),
         child: Padding(
           padding: AppSpacing.paddingLg,
-          child: Row(
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(color: cs.primary.withValues(alpha: 0.18)),
-                ),
-                child: Padding(
-                  padding: AppSpacing.paddingMd,
-                  child: Icon(Icons.receipt_long_rounded, color: cs.primary),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Tela estreita (celular): nome e botões em cima e os cards embaixo,
+              // na largura toda do card (ao lado do ícone e dos botões eles estouravam).
+              if (constraints.maxWidth < 600) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(receitaName, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium)),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: Padding(padding: const EdgeInsets.only(top: 6), child: nome)),
+                        const SizedBox(width: AppSpacing.sm),
+                        acoesWidget,
+                      ],
+                    ),
                     const SizedBox(height: 6),
-                    Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pills),
+                    etiquetas,
                   ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              if (posicao != null && total != null)
-                AcoesComPosicao(acoes: acoes, posicao: posicao, total: total)
-              else
-                ...acoes,
-            ],
+                );
+              }
+              return Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                      border: Border.all(color: cs.primary.withValues(alpha: 0.18)),
+                    ),
+                    child: Padding(
+                      padding: AppSpacing.paddingMd,
+                      child: Icon(Icons.receipt_long_rounded, color: cs.primary),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        nome,
+                        const SizedBox(height: 6),
+                        etiquetas,
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  acoesWidget,
+                ],
+              );
+            },
           ),
         ),
       ),

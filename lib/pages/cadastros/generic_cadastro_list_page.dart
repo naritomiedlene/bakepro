@@ -13,6 +13,7 @@ import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
+import 'package:bakepro/components/produto_pdf_dialog.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/services/fk_delete_guard.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -1675,6 +1676,29 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     );
   }
 
+  /// PDF dos produtos visíveis (filtros de nome e categoria aplicados):
+  /// pergunta se é a Ficha do produto ou a Ficha completa.
+  Future<void> _openProdutoPdf(List<Map<String, dynamic>> rows) async {
+    final empresa = context.read<AppSessionController>().empresaLabel;
+    final categoriaId = _produtoCategoriaFiltroId;
+    final categoriaNome = categoriaId == null
+        ? ''
+        : (_rows
+                .where((r) => (r['categoriaid'] as num?)?.toInt() == categoriaId)
+                .map((r) => r['categoria'])
+                .whereType<Map>()
+                .map((c) => (c['nome'] ?? '').toString())
+                .firstOrNull ??
+            '#$categoriaId');
+    await abrirPdfProdutos(
+      context,
+      produtoIds: [for (final r in rows) (r['produtoid'] as num?)?.toInt()].whereType<int>().toList(),
+      empresa: empresa,
+      filtroNome: _produtoSearchQuery,
+      filtroCategoria: categoriaNome,
+    );
+  }
+
   /// Tela cheia com a pré-visualização do PDF e os botões Imprimir e Salvar.
   Future<void> _showPdfPreview({
     required String titulo,
@@ -2924,6 +2948,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                     [for (final r in visibleRows) (r['receitaid'] as num?)?.toInt()].whereType<int>().toList(),
                                     filtroNome: _receitaSearchQuery,
                                   ),
+                          icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
+                          label: Text('PDF', style: TextStyle(color: cs.primary)),
+                        ),
+                      if (isProduto)
+                        OutlinedButton.icon(
+                          onPressed: _isLoading ? null : () => _openProdutoPdf(visibleRows),
                           icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
                           label: Text('PDF', style: TextStyle(color: cs.primary)),
                         ),

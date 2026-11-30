@@ -18,6 +18,7 @@ class ReceitaPdfItem {
 /// Uma receita do relatório, com seus ingredientes e materiais.
 class ReceitaPdfDados {
   const ReceitaPdfDados({
+    this.receitaId,
     required this.nome,
     this.descricao,
     this.qtdReceita,
@@ -26,6 +27,7 @@ class ReceitaPdfDados {
     this.ingredientes = const [],
     this.materiais = const [],
   });
+  final int? receitaId;
   final String nome;
   final String? descricao;
   final num? qtdReceita;
@@ -72,6 +74,7 @@ class ReceitaPdfReport {
       final r = porId[id];
       if (r == null) continue;
       out.add(ReceitaPdfDados(
+        receitaId: id,
         nome: (r['nome'] ?? '').toString().trim(),
         descricao: _texto(r['descricao']),
         qtdReceita: parsePtBrNumber(r['qtdreceita']),
@@ -107,49 +110,60 @@ class ReceitaPdfReport {
     );
   }
 
+  /// Quantidade com 2 a 4 casas (zeros finais além da 2ª casa removidos).
+  static String qtdeTexto(num? v) {
+    if (v == null) return '-';
+    var q = formatPtBrMoneyThousands(v, decimalDigits: 4);
+    while (q.endsWith('0') && q.length - q.lastIndexOf(',') - 1 > 2) {
+      q = q.substring(0, q.length - 1);
+    }
+    return q;
+  }
+
+  /// Seção "Ingredientes"/"Materiais" com a tabela dos itens e a linha de total.
+  /// Também usada no relatório de produto (ficha completa).
+  static pw.Widget secaoItens(String titulo, List<ReceitaPdfItem> itens, num total, String vazio) {
+    String money(num? v, {int casas = 2}) => v == null ? '-' : formatPtBrCurrency(v, decimalDigits: casas);
+    final secao = pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 8, bottom: 3),
+          child: pw.Text('$titulo (${itens.length})', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+        ),
+        if (itens.isEmpty)
+          pw.Text(vazio, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))
+        else
+          RelatorioPdfBase.tabela(
+            headers: const ['Item', 'Unid', 'Qtde', 'Custo unit.', 'Custo na receita'],
+            data: [
+              for (final i in itens)
+                [i.nome, i.unidade ?? '-', qtdeTexto(i.quantidade), money(i.custoUnitario, casas: 4), money(i.custoNaReceita)],
+              ['Total', '', '', '', money(total)],
+            ],
+            colunasEsquerda: const {0, 1},
+            larguras: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(0.8)},
+            linhasDestaque: {itens.length},
+          ),
+      ],
+    );
+    // Tabela curta: título e tabela vão juntos para a próxima página (o título
+    // não fica sozinho no fim da página). Tabela longa pode quebrar entre páginas.
+    return itens.length <= limiteLinhasJuntas ? pw.Inseparable(child: secao) : secao;
+  }
+
+  /// Até quantas linhas uma tabela é mantida inteira na mesma página.
+  static const int limiteLinhasJuntas = 20;
+
   static Future<Uint8List> build({
     required PdfPageFormat format,
     required String empresa,
     String filtroNome = '',
     required List<ReceitaPdfDados> receitas,
   }) {
-    String money(num? v, {int casas = 2}) => v == null ? '-' : formatPtBrCurrency(v, decimalDigits: casas);
-
-    // Quantidade com 2 a 4 casas (zeros finais além da 2ª casa removidos).
-    String qtde(num? v) {
-      if (v == null) return '-';
-      var q = formatPtBrMoneyThousands(v, decimalDigits: 4);
-      while (q.endsWith('0') && q.length - q.lastIndexOf(',') - 1 > 2) {
-        q = q.substring(0, q.length - 1);
-      }
-      return q;
-    }
-
-    pw.Widget secao(String titulo, List<ReceitaPdfItem> itens, num total, String vazio) {
-      return pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Padding(
-            padding: const pw.EdgeInsets.only(top: 8, bottom: 3),
-            child: pw.Text('$titulo (${itens.length})', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-          ),
-          if (itens.isEmpty)
-            pw.Text(vazio, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))
-          else
-            RelatorioPdfBase.tabela(
-              headers: const ['Item', 'Unid', 'Qtde', 'Custo unit.', 'Custo na receita'],
-              data: [
-                for (final i in itens)
-                  [i.nome, i.unidade ?? '-', qtde(i.quantidade), money(i.custoUnitario, casas: 4), money(i.custoNaReceita)],
-                ['Total', '', '', '', money(total)],
-              ],
-              colunasEsquerda: const {0, 1},
-              larguras: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(0.8)},
-              linhasDestaque: {itens.length},
-            ),
-        ],
-      );
-    }
+    String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
+    String qtde(num? v) => qtdeTexto(v);
+    final secao = secaoItens;
 
     pw.Widget resumo(ReceitaPdfDados r) {
       pw.Widget bloco(String label, String valor, {bool destaque = false}) => pw.Expanded(
