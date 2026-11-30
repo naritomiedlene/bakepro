@@ -817,7 +817,7 @@ class _KitHeaderCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+        border: AppCardBorder.registro(cs),
       ),
       child: Padding(
         padding: AppSpacing.paddingLg,

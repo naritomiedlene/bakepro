@@ -33,6 +33,17 @@ class AppSpacing {
 }
 
 /// Border radius constants for consistent rounded corners
+/// Contorno padrão dos cards de registro (listas, cabeçalhos de cadastro,
+/// cards internos e cards de menu): um pouco marcado, para separar um card do
+/// outro, e mais fraco que o destaque laranja do registro selecionado
+/// ([AppDestaque], 1,5px).
+class AppCardBorder {
+  static const double width = 1.2;
+  static const double alpha = 0.45;
+
+  static Border registro(ColorScheme cs) => Border.all(color: cs.outline.withValues(alpha: alpha), width: width);
+}
+
 class AppRadius {
   static const double sm = 8.0;
   static const double md = 12.0;

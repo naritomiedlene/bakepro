@@ -62,7 +62,7 @@ BoxDecoration registroCardDecoration(BuildContext context, {bool destaque = fals
   return BoxDecoration(
     color: destaque ? Color.alphaBlend(laranja.withValues(alpha: 0.10), base) : base,
     borderRadius: BorderRadius.circular(AppRadius.xl),
-    border: destaque ? Border.all(color: laranja, width: 1.5) : Border.all(color: cs.outline.withValues(alpha: 0.14)),
+    border: destaque ? Border.all(color: laranja, width: 1.5) : AppCardBorder.registro(cs),
   );
 }
 

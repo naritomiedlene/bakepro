@@ -200,9 +200,13 @@ class AppSessionController extends ChangeNotifier {
     final empresaId = user?.empresaId;
     if (empresaId == null) return;
 
+    // Só o nome (rápido): o login espera por isto. O logo fica em base64 na
+    // própria linha da empresa (pode ter alguns MB) e carrega em segundo plano,
+    // senão o login fica parado em "Entrando…" até baixar a imagem inteira.
     try {
       final empresaRow = await SupabaseService.selectSingle(
         'empresa',
+        select: 'nomefantasia, razaosocial, logo_mime',
         filters: {'empresaid': empresaId},
       );
 
@@ -213,60 +217,49 @@ class AppSessionController extends ChangeNotifier {
         _empresaNome = resolved;
       }
 
-      final base64Candidates = <String>[
-        'logo_base64',
-        'logobase64',
-        'imagemlogo_base64',
-        'imagem_logo_base64',
-        'logo',
-      ];
-      String? foundBase64;
-      for (final key in base64Candidates) {
-        final v = empresaRow?[key]?.toString().trim();
-        if (v != null && v.isNotEmpty && v.toLowerCase() != 'null') {
-          final lower = v.toLowerCase();
-          if (lower.startsWith('http://') || lower.startsWith('https://')) continue;
-          foundBase64 = v;
-          break;
-        }
-      }
-
-      final rawMime = (empresaRow?['logo_mime'] ?? empresaRow?['logomime'])?.toString().trim();
+      final rawMime = empresaRow?['logo_mime']?.toString().trim();
       if (rawMime != null && rawMime.isNotEmpty && rawMime.toLowerCase() != 'null') {
         _empresaLogoMime = rawMime;
       }
-
-      if (foundBase64 != null) {
-        try {
-          _empresaLogoBytes = base64Decode(foundBase64);
-        } catch (e) {
-          debugPrint('Failed to decode empresa logo_base64 for empresaId=$empresaId: $e');
-          _empresaLogoBytes = null;
-        }
-      }
-
-      if (_empresaLogoBytes == null) {
-        final urlCandidates = <String>[
-          'logourl',
-          'logo_url',
-          'logopath',
-          'logo_path',
-          'imagemlogo',
-          'imagem_logo',
-          'logo',
-        ];
-        for (final key in urlCandidates) {
-          final v = empresaRow?[key]?.toString().trim();
-          if (v != null && v.isNotEmpty && v.toLowerCase() != 'null') {
-            _empresaLogoUrl = v;
-            break;
-          }
-        }
-      }
     } catch (e) {
-      debugPrint('Failed to load empresa name/logo for empresaId=$empresaId: $e');
+      debugPrint('Failed to load empresa name for empresaId=$empresaId: $e');
+    }
+
+    unawaited(_carregarLogoEmpresa(empresaId));
+  }
+
+  /// Logo da empresa em segundo plano (`logo_base64`, com `logo` como reserva).
+  /// Ao terminar, avisa a tela para mostrar o logo.
+  Future<void> _carregarLogoEmpresa(int empresaId) async {
+    try {
+      Uint8List? bytes;
+      for (final coluna in const ['logo_base64', 'logo']) {
+        final row = await SupabaseService.selectSingle('empresa', select: coluna, filters: {'empresaid': empresaId});
+        final v = row?[coluna]?.toString().trim();
+        if (v == null || v.isEmpty || v.toLowerCase() == 'null') continue;
+        final lower = v.toLowerCase();
+        if (lower.startsWith('http://') || lower.startsWith('https://')) {
+          if (_profile?.empresaId != empresaId) return;
+          _empresaLogoUrl = v;
+          notifyListeners();
+          return;
+        }
+        try {
+          bytes = base64Decode(v);
+          break;
+        } catch (e) {
+          debugPrint('Failed to decode empresa $coluna for empresaId=$empresaId: $e');
+        }
+      }
+      // O usuário pode ter saído ou trocado de empresa enquanto baixava.
+      if (bytes == null || _profile?.empresaId != empresaId) return;
+      _empresaLogoBytes = bytes;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Failed to load empresa logo for empresaId=$empresaId: $e');
     }
   }
+
 
   @override
   void dispose() {

@@ -710,7 +710,7 @@ class _ReceitaCascadePanelState extends State<ReceitaCascadePanel> {
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+        border: AppCardBorder.registro(cs),
       ),
       child: Padding(
         padding: AppSpacing.paddingLg,
@@ -794,28 +794,37 @@ class _ProdutoHeaderCard extends StatelessWidget {
         produto['custototalreceita'] ?? produto['custototalreceitas'] ?? produto['custototaldasreceitas'];
     final custoTotalReceitasNum = parsePtBrNumber(custoTotalReceitasRaw);
     final qtdProduzidaText = _formatPtBrCompactNumber(produto['qtdproduzida']);
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+    final editar = FilledButton.icon(
+      onPressed: onEdit,
+      icon: Icon(Icons.edit_rounded, color: cs.onPrimary),
+      label: Text('Editar dados', style: TextStyle(color: cs.onPrimary)),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.16)),
+        border: AppCardBorder.registro(cs),
       ),
       child: Padding(
         padding: AppSpacing.paddingLg,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(child: Text(nome, style: Theme.of(context).textTheme.titleLarge)),
-                const SizedBox(width: AppSpacing.sm),
-                FilledButton.icon(
-                  onPressed: onEdit,
-                  icon: Icon(Icons.edit_rounded, color: cs.onPrimary),
-                  label: Text('Editar dados', style: TextStyle(color: cs.onPrimary)),
-                ),
-              ],
-            ),
+            // Celular: o botão desce para baixo do nome (ao lado, ele
+            // espremia o nome em várias linhas).
+            if (estreito) ...[
+              Text(nome, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: AppSpacing.sm),
+              editar,
+            ] else
+              Row(
+                children: [
+                  Expanded(child: Text(nome, style: Theme.of(context).textTheme.titleLarge)),
+                  const SizedBox(width: AppSpacing.sm),
+                  editar,
+                ],
+              ),
             // Descrição completa (mantém as quebras de linha digitadas).
             if (descricao.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -870,25 +879,41 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final titulo = Text(title, style: Theme.of(context).textTheme.titleLarge);
+    final subtitulo = Text(subtitle, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.35));
+    final botao = FilledButton.icon(
+      onPressed: onPrimaryAction,
+      icon: Icon(primaryActionIcon, color: cs.onPrimary),
+      label: Text(primaryActionLabel, style: TextStyle(color: cs.onPrimary)),
+    );
+    // Celular: título e botão na 1ª linha; o subtítulo ocupa a largura toda embaixo.
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: titulo),
+              const SizedBox(width: AppSpacing.sm),
+              botao,
+            ],
+          ),
+          const SizedBox(height: 4),
+          subtitulo,
+        ],
+      );
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 4),
-              Text(subtitle, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.35)),
-            ],
+            children: [titulo, const SizedBox(height: 4), subtitulo],
           ),
         ),
         const SizedBox(width: AppSpacing.md),
-        FilledButton.icon(
-          onPressed: onPrimaryAction,
-          icon: Icon(primaryActionIcon, color: cs.onPrimary),
-          label: Text(primaryActionLabel, style: TextStyle(color: cs.onPrimary)),
-        ),
+        botao,
       ],
     );
   }
@@ -931,7 +956,7 @@ class _MiniRowCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+        border: AppCardBorder.registro(cs),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

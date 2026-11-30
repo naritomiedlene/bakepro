@@ -219,7 +219,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           decoration: BoxDecoration(
             color: cs.surface,
             borderRadius: BorderRadius.circular(AppRadius.xl),
-            border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+            border: AppCardBorder.registro(cs),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.md),
@@ -4928,7 +4928,7 @@ class _RowCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.xl),
         border: highlighted
             ? Border.all(color: destaque, width: 1.5)
-            : Border.all(color: cs.outline.withValues(alpha: 0.14)),
+            : AppCardBorder.registro(cs),
       ),
       child: Padding(
         // More compact internal spacing so more cards fit on screen.
