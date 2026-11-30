@@ -29,10 +29,14 @@ class _PrecoVendaProdutoPageState extends State<PrecoVendaProdutoPage> {
     return base * ((widget.percentualLucro / 100.0) + 1.0);
   }
 
+  /// Preço calculado em centavos (o valor que fica gravado como definido).
+  double get _precoCalculadoArredondado => (_precoVendaCalculado * 100).roundToDouble() / 100;
+
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.valorVendaInicial == null ? '' : formatPtBrMoney(widget.valorVendaInicial!));
+    // Sem preço definido: já abre com o calculado atual (o usuário pode trocar).
+    _controller = TextEditingController(text: formatPtBrMoney(widget.valorVendaInicial ?? _precoCalculadoArredondado));
   }
 
   @override
@@ -43,7 +47,9 @@ class _PrecoVendaProdutoPageState extends State<PrecoVendaProdutoPage> {
 
   Future<void> _save() async {
     final raw = _controller.text.trim();
-    final parsed = raw.isEmpty ? null : parsePtBrNumber(raw);
+    // Em branco: grava o preço calculado atual como preço definido. O definido
+    // fica fixo; o calculado pode mudar depois (preço dos itens, receitas).
+    final parsed = raw.isEmpty ? _precoCalculadoArredondado : parsePtBrNumber(raw);
     if (raw.isNotEmpty && (parsed == null || parsed.isNaN || parsed.isInfinite)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe um valor numérico válido.')));
       return;
@@ -118,14 +124,20 @@ class _PrecoVendaProdutoPageState extends State<PrecoVendaProdutoPage> {
                         textInputAction: TextInputAction.done,
                         onSubmitted: (_) => _saving ? null : _save(),
                         onTapOutside: (_) => FocusScope.of(context).unfocus(),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Preço de venda definido - R\$/un.',
-                          hintText: 'Ex.: 12,90',
+                          // Campo vazio: texto apagado e em itálico, para não parecer um valor digitado.
+                          hintText: 'Em branco: grava o preço calculado (${formatPtBrCurrency(_precoVendaCalculado)})',
+                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                            color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                            fontStyle: FontStyle.italic,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Dica: deixe em branco para remover o preço definido e usar somente o calculado.',
+                        'Dica: deixe em branco para gravar o preço calculado atual. O preço definido não muda sozinho; '
+                        'o calculado pode mudar quando o preço dos itens ou as receitas mudarem.',
                         style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.35),
                       ),
                     ],

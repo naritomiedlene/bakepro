@@ -51,3 +51,9 @@ String formatPtBrMoneyThousands(num value, {int decimalDigits = 2}) {
 /// Somente para exibição (não usar como valor inicial de campos editáveis).
 /// Example: 1234.5 -> "R$ 1.234,50"
 String formatPtBrCurrency(num value, {int decimalDigits = 2}) => 'R\$ ${formatPtBrMoneyThousands(value, decimalDigits: decimalDigits)}';
+
+/// Preço de venda definido abaixo do calculado, desconsiderando o arredondamento
+/// em centavos: só é "abaixo" se ficar ao menos 1 centavo abaixo do calculado
+/// arredondado (ex.: definido 9,65 com calculado 9,6527 não conta).
+/// Usado no alerta âmbar do Lucro atual (abaixo da margem da categoria).
+bool precoDefinidoAbaixoDoCalculado(num definido, num calculado) => definido < (calculado * 100).round() / 100 - 0.0001;

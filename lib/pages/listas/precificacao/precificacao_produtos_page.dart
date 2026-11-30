@@ -934,6 +934,28 @@ class _ProdutoPrecificacaoHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isShortViewport = MediaQuery.sizeOf(context).height < 740;
+    // Celular: os botões descem para a linha de baixo do nome (lado a lado
+    // eles empurravam o nome para uma coluna estreita e estouravam a tela).
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+
+    final editarProduto = OutlinedButton.icon(
+      onPressed: () => onEditProduto(),
+      icon: const Icon(Icons.edit_rounded, size: 18),
+      label: const Text('Editar'),
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      ),
+    );
+    final editarPreco = OutlinedButton.icon(
+      onPressed: onEditPrecoVenda,
+      icon: const Icon(Icons.price_change_outlined, size: 18),
+      label: const Text('Editar preço de venda'),
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      ),
+    );
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -982,32 +1004,19 @@ class _ProdutoPrecificacaoHeader extends StatelessWidget {
                     // Posição na lista (registro/total): mesmo card abóbora do contador.
                     CountBadge(positionText, dense: true),
                   ],
-                  const SizedBox(width: 10),
-                  _HorizontalScrollRow(
-                    spacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () => onEditProduto(),
-                        icon: const Icon(Icons.edit_rounded, size: 18),
-                        label: const Text('Editar'),
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: onEditPrecoVenda,
-                        icon: const Icon(Icons.price_change_outlined, size: 18),
-                        label: const Text('Editar preço de venda'),
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        ),
-                      ),
-                    ],
-                  ),
+                  if (!estreito) ...[
+                    const SizedBox(width: 10),
+                    _HorizontalScrollRow(spacing: 8, children: [editarProduto, editarPreco]),
+                  ],
                 ],
               ),
+              if (estreito) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(spacing: 8, runSpacing: 6, alignment: WrapAlignment.end, children: [editarProduto, editarPreco]),
+                ),
+              ],
               if (descricao.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(descricao, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.35)),
@@ -1130,7 +1139,12 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
             // Prejuízo (< 0) em bordô; atenção (abaixo da margem da categoria) em âmbar.
             backgroundColor: switch (lucroAtualPercent) {
               final p? when p < 0 => AppStatusColors.lucroPrejuizoBackground,
-              final p? when p < row.percentualLucro => AppStatusColors.lucroAtencaoBackground,
+              // Âmbar só se o preço definido estiver de fato abaixo do calculado
+              // (diferença de arredondamento em centavos não conta).
+              final p? when p < row.percentualLucro &&
+                      row.valorVendaDefinido != null &&
+                      precoDefinidoAbaixoDoCalculado(row.valorVendaDefinido!, precoVendaCalculado) =>
+                AppStatusColors.lucroAtencaoBackground,
               _ => null,
             },
           ),

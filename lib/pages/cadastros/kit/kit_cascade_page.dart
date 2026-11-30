@@ -616,6 +616,8 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                         if (produtoId == null) return const <Widget>[];
                                         final catPct = _categoriaPercentualLucroByProdutoId[produtoId];
                                         final lucroPct = _lucroAtualPercentByProdutoId[produtoId];
+                                        final precoCalcProduto = _produtoMetricsCache[produtoId]?.precoVendaCalculado;
+                                        final precoDefinidoProduto = parsePtBrNumber((row['produto'] as Map?)?['valorvenda']);
                                         final categoriaLucroValue = _formatPercent(catPct);
                                         final lucroAtualValue = _formatSignedPercent(lucroPct);
 
@@ -630,7 +632,14 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                             value: lucroAtualValue,
                                             fillColor: switch (lucroPct) {
                                               final p? when p < 0 => AppStatusColors.lucroPrejuizoBackground,
-                                              final p? when catPct != null && p < catPct => AppStatusColors.lucroAtencaoBackground,
+                                              // Âmbar só se o definido estiver de fato abaixo do calculado
+                                              // (arredondamento em centavos não conta).
+                                              final p? when catPct != null &&
+                                                      p < catPct &&
+                                                      precoCalcProduto != null &&
+                                                      precoDefinidoProduto != null &&
+                                                      precoDefinidoAbaixoDoCalculado(precoDefinidoProduto, precoCalcProduto) =>
+                                                AppStatusColors.lucroAtencaoBackground,
                                               _ => null,
                                             },
                                           ),

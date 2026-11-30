@@ -4357,7 +4357,13 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
         // Prejuízo (< 0) em bordô; atenção (abaixo da margem da categoria) em âmbar.
         backgroundColor: switch (lucroAtual) {
           final p? when p < 0 => AppStatusColors.lucroPrejuizoBackground,
-          final p? when margemPct != null && p < margemPct => AppStatusColors.lucroAtencaoBackground,
+          // Âmbar só se o definido estiver de fato abaixo do calculado (arredondamento não conta).
+          final p? when margemPct != null &&
+                  p < margemPct &&
+                  precoDefinido != null &&
+                  precoCalculado != null &&
+                  precoDefinidoAbaixoDoCalculado(precoDefinido, precoCalculado) =>
+            AppStatusColors.lucroAtencaoBackground,
           _ => null,
         },
       ),
