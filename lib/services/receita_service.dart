@@ -258,6 +258,48 @@ class ReceitaService {
     }
   }
 
+  /// Copia a receita [receitaId] para uma nova receita chamada [novoNome], com
+  /// todos os ingredientes e materiais (mesmas quantidades e custos). A nova
+  /// receita fica na mesma empresa da original. Retorna o id da nova receita.
+  ///
+  /// Sem transação no REST: se a cópia dos itens falhar, a receita nova é
+  /// excluída para não sobrar uma cópia pela metade.
+  Future<int> copiar(int receitaId, {required String novoNome}) async {
+    // Só as colunas que o app grava: colunas geradas pelo banco (ex.:
+    // `nome_norm`) não aceitam valor no insert.
+    const colunasReceita = 'empresaid,descricao,qtdreceita,custoreceita,custototalingrediente,custototalmaterial,status,unidadeid';
+    final original = await SupabaseService.selectSingle(table, select: colunasReceita, filters: {_pk: receitaId});
+    if (original == null) throw StateError('Receita $receitaId não encontrada.');
+
+    final nova = Map<String, dynamic>.from(original)..['nome'] = novoNome.trim();
+    final inserida = await SupabaseService.insert(table, nova);
+    final novoId = inserida.isEmpty ? null : (inserida.first[_pk] as num?)?.toInt();
+    if (novoId == null) throw StateError('A nova receita não retornou id.');
+
+    try {
+      Future<void> copiarFilhos(String tabela, String colunas) async {
+        final rows = await SupabaseService.from(tabela).select(colunas).eq(_pk, receitaId);
+        final copias = [
+          for (final r in rows) Map<String, dynamic>.from(r)..[_pk] = novoId,
+        ];
+        if (copias.isNotEmpty) await SupabaseService.insertMultiple(tabela, copias);
+      }
+
+      await copiarFilhos(_ingredienteTable, 'itemid,quantidadegrama,custoingrediente');
+      await copiarFilhos(_materialTable, 'itemid,quantidade,customaterial');
+      debugPrint('ReceitaService.copiar OK receitaId=$receitaId -> $novoId');
+      return novoId;
+    } catch (e) {
+      debugPrint('ReceitaService.copiar failed receitaId=$receitaId (desfazendo $novoId): $e');
+      try {
+        await deleteCascade(novoId);
+      } catch (e2) {
+        debugPrint('ReceitaService.copiar: falha ao desfazer a receita $novoId: $e2');
+      }
+      rethrow;
+    }
+  }
+
   /// Deletes a receita and its dependent rows (ingrediente/material) to satisfy
   /// FK constraints.
   ///

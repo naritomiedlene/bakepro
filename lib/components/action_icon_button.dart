@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, delete, ingredientes, materiais, observacao }
+enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar }
 
 /// Botões de ação padrão do app.
 ///
@@ -11,7 +11,8 @@ enum _ActionKind { edit, delete, ingredientes, materiais, observacao }
 /// - excluir (lixeira): erro (vermelho);
 /// - ingredientes da receita: terciária (verde-azulado);
 /// - materiais da receita: âmbar;
-/// - observação do item: fundo azul-petróleo, ícone dourado-mel (bloco de notas).
+/// - observação do item: fundo azul-petróleo, ícone dourado-mel (bloco de notas);
+/// - copiar (duas folhas): neutro (cor do texto sobre fundo cinza).
 /// Use sempre estes construtores em vez de `IconButton` solto.
 class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton._(this._kind, {required this.icon, required this.tooltip, required this.onPressed});
@@ -31,6 +32,10 @@ class AppActionIconButton extends StatelessWidget {
   /// Receita: abre os materiais de preparo.
   const AppActionIconButton.materiais({required VoidCallback? onPressed, String tooltip = 'Materiais'})
       : this._(_ActionKind.materiais, icon: Icons.all_inbox_outlined, tooltip: tooltip, onPressed: onPressed);
+
+  /// Duas folhas: copia o registro para um novo (ex.: receita com seus itens).
+  const AppActionIconButton.copiar({required VoidCallback? onPressed, String tooltip = 'Copiar para uma nova'})
+      : this._(_ActionKind.copiar, icon: Icons.content_copy_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// Bloco de notas: mostra a observação do registro (só exibir quando houver).
   const AppActionIconButton.observacao({required VoidCallback? onPressed, String tooltip = 'Ver observação'})
@@ -59,6 +64,7 @@ class AppActionIconButton extends StatelessWidget {
       // Fundo azul-petróleo com ícone dourado-mel (tom claro, para contraste
       // sobre o fundo escuro do botão nos dois temas).
       _ActionKind.observacao => (AppStatusColors.observacaoActionDark, AppStatusColors.observacaoBackground),
+      _ActionKind.copiar => (cs.onSurface, cs.onSurface.withValues(alpha: 0.10)),
     };
 
     return IconButton(

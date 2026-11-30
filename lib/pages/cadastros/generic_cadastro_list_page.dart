@@ -1988,6 +1988,52 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
   }
 
+  /// Copia a receita para uma nova (dados, ingredientes e materiais), pedindo
+  /// o nome da nova. Depois a nova receita fica em destaque na lista.
+  Future<void> _copiarReceita(Map<String, dynamic> row) async {
+    final receitaId = (row['receitaid'] as num?)?.toInt();
+    if (receitaId == null) return;
+    final nomeOriginal = (row['nome'] ?? '').toString().trim();
+    final empresaId = row['empresaid'];
+    String chave(Object? v) => (v ?? '').toString().trim().toLowerCase();
+    final nomesExistentes = {
+      for (final r in _rows)
+        if (r['empresaid'] == empresaId) chave(r['nome']),
+    };
+
+    final novoNome = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _CopiarReceitaDialog(
+        nomeOriginal: nomeOriginal,
+        nomeJaExiste: (nome) => nomesExistentes.contains(chave(nome)),
+      ),
+    );
+    if (novoNome == null || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isLoading = true);
+    try {
+      final novoId = await ReceitaService().copiar(receitaId, novoNome: novoNome);
+      if (!mounted) return;
+      // A nova receita fica em destaque (como depois de editar).
+      _marcarRegistroEditado({widget.definition.idColumn: novoId});
+      await _reloadSilently();
+      _aoVoltarDaEdicao();
+      messenger.showSnackBar(SnackBar(content: Text('Receita "$novoNome" criada a partir de "$nomeOriginal".')));
+    } catch (e) {
+      debugPrint('Copiar receita failed receitaId=$receitaId: $e');
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      // Nome igual a outra receita (o banco compara o nome normalizado).
+      final duplicado = e.toString().toLowerCase().contains('duplicate key');
+      messenger.showSnackBar(SnackBar(
+        content: Text(duplicado
+            ? 'Já existe uma receita com o nome "$novoNome". Escolha outro nome.'
+            : 'Não foi possível copiar a receita.'),
+      ));
+    }
+  }
+
   Future<void> _delete(Map<String, dynamic> row) async {
     final cs = Theme.of(context).colorScheme;
     final id = row[widget.definition.idColumn];
@@ -3018,6 +3064,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onEdit: () => _openEdit(row),
                                   onDelete: () => _delete(row),
                                   onRefreshRequested: _reloadSilently,
+                                  onCopy: widget.definition.keyName == 'receita' && canCreate ? () => _copiarReceita(row) : null,
                                 );
                               },
                             ),
@@ -4620,6 +4667,7 @@ class _RowCard extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     this.onRefreshRequested,
+    this.onCopy,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
     this.kitDeliveries = const [],
@@ -4660,6 +4708,9 @@ class _RowCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback? onRefreshRequested;
+
+  /// Receita: copia para uma nova receita (com ingredientes e materiais).
+  final VoidCallback? onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -4872,6 +4923,7 @@ class _RowCard extends StatelessWidget {
                             onEdit: onEdit,
                             onDelete: onDelete,
                             onRefreshRequested: onRefreshRequested,
+                            onCopy: onCopy,
                             horizontal: true,
                             posicao: posicao,
                             posicaoNaLinha: _posicaoNaLinha(context),
@@ -4963,7 +5015,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5125,7 +5177,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -5657,6 +5709,7 @@ class _RowActions extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     this.onRefreshRequested,
+    this.onCopy,
     this.horizontal = true,
     this.posicao,
     this.posicaoNaLinha = false,
@@ -5669,6 +5722,9 @@ class _RowActions extends StatelessWidget {
   /// Called after returning from nested pages (e.g. Receita > Ingredientes/Materiais)
   /// so the parent list can reload fresh totals from the backend.
   final VoidCallback? onRefreshRequested;
+
+  /// Receita: copia para uma nova receita (com ingredientes e materiais).
+  final VoidCallback? onCopy;
 
   /// Padrão do app (true): ações em uma única linha (Editar + Excluir).
   /// false empilha os botões em coluna (fora do padrão; evite).
@@ -5729,11 +5785,26 @@ class _RowActions extends StatelessWidget {
       );
       final Widget editBtn = AppActionIconButton.edit(onPressed: onEdit);
       final Widget delBtn = AppActionIconButton.delete(onPressed: onDelete);
+      final copyBtn = onCopy == null ? null : AppActionIconButton.copiar(onPressed: onCopy, tooltip: 'Copiar para uma nova receita');
+
+      // Celular: com o Copiar são 5 botões; em duas linhas (3 + 2) para não
+      // espremer o nome da receita.
+      if (copyBtn != null && MediaQuery.sizeOf(context).width < 600) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [ingBtn, const SizedBox(width: 4), matBtn, const SizedBox(width: 4), copyBtn]),
+            const SizedBox(height: 4),
+            Row(mainAxisSize: MainAxisSize.min, children: [editBtn, const SizedBox(width: 4), delBtn]),
+          ],
+        );
+      }
 
       // Receita cards have 4 actions. Keep predictable layout by default.
       // If horizontal is requested, prefer a compact Wrap so it can fit in-line.
       if (horizontal) {
-        return Wrap(spacing: 4, runSpacing: 4, children: [ingBtn, matBtn, editBtn, delBtn]);
+        return Wrap(spacing: 4, runSpacing: 4, children: [ingBtn, matBtn, if (copyBtn != null) copyBtn, editBtn, delBtn]);
       }
 
       return Column(
@@ -5777,6 +5848,73 @@ class _RowActions extends StatelessWidget {
       children: [
         editBtn,
         if (canDelete) ...[const SizedBox(height: 2), delBtn],
+      ],
+    );
+  }
+}
+
+/// Diálogo "Copiar receita": pede o nome da nova receita e devolve o nome
+/// (ou null ao cancelar). O campo de texto é descartado só quando o diálogo
+/// sai da tela (descartar logo após o pop quebrava a animação de saída com Esc).
+class _CopiarReceitaDialog extends StatefulWidget {
+  const _CopiarReceitaDialog({required this.nomeOriginal, required this.nomeJaExiste});
+
+  final String nomeOriginal;
+  final bool Function(String nome) nomeJaExiste;
+
+  @override
+  State<_CopiarReceitaDialog> createState() => _CopiarReceitaDialogState();
+}
+
+class _CopiarReceitaDialogState extends State<_CopiarReceitaDialog> {
+  late final TextEditingController _controller = TextEditingController(text: '${widget.nomeOriginal} (cópia)');
+  String? _erro;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _confirmar() {
+    final nome = _controller.text.trim();
+    if (nome.isEmpty) {
+      setState(() => _erro = 'Informe o nome da nova receita.');
+    } else if (widget.nomeJaExiste(nome)) {
+      setState(() => _erro = 'Já existe uma receita com este nome.');
+    } else {
+      Navigator.of(context).pop(nome);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.content_copy_rounded),
+      title: const Text('Copiar receita'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Será criada uma nova receita com os mesmos dados, ingredientes e materiais de "${widget.nomeOriginal}".'),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              decoration: InputDecoration(labelText: 'Nome da nova receita', errorText: _erro),
+              onChanged: (_) {
+                if (_erro != null) setState(() => _erro = null);
+              },
+              onSubmitted: (_) => _confirmar(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(onPressed: _confirmar, child: const Text('Copiar')),
       ],
     );
   }

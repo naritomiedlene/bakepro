@@ -333,6 +333,7 @@ ThemeData get lightTheme => ThemeData(
       ),
     ),
   ),
+  dialogTheme: _buildDialogTheme(LightModeColors.lightOutline),
   textTheme: _buildTextTheme(Brightness.light),
   inputDecorationTheme: _buildInputDecorationTheme(
     primary: AppRotuloCampo.light,
@@ -396,6 +397,7 @@ ThemeData get darkTheme => ThemeData(
       ),
     ),
   ),
+  dialogTheme: _buildDialogTheme(DarkModeColors.darkOutline),
   textTheme: _buildTextTheme(Brightness.dark),
   inputDecorationTheme: _buildInputDecorationTheme(
     primary: AppRotuloCampo.dark,
@@ -403,6 +405,16 @@ ThemeData get darkTheme => ThemeData(
     disabled: DarkModeColors.darkOnSurfaceVariant,
   ),
 );
+
+/// Diálogos (AlertDialog, Dialog): borda leve em volta, para o diálogo não se
+/// confundir com a tela atrás (no tema escuro os dois ficavam quase da mesma cor).
+/// Não afeta os diálogos de tela cheia (ex.: pré-visualização do PDF).
+DialogThemeData _buildDialogTheme(Color outline) => DialogThemeData(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        side: BorderSide(color: outline.withValues(alpha: 0.45)),
+      ),
+    );
 
 /// Rótulo dos campos (inclusão/edição) em destaque quando flutua acima do
 /// conteúdo: terracota ([AppRotuloCampo]) + seminegrito, para separar visualmente o rótulo
