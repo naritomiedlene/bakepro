@@ -4180,9 +4180,12 @@ class _DescricaoChip extends StatelessWidget {
 
 /// Produto: dados em cards numa única linha (encolhe para caber em telas estreitas).
 class _ProdutoInlineInfoPills extends StatelessWidget {
-  const _ProdutoInlineInfoPills({required this.row});
+  const _ProdutoInlineInfoPills({required this.row, this.semEspacoTopo = false});
 
   final Map<String, dynamic> row;
+
+  /// Logo abaixo do nome: sem o espaço de cima.
+  final bool semEspacoTopo;
 
   @override
   Widget build(BuildContext context) {
@@ -4215,7 +4218,7 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
     if (pills.isEmpty) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: EdgeInsets.only(top: semEspacoTopo ? 2 : 6),
       child: Align(
         alignment: Alignment.centerLeft,
         child: FittedBox(
@@ -4516,14 +4519,18 @@ class _RowCard extends StatelessWidget {
 
     // Receita (tela larga): totais logo abaixo do nome, ao lado dos botões.
     // No celular os totais descem para baixo dos botões (ver mais abaixo).
+    // Produto (tela larga): cards logo abaixo do nome, ao lado dos botões.
     Widget titleWithReceitaCustos(Widget title) {
-      if (!isReceita || estreito) return title;
+      if ((!isReceita && !isProduto) || estreito) return title;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           title,
           const SizedBox(height: 4),
-          _ReceitaInlineCostsRow(row: row, alinharEsquerda: true),
+          if (isReceita)
+            _ReceitaInlineCostsRow(row: row, alinharEsquerda: true)
+          else
+            _ProdutoInlineInfoPills(row: row, semEspacoTopo: true),
         ],
       );
     }
@@ -4781,14 +4788,16 @@ class _RowCard extends StatelessWidget {
                       ],
                     )
                   else if (isProduto)
+                    // Produto: cards (no celular; em tela larga já estão abaixo
+                    // do nome, ao lado dos botões) e depois a descrição.
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (estreito) _ProdutoInlineInfoPills(row: row, semEspacoTopo: true),
                         if ((row['descricao']?.toString().trim() ?? '').isNotEmpty) ...[
                           const SizedBox(height: 6),
                           _DescricaoChip(texto: row['descricao']?.toString()),
                         ],
-                        _ProdutoInlineInfoPills(row: row),
                       ],
                     )
                   else if (isKit)
