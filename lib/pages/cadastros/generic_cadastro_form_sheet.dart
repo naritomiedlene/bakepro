@@ -2879,14 +2879,14 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           // Clear.
           data['logo_base64'] = null;
           data['logo_mime'] = null;
-          // Back-compat: some schemas store in `logo`.
           data['logo'] = null;
         } else {
           final b64 = base64Encode(bytes);
           data['logo_base64'] = b64;
           data['logo_mime'] = (_empresaLogoMime ?? 'image/png').trim();
-          // Back-compat: some schemas store in `logo`.
-          data['logo'] = b64;
+          // A imagem fica só em `logo_base64`; limpa a cópia antiga em `logo`
+          // (antes a mesma imagem era gravada nas duas colunas).
+          data['logo'] = null;
         }
       }
 

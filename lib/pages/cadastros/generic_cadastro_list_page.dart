@@ -1232,6 +1232,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         // EmpresaDelivery: embed Empresa + Delivery so the list shows names (not IDs).
         // Note: uses explicit aliases to keep payload small.
         select = '*, empresa:empresaid(nomefantasia), delivery:deliveryid(nome)';
+      } else if (widget.definition.keyName == 'empresa') {
+        // Empresa: colunas do formulário + logo só em `logo_base64`. A coluna
+        // antiga `logo` repete a mesma imagem (alguns MB) e não é baixada.
+        final colunas = <String>{
+          widget.definition.idColumn,
+          ...widget.definition.fields.map((f) => f.column),
+          'logo_base64',
+          'logo_mime',
+        };
+        select = colunas.join(',');
       } else {
         select = null;
       }
