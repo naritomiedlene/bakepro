@@ -78,7 +78,10 @@ class _AppBarBranding extends StatelessWidget {
         // height efetivo que vamos renderizar.
         final dpr = MediaQuery.devicePixelRatioOf(context);
         const reservedLeft = 56.0; // largura típica do leading/menu
-        const reservedRight = 240.0 + AppSpacing.sm * 2; // maxWidth do chip + padding lateral
+        // Celular: o chip vira só o logo da empresa (círculo), então
+        // sobra mais largura para o logo do BakePro.
+        final estreito = MediaQuery.sizeOf(context).width < 600;
+        final reservedRight = estreito ? _ProfileChip.logoCelular + 4 + AppSpacing.sm * 2 : 240.0 + AppSpacing.sm * 4 + _ProfileChip.logoComputador + 4; // chip + logo da empresa + espaços
 
         // Em telas estreitas o limite máximo pode ficar menor que o mínimo; clamp(min, max)
         // com min > max lança "Invalid argument". Por isso o mínimo nunca passa do máximo.
@@ -88,10 +91,11 @@ class _AppBarBranding extends StatelessWidget {
         final minHeight = maxHeightFromWidth < 40.0 ? maxHeightFromWidth : 40.0;
         final computedHeight = _snapToPhysicalPixels(targetLogoHeight.clamp(minHeight, maxHeightFromWidth), dpr);
 
-        final topInset = (constraints.maxHeight - computedHeight) / 2;
-        // Pequeno “slack” para o chip não ficar visualmente mais alto que o respiro do logo.
-        // Mantemos isso em AppSpacing para ajuste fino consistente.
-        final chipTop = topInset + AppSpacing.sm;
+        // Chip do usuário centralizado na altura da barra (com o logo da
+        // empresa ele tem a altura do círculo).
+        final chipTop = estreito
+            ? (constraints.maxHeight - _ProfileChip.logoCelular - 4) / 2
+            : (constraints.maxHeight - _ProfileChip.logoComputador - 4) / 2;
 
         return Stack(
           fit: StackFit.expand,
@@ -246,10 +250,49 @@ class _ProfileChip extends StatelessWidget {
   final String? logoUrl;
   final Uint8List? logoBytes;
 
+  static const double _zoomLogo = 1.3;
+
+  /// Tamanho do logo: no computador, grande o bastante para ler o desenho.
+  static const double logoComputador = 84;
+  static const double logoCelular = 56;
+
+  /// Logo da empresa em círculo (null enquanto não carregou ou se não houver).
+  Widget? _logo(double size) {
+    final bytes = logoBytes;
+    final url = logoUrl;
+    final Widget? img = bytes != null
+        ? Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, filterQuality: FilterQuality.high, gaplessPlayback: true)
+        : (url != null && url.isNotEmpty)
+            ? Image.network(url, width: size, height: size, fit: BoxFit.cover, filterQuality: FilterQuality.high, errorBuilder: (_, __, ___) => const SizedBox.shrink())
+            : null;
+    if (img == null) return null;
+    // Logos costumam ter margem em volta do desenho: amplia um pouco dentro do
+    // círculo para o desenho ocupar o espaço (o círculo corta só a margem).
+    return ClipOval(
+      child: SizedBox(width: size, height: size, child: Transform.scale(scale: _zoomLogo, child: img)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return DecoratedBox(
+    // Celular: só o logo (com o nome no tooltip), para o card não cobrir o
+    // logo do BakePro no centro do topo.
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+    final logo = _logo(estreito ? logoCelular : logoComputador);
+    if (estreito && logo != null) {
+      return Tooltip(
+        message: '$name · $subtitle',
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: cs.outline.withValues(alpha: 0.30)),
+          ),
+          child: Padding(padding: const EdgeInsets.all(2), child: logo),
+        ),
+      );
+    }
+    final pill = DecoratedBox(
       decoration: BoxDecoration(
         // Um pouco mais “leve”: menos contraste no fundo e na borda.
         color: cs.surfaceContainerHighest.withValues(alpha: 0.22),
@@ -287,6 +330,22 @@ class _ProfileChip extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (logo == null) return pill;
+    // Computador: logo da empresa ao lado do card com nome e empresa.
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: cs.outline.withValues(alpha: 0.30)),
+          ),
+          child: Padding(padding: const EdgeInsets.all(2), child: logo),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        pill,
+      ],
     );
   }
 }
