@@ -16,7 +16,17 @@ class InfoPill extends StatelessWidget {
     this.total = false,
     this.borderColor,
     this.borderWidth,
+    this.fontWeight,
+    this.compacto = false,
   });
+
+  /// Card mais baixo (menos espaço em cima e embaixo), como os chips da
+  /// Precificação. Usado nos chips de Código/Categoria/dados da categoria.
+  final bool compacto;
+
+  /// Peso da fonte (padrão: normal). Ex.: w700 nos chips verde-água dos dados
+  /// da categoria, iguais aos da Precificação (texto escuro fino perde nitidez).
+  final FontWeight? fontWeight;
 
   final IconData? icon;
   final String label;
@@ -64,8 +74,8 @@ class InfoPill extends StatelessWidget {
     final valueColor = foregroundColor ?? colorScheme.onSurface;
     // Padronização: todos os cards (marrons e coloridos) com fonte de peso normal.
     // Antes w700 (rótulo) / w800 (valor), que ficavam carregados demais.
-    const labelWeight = FontWeight.normal;
-    const valueWeight = FontWeight.normal;
+    final labelWeight = fontWeight ?? FontWeight.normal;
+    final valueWeight = fontWeight ?? FontWeight.normal;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bg,
@@ -76,7 +86,7 @@ class InfoPill extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: EdgeInsets.symmetric(horizontal: compacto ? 9 : 10, vertical: compacto ? 4 : 7),
         // Os cards também são usados dentro de FittedBox (largura ilimitada), onde
         // Flexible não é permitido. Com largura limitada (ex.: celular), o valor
         // encolhe com "…" em vez de estourar a borda do card.
@@ -92,8 +102,8 @@ class InfoPill extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 16, color: fg),
-                  const SizedBox(width: 8),
+                  Icon(icon, size: compacto ? 14 : 16, color: fg),
+                  SizedBox(width: compacto ? 6 : 8),
                 ],
                 Text(
                   '$label: ',

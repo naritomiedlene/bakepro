@@ -4231,27 +4231,46 @@ class _DescricaoChip extends StatelessWidget {
 
 /// Produto: dados em cards numa única linha (encolhe para caber em telas estreitas).
 class _ProdutoInlineInfoPills extends StatelessWidget {
-  const _ProdutoInlineInfoPills({required this.row, this.semEspacoTopo = false});
+  const _ProdutoInlineInfoPills({
+    required this.row,
+    this.semEspacoTopo = false,
+    this.comIdentificacao = true,
+    this.comChips = true,
+    this.comGrade = true,
+  });
+
+  /// Mostra os chips (dados da categoria).
+  final bool comChips;
+
+  /// Mostra a grade de valores.
+  final bool comGrade;
 
   final Map<String, dynamic> row;
 
   /// Logo abaixo do nome: sem o espaço de cima.
   final bool semEspacoTopo;
 
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+  /// Inclui os cards Código e Categoria (no celular; em tela larga eles ficam
+  /// ao lado do nome, ver [identificacao]).
+  final bool comIdentificacao;
 
+  /// Cards Código e Categoria do produto.
+  static List<Widget> identificacao(Map<String, dynamic> row, ColorScheme cs) {
     final codigo = row['codigo']?.toString().trim();
     final categoria = row['categoria'];
     final categoriaNome = categoria is Map ? categoria['nome']?.toString().trim() : null;
-    final custoProducao = parsePtBrNumber(row['_custo_producao']);
-    final qtd = parsePtBrNumber(row['qtdproduzida']);
-    final qtdTxt = qtd == null ? null : (qtd == qtd.roundToDouble() ? qtd.toInt().toString() : formatPtBrMoney(qtd));
-
-    final pills = <Widget>[
+    return [
+      // Código com a mesma cor da Categoria; ambos compactos (como na Precificação).
       if (codigo != null && codigo.isNotEmpty)
-        _InlineInfoPill(icon: Icons.tag_rounded, label: 'Código', value: codigo, colorScheme: cs),
+        _InlineInfoPill(
+          icon: Icons.tag_rounded,
+          label: 'Código',
+          value: codigo,
+          colorScheme: cs,
+          backgroundColor: AppStatusColors.categoriaBackground,
+          foregroundColor: AppStatusColors.onCategoria,
+          compacto: true,
+        ),
       if (categoriaNome != null && categoriaNome.isNotEmpty)
         _InlineInfoPill(
           icon: Icons.category_rounded,
@@ -4260,92 +4279,90 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
           colorScheme: cs,
           backgroundColor: AppStatusColors.categoriaBackground,
           foregroundColor: AppStatusColors.onCategoria,
+          compacto: true,
         ),
-      if (custoProducao != null)
-        _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo de produção', value: formatPtBrCurrency(custoProducao), colorScheme: cs, total: true),
-      if (qtdTxt != null)
-        _InlineInfoPill(icon: Icons.inventory_rounded, label: 'Qtd produzida', value: qtdTxt, colorScheme: cs),
     ];
-    // Rateio da categoria e valores por unidade (mesmos da Precificação).
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final categoria = row['categoria'];
     final cat = categoria is Map ? categoria : null;
+
     String? pct(Object? v) {
       final n = parsePtBrNumber(v);
       return n == null ? null : '${formatPtBrMoney(n)}%';
     }
 
-    final rateioTxt = pct(cat?['percentualrateiodespesa']);
-    final lucroTxt = pct(cat?['percentuallucro']);
-    final producaoMes = parsePtBrNumber(cat?['quantidadeproducaomes']);
-    final producaoMesTxt =
-        producaoMes == null ? null : formatPtBrMoneyThousands(producaoMes, decimalDigits: producaoMes % 1 == 0 ? 0 : 2);
+    String qtdTxt(num v) => v % 1 == 0 ? formatPtBrMoneyThousands(v, decimalDigits: 0) : formatPtBrMoney(v);
 
+    final rateioTxt = pct(cat?['percentualrateiodespesa']);
+    final margemPct = parsePtBrNumber(cat?['percentuallucro']);
+    final margemTxt = pct(cat?['percentuallucro']);
+    final producaoMes = parsePtBrNumber(cat?['quantidadeproducaomes']);
+
+    // Dados da categoria: mesma cor dos chips da Precificação.
     Widget categoriaPill(IconData icon, String label, String value) => _InlineInfoPill(
           icon: icon,
           label: label,
           value: value,
           colorScheme: cs,
-          backgroundColor: AppStatusColors.categoriaBackground,
-          foregroundColor: AppStatusColors.onCategoria,
+          backgroundColor: cs.tertiaryContainer,
+          foregroundColor: cs.onTertiaryContainer,
+          fontWeight: FontWeight.w700,
+          compacto: true,
         );
 
-    final rateioPills = <Widget>[
-      if (producaoMesTxt != null) categoriaPill(Icons.calendar_month_rounded, 'Produção mensal', producaoMesTxt),
+    // 1) Chips de identificação e dados da categoria (como na Precificação).
+    final chips = <Widget>[
+      if (comIdentificacao) ...identificacao(row, cs),
+      if (producaoMes != null) categoriaPill(Icons.calendar_month_rounded, 'Produção mensal', qtdTxt(producaoMes)),
       if (rateioTxt != null) categoriaPill(Icons.pie_chart_rounded, 'Rateio despesa', rateioTxt),
-      if (lucroTxt != null) categoriaPill(Icons.trending_up_rounded, 'Margem lucro', lucroTxt),
+      if (margemTxt != null) categoriaPill(Icons.trending_up_rounded, 'Margem lucro', margemTxt),
     ];
 
+    // 2) Grade fixa de valores (mesmos cálculos e cores da Precificação).
     num? valor(String key) => parsePtBrNumber(row[key]);
+    String moeda(num? v) => v == null ? '—' : formatPtBrCurrency(v);
+
+    final custoProducao = valor('_custo_producao');
+    final qtd = valor('qtdproduzida');
     final custoUn = valor('_custo_unitario');
     final fixaUn = valor('_despesa_fixa_un');
     final variavelUn = valor('_despesa_variavel_un');
-    final precoUn = valor('_preco_calculado_un');
-    final valoresPills = <Widget>[
-      if (custoUn != null)
-        _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo / un.', value: formatPtBrCurrency(custoUn), colorScheme: cs, calculated: true),
-      if (fixaUn != null)
-        _InlineInfoPill(icon: Icons.home_work_rounded, label: 'Desp. fixa / un.', value: formatPtBrCurrency(fixaUn), colorScheme: cs, calculated: true),
-      if (variavelUn != null)
-        _InlineInfoPill(icon: Icons.swap_vert_rounded, label: 'Desp. variável / un.', value: formatPtBrCurrency(variavelUn), colorScheme: cs, calculated: true),
-      if (precoUn != null)
-        _InlineInfoPill(icon: Icons.sell_rounded, label: 'Preço calculado / un.', value: formatPtBrCurrency(precoUn), colorScheme: cs, total: true),
+    final precoCalculado = valor('_preco_calculado_un');
+    final precoDefinido = valor('valorvenda');
+    final base = (custoUn ?? 0) + (fixaUn ?? 0) + (variavelUn ?? 0);
+    final lucroAtual = (precoDefinido == null || base == 0) ? null : ((precoDefinido / base) - 1.0) * 100.0;
+    final lucroTxt = lucroAtual == null ? '—' : '${lucroAtual >= 0 ? '+' : '-'}${formatPtBrMoney(lucroAtual.abs())}%';
+    final atualizadoEm = _dataHora(row['dataatualizacaovalorvenda']);
+    final corPrecoDefinido =
+        theme.brightness == Brightness.dark ? AppStatusColors.sellingPriceDefinedDark : AppStatusColors.sellingPriceDefinedLight;
+
+    final metricas = <Widget>[
+      _ProdutoMetric(label: 'Custo de produção', value: moeda(custoProducao), total: true),
+      _ProdutoMetric(label: 'Qtd produzida', value: qtd == null ? '—' : qtdTxt(qtd)),
+      _ProdutoMetric(label: 'Custo produção / un.', value: moeda(custoUn), calculated: true),
+      _ProdutoMetric(label: 'Despesa fixa / un.', value: moeda(fixaUn), calculated: true),
+      _ProdutoMetric(label: 'Despesa variável / un.', value: moeda(variavelUn), calculated: true),
+      _ProdutoMetric(label: 'Preço venda calculado / un.', value: moeda(precoCalculado), total: true),
+      _ProdutoMetric(label: 'Preço venda definido / un.', value: moeda(precoDefinido), valueColor: precoDefinido == null ? null : corPrecoDefinido),
+      _ProdutoMetric(
+        label: 'Lucro atual - %',
+        value: lucroTxt,
+        calculated: true,
+        // Prejuízo (< 0) em bordô; atenção (abaixo da margem da categoria) em âmbar.
+        backgroundColor: switch (lucroAtual) {
+          final p? when p < 0 => AppStatusColors.lucroPrejuizoBackground,
+          final p? when margemPct != null && p < margemPct => AppStatusColors.lucroAtencaoBackground,
+          _ => null,
+        },
+      ),
+      _ProdutoMetric(label: 'Preço venda atualizado em', value: atualizadoEm ?? '—'),
     ];
-
-    if (pills.isEmpty && rateioPills.isEmpty && valoresPills.isEmpty) return const SizedBox.shrink();
-
-    // Celular: dois cards por linha (encolhem pouco e continuam legíveis).
-    final estreito = MediaQuery.sizeOf(context).width < 600;
-    Widget linhaUnica(List<Widget> itens) => Align(
-          alignment: Alignment.centerLeft,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < itens.length; i++) ...[
-                  if (i > 0) const SizedBox(width: AppSpacing.sm),
-                  itens[i],
-                ],
-              ],
-            ),
-          ),
-        );
-    Widget linha(List<Widget> itens) => estreito && itens.length > 2
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < itens.length; i += 2) ...[
-                if (i > 0) const SizedBox(height: 6),
-                linhaUnica(itens.sublist(i, i + 2 > itens.length ? itens.length : i + 2)),
-              ],
-            ],
-          )
-        // Tela larga: mesmo tamanho de fonte em todas as linhas; se não couber,
-        // o card desce para a linha de baixo em vez de encolher.
-        : estreito
-            ? linhaUnica(itens)
-            : Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: itens);
 
     return Padding(
       padding: EdgeInsets.only(top: semEspacoTopo ? 2 : 6),
@@ -4353,9 +4370,111 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (pills.isNotEmpty) linha(pills),
-          if (rateioPills.isNotEmpty) ...[const SizedBox(height: 6), linha(rateioPills)],
-          if (valoresPills.isNotEmpty) ...[const SizedBox(height: 6), linha(valoresPills)],
+          // Chips sempre no mesmo tamanho de fonte: quebram linha em vez de encolher.
+          if (comChips && chips.isNotEmpty) Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: chips),
+          if (comChips && comGrade) const SizedBox(height: 8),
+          if (comGrade)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // Número fixo de colunas por faixa de largura: os cards mantêm a
+              // posição e só esticam/encolhem (como na Precificação).
+              final w = constraints.maxWidth;
+              final List<List<Widget>> linhas;
+              if (w >= 640) {
+                linhas = [metricas.sublist(0, 5), metricas.sublist(5)];
+              } else {
+                final colunas = w >= 420 ? 3 : 2;
+                linhas = [
+                  for (var i = 0; i < metricas.length; i += colunas)
+                    metricas.sublist(i, i + colunas > metricas.length ? metricas.length : i + colunas),
+                ];
+              }
+              // Tela larga: 5 cards na 1ª linha e 4 na 2ª, ocupando a largura toda
+              // (como na Precificação). Grade menor: colunas iguais em todas as linhas.
+              final colunasMax = linhas.first.length;
+              int colunasDa(int l) => w >= 640 ? linhas[l].length : colunasMax;
+              return Column(
+                children: [
+                  for (var l = 0; l < linhas.length; l++) ...[
+                    if (l > 0) const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (var i = 0; i < colunasDa(l); i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Expanded(child: i < linhas[l].length ? linhas[l][i] : const SizedBox.shrink()),
+                        ],
+                      ],
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String? _dataHora(Object? raw) {
+    final dt = raw is DateTime ? raw : DateTime.tryParse(raw?.toString().trim() ?? '');
+    if (dt == null) return null;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(dt.day)}/${two(dt.month)}/${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+}
+
+/// Card de valor da grade do Produto: rótulo em cima e valor embaixo,
+/// centralizados (mesmo padrão dos cards da Precificação).
+class _ProdutoMetric extends StatelessWidget {
+  const _ProdutoMetric({
+    required this.label,
+    required this.value,
+    this.valueColor,
+    this.calculated = false,
+    this.total = false,
+    this.backgroundColor,
+  });
+
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final bool calculated;
+  final bool total;
+  final Color? backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final calc = calculated || total;
+    final labelColor = calc ? AppStatusColors.onCalculatedValue.withValues(alpha: 0.85) : cs.onSurfaceVariant;
+    final corValor = calc ? AppStatusColors.onCalculatedValue : (valueColor ?? cs.onSurface);
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: backgroundColor ?? (calc ? AppStatusColors.calculatedValueBackground : cs.surfaceContainerHighest),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: total
+            ? Border.all(color: AppStatusColors.totalCalculadoBorder, width: AppStatusColors.totalCalculadoBorderWidth)
+            : Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, maxLines: 1, style: theme.textTheme.labelSmall?.copyWith(color: labelColor, fontSize: 10, height: 1.0)),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: theme.textTheme.titleSmall?.copyWith(color: corValor, fontSize: 13.5, fontWeight: FontWeight.normal, height: 1.0),
+            ),
+          ),
         ],
       ),
     );
@@ -4381,6 +4500,8 @@ class _InlineInfoPill extends StatelessWidget {
     this.foregroundColor,
     this.calculated = false,
     this.total = false,
+    this.fontWeight,
+    this.compacto = false,
   });
 
   final IconData? icon;
@@ -4390,6 +4511,8 @@ class _InlineInfoPill extends StatelessWidget {
   final bool emphasize;
   final Color? backgroundColor;
   final Color? foregroundColor;
+  final FontWeight? fontWeight;
+  final bool compacto;
 
   /// Valor calculado pelo app: card ameixa padrão.
   final bool calculated;
@@ -4407,6 +4530,8 @@ class _InlineInfoPill extends StatelessWidget {
         foregroundColor: foregroundColor,
         calculated: calculated,
         total: total,
+        fontWeight: fontWeight,
+        compacto: compacto,
       );
 }
 
@@ -4645,15 +4770,25 @@ class _RowCard extends StatelessWidget {
     // Produto (tela larga): cards logo abaixo do nome, ao lado dos botões.
     Widget titleWithReceitaCustos(Widget title) {
       if ((!isReceita && !isProduto) || estreito) return title;
+      final identificacao = isProduto ? _ProdutoInlineInfoPills.identificacao(row, cs) : const <Widget>[];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          title,
+          // Produto: Código e Categoria ao lado do nome.
+          if (identificacao.isEmpty)
+            title
+          else
+            Row(
+              children: [
+                Flexible(child: title),
+                for (final w in identificacao) ...[const SizedBox(width: AppSpacing.sm), w],
+              ],
+            ),
           const SizedBox(height: 4),
           if (isReceita)
             _ReceitaInlineCostsRow(row: row, alinharEsquerda: true)
           else
-            _ProdutoInlineInfoPills(row: row, semEspacoTopo: true),
+            _ProdutoInlineInfoPills(row: row, semEspacoTopo: true, comIdentificacao: false, comGrade: false),
         ],
       );
     }
@@ -4916,7 +5051,12 @@ class _RowCard extends StatelessWidget {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (estreito) _ProdutoInlineInfoPills(row: row, semEspacoTopo: true),
+                        // Celular: chips + grade; tela larga: só a grade, na largura toda
+                        // do card (como na Precificação), sem encolher os rótulos.
+                        if (estreito)
+                          _ProdutoInlineInfoPills(row: row, semEspacoTopo: true)
+                        else
+                          _ProdutoInlineInfoPills(row: row, semEspacoTopo: true, comIdentificacao: false, comChips: false),
                         if ((row['descricao']?.toString().trim() ?? '').isNotEmpty) ...[
                           const SizedBox(height: 6),
                           _DescricaoChip(texto: row['descricao']?.toString()),
