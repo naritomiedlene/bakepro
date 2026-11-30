@@ -602,7 +602,57 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       debugPrint('Failed to compute custo de produção for produto list: $e');
       // Non-fatal: list should still render.
     }
+    await _attachPrecificacaoToProdutoRows(rows);
   }
+
+  /// Mesmos cálculos da tela Listas › Precificação de produtos:
+  /// - custo / un. = custo de produção / qtd produzida;
+  /// - despesa fixa (variável) / un. = soma das despesas ativas da empresa ×
+  ///   (% rateio da categoria / 100) / produção mensal da categoria;
+  /// - preço calculado / un. = (custo + despesas / un.) × (1 + % lucro / 100).
+  Future<void> _attachPrecificacaoToProdutoRows(List<Map<String, dynamic>> rows) async {
+    try {
+      final somasFixa = <int, double>{};
+      final somasVariavel = <int, double>{};
+      for (final r in rows) {
+        final empresaId = _toIntOrNull(r['empresaid']);
+        if (empresaId == null || somasFixa.containsKey(empresaId)) continue;
+        final somas = await Future.wait([
+          TotalDespesasService.somarDespesaFixaAtiva(empresaId),
+          TotalDespesasService.somarDespesaVariavelAtiva(empresaId),
+        ]);
+        somasFixa[empresaId] = somas[0];
+        somasVariavel[empresaId] = somas[1];
+      }
+
+      for (final r in rows) {
+        final categoria = r['categoria'];
+        if (categoria is! Map) continue;
+        final empresaId = _toIntOrNull(r['empresaid']);
+        final rateioPct = parsePtBrNumber(categoria['percentualrateiodespesa'])?.toDouble() ?? 0.0;
+        final lucroPct = parsePtBrNumber(categoria['percentuallucro'])?.toDouble() ?? 0.0;
+        final producaoMes = parsePtBrNumber(categoria['quantidadeproducaomes'])?.toDouble() ?? 0.0;
+
+        double porUnidade(double soma) =>
+            (rateioPct <= 0 || producaoMes <= 0 || soma <= 0) ? 0.0 : soma * (rateioPct / 100.0) / producaoMes;
+
+        final custoProducao = parsePtBrNumber(r['_custo_producao'])?.toDouble() ?? 0.0;
+        final qtdProduzida = parsePtBrNumber(r['qtdproduzida'])?.toDouble() ?? 0.0;
+        final custoUn = qtdProduzida > 0 ? custoProducao / qtdProduzida : 0.0;
+        final fixaUn = porUnidade(empresaId == null ? 0.0 : (somasFixa[empresaId] ?? 0.0));
+        final variavelUn = porUnidade(empresaId == null ? 0.0 : (somasVariavel[empresaId] ?? 0.0));
+
+        r['_custo_unitario'] = custoUn;
+        r['_despesa_fixa_un'] = fixaUn;
+        r['_despesa_variavel_un'] = variavelUn;
+        r['_preco_calculado_un'] = (custoUn + fixaUn + variavelUn) * (1 + lucroPct / 100.0);
+      }
+    } catch (e) {
+      debugPrint('Failed to compute precificação for produto list: $e');
+    }
+  }
+
+  static int? _toIntOrNull(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
 
   /// Aviso na tela quando o total de despesas não pôde ser gravado em `totaldespesas`.
   void _avisarFalhaRecalculo(String mensagem) {
@@ -1146,7 +1196,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       } else if (shouldEmbedUnidadeForReceita) {
         select = '*, unidade:unidadeid(unidade)';
       } else if (shouldEmbedCategoriaForProduto) {
-        select = '*, categoria:categoriaid(nome)';
+        // + rateio/lucro/produção mensal da categoria (cards de despesa por unidade e preço).
+        select = '*, categoria:categoriaid(nome,percentualrateiodespesa,percentuallucro,quantidadeproducaomes)';
       } else if (widget.definition.keyName == 'kit') {
         // Kit: nome da classificação (classificacaokit.nome) para o card ao lado do nome.
         select = '*, classificacao:classificacaokitid(nome)';
@@ -4215,25 +4266,97 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
       if (qtdTxt != null)
         _InlineInfoPill(icon: Icons.inventory_rounded, label: 'Qtd produzida', value: qtdTxt, colorScheme: cs),
     ];
-    if (pills.isEmpty) return const SizedBox.shrink();
+    // Rateio da categoria e valores por unidade (mesmos da Precificação).
+    final cat = categoria is Map ? categoria : null;
+    String? pct(Object? v) {
+      final n = parsePtBrNumber(v);
+      return n == null ? null : '${formatPtBrMoney(n)}%';
+    }
+
+    final rateioTxt = pct(cat?['percentualrateiodespesa']);
+    final lucroTxt = pct(cat?['percentuallucro']);
+    final producaoMes = parsePtBrNumber(cat?['quantidadeproducaomes']);
+    final producaoMesTxt =
+        producaoMes == null ? null : formatPtBrMoneyThousands(producaoMes, decimalDigits: producaoMes % 1 == 0 ? 0 : 2);
+
+    Widget categoriaPill(IconData icon, String label, String value) => _InlineInfoPill(
+          icon: icon,
+          label: label,
+          value: value,
+          colorScheme: cs,
+          backgroundColor: AppStatusColors.categoriaBackground,
+          foregroundColor: AppStatusColors.onCategoria,
+        );
+
+    final rateioPills = <Widget>[
+      if (producaoMesTxt != null) categoriaPill(Icons.calendar_month_rounded, 'Produção mensal', producaoMesTxt),
+      if (rateioTxt != null) categoriaPill(Icons.pie_chart_rounded, 'Rateio despesa', rateioTxt),
+      if (lucroTxt != null) categoriaPill(Icons.trending_up_rounded, 'Margem lucro', lucroTxt),
+    ];
+
+    num? valor(String key) => parsePtBrNumber(row[key]);
+    final custoUn = valor('_custo_unitario');
+    final fixaUn = valor('_despesa_fixa_un');
+    final variavelUn = valor('_despesa_variavel_un');
+    final precoUn = valor('_preco_calculado_un');
+    final valoresPills = <Widget>[
+      if (custoUn != null)
+        _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo / un.', value: formatPtBrCurrency(custoUn), colorScheme: cs, calculated: true),
+      if (fixaUn != null)
+        _InlineInfoPill(icon: Icons.home_work_rounded, label: 'Desp. fixa / un.', value: formatPtBrCurrency(fixaUn), colorScheme: cs, calculated: true),
+      if (variavelUn != null)
+        _InlineInfoPill(icon: Icons.swap_vert_rounded, label: 'Desp. variável / un.', value: formatPtBrCurrency(variavelUn), colorScheme: cs, calculated: true),
+      if (precoUn != null)
+        _InlineInfoPill(icon: Icons.sell_rounded, label: 'Preço calculado / un.', value: formatPtBrCurrency(precoUn), colorScheme: cs, total: true),
+    ];
+
+    if (pills.isEmpty && rateioPills.isEmpty && valoresPills.isEmpty) return const SizedBox.shrink();
+
+    // Celular: dois cards por linha (encolhem pouco e continuam legíveis).
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+    Widget linhaUnica(List<Widget> itens) => Align(
+          alignment: Alignment.centerLeft,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < itens.length; i++) ...[
+                  if (i > 0) const SizedBox(width: AppSpacing.sm),
+                  itens[i],
+                ],
+              ],
+            ),
+          ),
+        );
+    Widget linha(List<Widget> itens) => estreito && itens.length > 2
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < itens.length; i += 2) ...[
+                if (i > 0) const SizedBox(height: 6),
+                linhaUnica(itens.sublist(i, i + 2 > itens.length ? itens.length : i + 2)),
+              ],
+            ],
+          )
+        // Tela larga: mesmo tamanho de fonte em todas as linhas; se não couber,
+        // o card desce para a linha de baixo em vez de encolher.
+        : estreito
+            ? linhaUnica(itens)
+            : Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: itens);
 
     return Padding(
       padding: EdgeInsets.only(top: semEspacoTopo ? 2 : 6),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < pills.length; i++) ...[
-                if (i > 0) const SizedBox(width: AppSpacing.sm),
-                pills[i],
-              ],
-            ],
-          ),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (pills.isNotEmpty) linha(pills),
+          if (rateioPills.isNotEmpty) ...[const SizedBox(height: 6), linha(rateioPills)],
+          if (valoresPills.isNotEmpty) ...[const SizedBox(height: 6), linha(valoresPills)],
+        ],
       ),
     );
   }
