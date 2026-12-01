@@ -6,6 +6,7 @@ import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
 import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/services/relatorios/item_pdf_report.dart';
@@ -90,6 +91,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   num? _empresaSetupTaxaMotoboyPct;
   // Kit: deliveries ativos (empresadelivery.status = 'A') da empresa logada.
   List<_KitDelivery> _kitDeliveries = const [];
+  // Kit: preços praticados por kit e canal (tabela `kitpreco`; Site = chave nula).
+  Map<int, Map<int?, KitPrecoPraticado>> _kitPrecos = const {};
   // Controlador compartilhado entre o Scrollbar e a lista (no navegador o Scrollbar
   // não encontra a lista sozinho e gera erros no console).
   final ScrollController _listScrollController = ScrollController();
@@ -1126,6 +1129,40 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   /// Recarga sem piscar (ver [_load]).
   Future<void> _reloadSilently() => _load(silent: true);
 
+  /// Kit: abre "Preços praticados" (Site e deliveries ativos) com o valor de
+  /// lista de cada canal, calculado como na lista; ao salvar, recarrega.
+  Future<void> _editarPrecosKit(Map<String, dynamic> row) async {
+    final kitId = (row['kitid'] as num).toInt();
+    final empresaRaw = row['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    _marcarRegistroEditado(row);
+    num? total;
+    try {
+      total = (await KitService().loadTotals(kitId, empresaId: empresaId)).totalKitComTaxa;
+    } catch (e) {
+      debugPrint('Kit precos: loadTotals failed kitId=$kitId: $e');
+    }
+    final imposto = _empresaSetupImpostoPct;
+    final canais = <KitCanal>[
+      KitCanal(deliveryId: null, nome: 'Site', valorLista: calcularValorDeLista(total, [imposto, _empresaSetupTaxaMotoboyPct ?? 0])),
+      for (final d in _kitDeliveries)
+        if (d.deliveryId != null)
+          KitCanal(deliveryId: d.deliveryId, nome: d.nome, valorLista: calcularValorDeLista(total, [d.taxaPct, imposto])),
+    ];
+    if (!mounted) return;
+    final ok = await showKitPrecosPraticadosSheet(
+      context,
+      kitId: kitId,
+      empresaId: empresaId,
+      nomeKit: (row['nome'] ?? 'Kit').toString().trim(),
+      canais: canais,
+      atuais: _kitPrecos[kitId] ?? const {},
+    );
+    if (ok == true && mounted) await _reloadSilently();
+    _aoVoltarDaEdicao();
+  }
+
   /// Kit: linha "Preços a serem publicados…" com o contador e os cards de
   /// Imposto e Taxa motoboy. No celular os cards descem para a linha de baixo
   /// (na mesma linha eles estouravam a tela).
@@ -1319,11 +1356,13 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       Future<double?>? totalCategoriaRateioFuture;
       Future<Map<String, dynamic>?>? impostoPctFuture;
       Future<List<_KitDelivery>>? kitDeliveriesFuture;
+      Future<Map<int, Map<int?, KitPrecoPraticado>>>? kitPrecosFuture;
       Future<List<Map<String, dynamic>>>? kitClassificacoesFuture;
       if (empresaId != null) {
         if (widget.definition.keyName == 'kit') {
           impostoPctFuture = _loadEmpresaSetupKitHeader(empresaId);
           kitDeliveriesFuture = _loadKitDeliveries(empresaId);
+          kitPrecosFuture = carregarPrecosPraticados(empresaId);
           kitClassificacoesFuture = _loadKitClassificacoes(empresaId);
         }
         if (widget.definition.keyName == 'despesavariavel') {
@@ -1361,6 +1400,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       }
       if (kitDeliveriesFuture != null) {
         _kitDeliveries = await kitDeliveriesFuture;
+      }
+      if (kitPrecosFuture != null) {
+        _kitPrecos = await kitPrecosFuture;
       }
       if (widget.definition.keyName == 'item') {
         _itemTipos = await _loadItemTipos();
@@ -1813,6 +1855,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       final list = <_KitDelivery>[
         for (final r in rows)
           _KitDelivery(
+            deliveryId: r['deliveryid'] is num ? (r['deliveryid'] as num).toInt() : null,
             nome: ((r['delivery'] is Map ? (r['delivery'] as Map)['nome'] : null) ?? 'Delivery #${r['deliveryid']}').toString().trim(),
             taxaPct: parsePtBrNumber(r['taxadelivery']),
           ),
@@ -3146,6 +3189,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   kitImpostoPct: _empresaSetupImpostoPct,
                                   kitTaxaMotoboyPct: _empresaSetupTaxaMotoboyPct,
                                   kitDeliveries: _kitDeliveries,
+                                  kitPrecos: row['kitid'] is num ? (_kitPrecos[(row['kitid'] as num).toInt()] ?? const {}) : const {},
                                   onEdit: () => _openEdit(row),
                                   onDelete: () => _delete(row),
                                   onRefreshRequested: _reloadSilently,
@@ -3155,7 +3199,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                       : null,
                                   onPrecoVenda: widget.definition.keyName == 'produto' && row['produtoid'] is num
                                       ? () => _editarPrecoVenda(row)
-                                      : null,
+                                      : (widget.definition.keyName == 'kit' && row['kitid'] is num
+                                          ? () => _editarPrecosKit(row)
+                                          : null),
                                 );
                               },
                             ),
@@ -4179,7 +4225,7 @@ class _ReceitaInlineCostsRow extends StatelessWidget {
 }
 
 class _KitInlineInfoRow extends StatefulWidget {
-  const _KitInlineInfoRow({required this.row, this.impostoPct, this.taxaMotoboyPct, this.deliveries = const []});
+  const _KitInlineInfoRow({required this.row, this.impostoPct, this.taxaMotoboyPct, this.deliveries = const [], this.precos = const {}});
 
   final Map<String, dynamic> row;
 
@@ -4189,6 +4235,9 @@ class _KitInlineInfoRow extends StatefulWidget {
 
   /// Deliveries ativos da empresa logada: uma linha por delivery em cada kit.
   final List<_KitDelivery> deliveries;
+
+  /// Preços praticados por canal (Site = chave nula), ao lado do valor de lista.
+  final Map<int?, KitPrecoPraticado> precos;
 
   @override
   State<_KitInlineInfoRow> createState() => _KitInlineInfoRowState();
@@ -4285,6 +4334,24 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                 ),
               );
 
+          // Preço praticado (digitado) ao lado do valor de lista do canal:
+          // verde-jade como o preço definido do produto; âmbar se ficar abaixo
+          // do valor de lista (arredondamento não conta); "—" se não informado.
+          Widget precoPraticado(int? deliveryId, num? valorLista) {
+            final preco = widget.precos[deliveryId];
+            final abaixo = preco != null && valorLista != null && precoDefinidoAbaixoDoCalculado(preco.valor, valorLista);
+            return _InlineInfoPill(
+              icon: Icons.sell_rounded,
+              label: 'Preço praticado - R\$',
+              value: preco == null ? '—' : formatPtBrCurrency(preco.valor),
+              colorScheme: cs,
+              backgroundColor: preco == null
+                  ? null
+                  : (abaixo ? AppStatusColors.lucroAtencaoBackground : AppStatusColors.precoVendaBackground),
+              foregroundColor: preco == null ? null : AppStatusColors.onCalculatedValue,
+            );
+          }
+
           // Uma linha por delivery: valor total do kit / (1 - taxa delivery/100 - imposto/100).
           final deliveryLines = <Widget>[
             for (final d in widget.deliveries)
@@ -4310,6 +4377,8 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                       colorScheme: cs,
                       total: true,
                     ),
+                    const SizedBox(width: AppSpacing.sm),
+                    precoPraticado(d.deliveryId, valorLista),
                   ]),
                 );
               }),
@@ -4336,6 +4405,8 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                         colorScheme: cs,
                         total: true,
                       ),
+                      const SizedBox(width: AppSpacing.sm),
+                      precoPraticado(null, valorListaSite),
                     ],
               ]),
               ...deliveryLines,
@@ -4660,7 +4731,8 @@ class _ProdutoMetric extends StatelessWidget {
 
 /// Delivery ativo da empresa (empresadelivery + delivery.nome) usado na lista de kits.
 class _KitDelivery {
-  const _KitDelivery({required this.nome, this.taxaPct});
+  const _KitDelivery({this.deliveryId, required this.nome, this.taxaPct});
+  final int? deliveryId;
   final String nome;
   final num? taxaPct;
 }
@@ -4767,6 +4839,7 @@ class _RowCard extends StatelessWidget {
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
     this.kitDeliveries = const [],
+    this.kitPrecos = const {},
     this.highlighted = false,
     this.posicao,
   });
@@ -4801,6 +4874,9 @@ class _RowCard extends StatelessWidget {
   final num? kitImpostoPct;
   final num? kitTaxaMotoboyPct;
   final List<_KitDelivery> kitDeliveries;
+
+  /// Kit: preços praticados deste kit por canal (Site = chave nula).
+  final Map<int?, KitPrecoPraticado> kitPrecos;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback? onRefreshRequested;
@@ -5263,7 +5339,7 @@ class _RowCard extends StatelessWidget {
                       ],
                     )
                   else if (isKit)
-                    _KitInlineInfoRow(row: row, impostoPct: kitImpostoPct, taxaMotoboyPct: kitTaxaMotoboyPct, deliveries: kitDeliveries)
+                    _KitInlineInfoRow(row: row, impostoPct: kitImpostoPct, taxaMotoboyPct: kitTaxaMotoboyPct, deliveries: kitDeliveries, precos: kitPrecos)
                   else if (isEmpresaTaxas)
                     // I.R., Taxa adm e Taxa motoboy em cards (valores digitados: card padrão).
                     Wrap(
