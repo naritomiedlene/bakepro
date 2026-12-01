@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens }
+enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, baixar }
 
 /// Botões de ação padrão do app.
 ///
@@ -15,7 +15,8 @@ enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pd
 /// - copiar (duas folhas): neutro (cor do texto sobre fundo cinza);
 /// - PDF do registro: secundária;
 /// - preço de venda do produto: verde-jade;
-/// - imagens do catálogo (kit): terciária (verde-azulado).
+/// - imagens do catálogo (kit): terciária (verde-azulado);
+/// - baixar arquivo: primária (terracota).
 /// Use sempre estes construtores em vez de `IconButton` solto.
 class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton._(this._kind, {required this.icon, required this.tooltip, required this.onPressed});
@@ -52,6 +53,10 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.imagens({required VoidCallback? onPressed, String tooltip = 'Imagens do catálogo'})
       : this._(_ActionKind.imagens, icon: Icons.photo_library_outlined, tooltip: tooltip, onPressed: onPressed);
 
+  /// Seta para baixo: baixa o arquivo (ex.: imagem do catálogo).
+  const AppActionIconButton.baixar({required VoidCallback? onPressed, String tooltip = 'Baixar'})
+      : this._(_ActionKind.baixar, icon: Icons.download_rounded, tooltip: tooltip, onPressed: onPressed);
+
   /// Bloco de notas: mostra a observação do registro (só exibir quando houver).
   const AppActionIconButton.observacao({required VoidCallback? onPressed, String tooltip = 'Ver observação'})
       : this._(_ActionKind.observacao, icon: Icons.sticky_note_2_outlined, tooltip: tooltip, onPressed: onPressed);
@@ -82,6 +87,7 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.copiar => (cs.onSurface, cs.onSurface.withValues(alpha: 0.10)),
       _ActionKind.pdf => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.imagens => (cs.tertiary, cs.tertiary.withValues(alpha: 0.20)),
+      _ActionKind.baixar => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
       _ActionKind.precoVenda => () {
           final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
           return (c, c.withValues(alpha: 0.20));

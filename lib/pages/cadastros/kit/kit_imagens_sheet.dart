@@ -1,5 +1,7 @@
+import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/services/kit_imagem_service.dart';
 import 'package:bakepro/theme.dart';
+import 'package:bakepro/utils/web_file_download.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +24,24 @@ Future<void> showKitImagensSheet(
     backgroundColor: Colors.transparent,
     builder: (context) => _KitImagensSheet(kitId: kitId, empresaId: empresaId, nomeKit: nomeKit, podeEditar: podeEditar),
   );
+}
+
+/// Baixa [imagem] para a pasta de downloads do navegador (só na web).
+Future<void> _baixarImagem(BuildContext context, KitImagem imagem, String nomeKit) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final bytes = await const KitImagemService().baixar(imagem);
+    downloadWebFileBytes(
+      bytes,
+      fileName: KitImagemService.nomeParaDownload(imagem, nomeKit),
+      mimeType: KitImagemService.mimePorNome(imagem.caminho),
+    );
+  } catch (e) {
+    debugPrint('Kit imagens: download falhou id=${imagem.id}: $e');
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('Não foi possível baixar a imagem.'), behavior: SnackBarBehavior.floating, showCloseIcon: true),
+    );
+  }
 }
 
 class _ArquivoEscolhido {
@@ -58,6 +78,15 @@ class _KitImagensSheetState extends State<_KitImagensSheet> {
   int _totalEnvio = 0;
 
   bool get _ocupado => _enviando != null;
+
+  /// Imagens sendo baixadas pela barra da miniatura.
+  final Set<int> _baixandoIds = {};
+
+  Future<void> _baixar(KitImagem imagem) async {
+    setState(() => _baixandoIds.add(imagem.id));
+    await _baixarImagem(context, imagem, widget.nomeKit);
+    if (mounted) setState(() => _baixandoIds.remove(imagem.id));
+  }
 
   @override
   void initState() {
@@ -317,6 +346,8 @@ class _KitImagensSheetState extends State<_KitImagensSheet> {
         maxCrossAxisExtent: 180,
         mainAxisSpacing: AppSpacing.sm,
         crossAxisSpacing: AppSpacing.sm,
+        // Imagem quadrada + barra com Baixar/Excluir.
+        childAspectRatio: 0.8,
       ),
       itemCount: _imagens.length,
       itemBuilder: (context, i) => _miniatura(context, i),
@@ -326,41 +357,59 @@ class _KitImagensSheetState extends State<_KitImagensSheet> {
   Widget _miniatura(BuildContext context, int i) {
     final cs = Theme.of(context).colorScheme;
     final imagem = _imagens[i];
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: Stack(
-        fit: StackFit.expand,
+    final baixando = _baixandoIds.contains(imagem.id);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.45)),
+      ),
+      child: Column(
         children: [
-          Material(
-            color: cs.surfaceContainerHighest,
-            child: InkWell(
-              onTap: _ocupado ? null : () => _abrirVisualizador(i),
-              child: Image.network(
-                imagem.url,
-                fit: BoxFit.cover,
-                cacheWidth: 400,
-                loadingBuilder: (context, child, progress) =>
-                    progress == null ? child : const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
-                errorBuilder: (context, _, __) => Center(child: Icon(Icons.broken_image_outlined, color: cs.onSurfaceVariant)),
-              ),
-            ),
-          ),
-          if (widget.podeEditar)
-            Positioned(
-              top: 4,
-              right: 4,
-              child: IconButton.filledTonal(
-                onPressed: _ocupado ? null : () => _excluir(context, imagem),
-                tooltip: 'Excluir imagem',
-                icon: Icon(Icons.delete_outline_rounded, color: cs.error, size: 20),
-                style: IconButton.styleFrom(
-                  backgroundColor: cs.surface.withValues(alpha: 0.85),
-                  minimumSize: const Size(32, 32),
-                  padding: const EdgeInsets.all(6),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          // Toque na imagem: abre em tela cheia.
+          Expanded(
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
+              child: Material(
+                color: cs.surfaceContainerHighest,
+                child: InkWell(
+                  onTap: _ocupado ? null : () => _abrirVisualizador(i),
+                  child: SizedBox.expand(
+                    child: Image.network(
+                      imagem.url,
+                      fit: BoxFit.cover,
+                      cacheWidth: 400,
+                      loadingBuilder: (context, child, progress) => progress == null
+                          ? child
+                          : const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
+                      errorBuilder: (context, _, __) => Center(child: Icon(Icons.broken_image_outlined, color: cs.onSurfaceVariant)),
+                    ),
+                  ),
                 ),
               ),
             ),
+          ),
+          // Ações da imagem (botões padrão do app).
+          Padding(
+            padding: const EdgeInsets.all(6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                if (webFileDownloadAvailable)
+                  baixando
+                      ? const SizedBox(width: 40, height: 40, child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))))
+                      : AppActionIconButton.baixar(
+                          tooltip: 'Baixar imagem',
+                          onPressed: _ocupado ? null : () => _baixar(imagem),
+                        ),
+                if (widget.podeEditar)
+                  AppActionIconButton.delete(
+                    tooltip: 'Excluir imagem',
+                    onPressed: _ocupado ? null : () => _excluir(context, imagem),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -396,6 +445,15 @@ class _KitImagemViewerState extends State<_KitImagemViewer> {
     final alvo = _atual + delta;
     if (alvo < 0 || alvo >= _imagens.length) return;
     _page.animateToPage(alvo, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+  }
+
+  bool _baixando = false;
+
+  /// Baixa a imagem atual para a pasta de downloads do navegador.
+  Future<void> _baixarAtual() async {
+    setState(() => _baixando = true);
+    await _baixarImagem(context, _imagens[_atual], widget.nomeKit);
+    if (mounted) setState(() => _baixando = false);
   }
 
   Future<void> _excluirAtual() async {
@@ -464,6 +522,14 @@ class _KitImagemViewerState extends State<_KitImagemViewer> {
                           ),
                         ),
                         Text('${_atual + 1} de ${_imagens.length}', style: const TextStyle(color: branco)),
+                        if (webFileDownloadAvailable)
+                          IconButton(
+                            onPressed: _baixando ? null : _baixarAtual,
+                            tooltip: 'Baixar imagem',
+                            icon: _baixando
+                                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: branco))
+                                : const Icon(Icons.download_rounded, color: branco),
+                          ),
                         if (widget.onExcluir != null)
                           IconButton(
                             onPressed: _excluirAtual,

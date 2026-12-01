@@ -90,6 +90,22 @@ class KitImagemService {
     }
   }
 
+  /// Bytes do arquivo da imagem, para download.
+  Future<Uint8List> baixar(KitImagem imagem) => _storage.download(imagem.caminho);
+
+  /// Nome do arquivo baixado: `<kit> - <nome original>`, com a extensão do
+  /// arquivo guardado (a imagem pode ter sido convertida ao ser enviada).
+  static String nomeParaDownload(KitImagem imagem, String nomeKit) {
+    final ponto = imagem.caminho.lastIndexOf('.');
+    final ext = ponto >= 0 ? imagem.caminho.substring(ponto + 1) : 'jpg';
+    var base = (imagem.nomeArquivo ?? '').trim();
+    final p = base.lastIndexOf('.');
+    if (p > 0) base = base.substring(0, p);
+    if (base.isEmpty) base = 'imagem ${imagem.id}';
+    final nome = '${nomeKit.trim()} - $base'.replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_');
+    return '$nome.$ext';
+  }
+
   /// Usado ao excluir o kit: remove todas as imagens (linhas e arquivos).
   /// Melhor-esforço: não impede a exclusão do kit se falhar.
   Future<void> excluirTodas(int kitId) async {

@@ -815,6 +815,8 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                       title: _tituloEmbalagem(row),
                                       secondaryLine: _formatCustoUnitario(row['item']),
                                       quantity: row['quantidade'],
+                                      // Qtde com a unidade do item (ex.: "2 caixa").
+                                      quantityUnit: _unidadeItem(row['item']),
                                       unitValue: _parseCustoUnitario(row['item']),
                                       oneLineMetrics: true,
                                       onEdit: () => _editKitEmbalagem(row),
@@ -1130,6 +1132,7 @@ class _KitChildCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.quantity,
+    this.quantityUnit,
     required this.onEdit,
     required this.onDelete,
     this.secondaryLine,
@@ -1143,6 +1146,8 @@ class _KitChildCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final Object? quantity;
+  /// Unidade exibida após a quantidade (ex.: "caixa"); null = só o número.
+  final String? quantityUnit;
   final String? secondaryLine;
   /// Fundo do card de [secondaryLine] na linha única (null = marrom neutro).
   /// Produtos do kit: verde-jade no "Preço de venda".
@@ -1170,7 +1175,8 @@ class _KitChildCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final qty = (quantity ?? '').toString();
+    final qtyRaw = (quantity ?? '').toString();
+    final qty = (quantityUnit == null || qtyRaw.isEmpty) ? qtyRaw : '$qtyRaw $quantityUnit';
     final qtyNumber = parsePtBrNumber(quantity);
     final parsedSecondary = _KeyValueText.tryParse(secondaryLine);
     final totalValue = (unitValue != null && qtyNumber != null) ? unitValue! * qtyNumber : null;
