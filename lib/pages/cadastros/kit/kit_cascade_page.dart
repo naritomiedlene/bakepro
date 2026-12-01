@@ -3,10 +3,14 @@ import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
+import 'package:bakepro/components/pdf_preview_dialog.dart';
+import 'package:bakepro/services/relatorios/kit_ficha_pdf_report.dart';
+import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -507,6 +511,92 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     }
   }
 
+  /// PDF "Ficha do kit": mesmos valores da tela + preços a publicar (site e
+  /// deliveries ativos), como na lista de kits.
+  Future<void> _abrirPdf() async {
+    final kit = _kit;
+    if (kit == null) return;
+    final session = context.read<AppSessionController>();
+    final empresaId = session.empresaId;
+    final empresa = session.empresaLabel;
+    final produtos = <KitFichaProduto>[];
+    for (final row in _kitProdutos) {
+      final p = row['produto'] is Map ? row['produto'] as Map : null;
+      final pid = row['produtoid'] is num ? (row['produtoid'] as num).toInt() : null;
+      final m = pid == null ? null : _produtoMetricsCache[pid];
+      produtos.add(KitFichaProduto(
+        nome: (p?['nome'] ?? row['produtoid'] ?? 'Produto').toString(),
+        quantidade: parsePtBrNumber(row['quantidade']),
+        precoVendaUn: parsePtBrNumber(p?['valorvenda']),
+        precoCalculadoUn: m?.precoVendaCalculado,
+        lucroAtualPct: m?.lucroAtualPercent,
+      ));
+    }
+    final embalagens = [
+      for (final row in _kitEmbalagens)
+        KitFichaEmbalagem(
+          nome: ((row['item'] as Map?)?['nome'] ?? row['itemid'] ?? 'Item').toString(),
+          unidade: _unidadeItem(row['item']),
+          quantidade: parsePtBrNumber(row['quantidade']),
+          custoUnitario: _parseCustoUnitario(row['item']),
+        ),
+    ];
+    final taxaAdm = _taxaAdmEmbalagemPct;
+    final classificacaoId = kit['classificacaokitid'];
+
+    Future<Uint8List> build(PdfPageFormat format) async {
+      // Dados só do PDF (não ficam na tela do kit): classificação, imposto,
+      // taxa motoboy e deliveries ativos da empresa.
+      String? classificacao;
+      num? imposto;
+      num? taxaMotoboy;
+      var deliveries = <KitPdfDelivery>[];
+      try {
+        if (classificacaoId is num) {
+          final c = await SupabaseService.selectSingle('classificacaokit', select: 'nome', filters: {'classificacaokitid': classificacaoId});
+          classificacao = c?['nome']?.toString().trim();
+        }
+        if (empresaId != null) {
+          final setup = await SupabaseService.selectSingle('empresasetup', select: 'imposto,taxamotoboy', filters: {'empresaid': empresaId});
+          imposto = parsePtBrNumber(setup?['imposto']);
+          taxaMotoboy = parsePtBrNumber(setup?['taxamotoboy']);
+          final rows = await SupabaseService.select(
+            'empresadelivery',
+            select: 'deliveryid,taxadelivery, delivery:deliveryid(nome)',
+            filters: {'empresaid': empresaId, 'status': 'A'},
+            limit: 100,
+          );
+          deliveries = [
+            for (final r in rows)
+              KitPdfDelivery(
+                nome: ((r['delivery'] is Map ? (r['delivery'] as Map)['nome'] : null) ?? 'Delivery #${r['deliveryid']}').toString().trim(),
+                taxaPct: parsePtBrNumber(r['taxadelivery']),
+              ),
+          ];
+        }
+      } catch (e) {
+        debugPrint('Kit PDF: load extras failed: $e');
+      }
+      return KitFichaPdfReport.build(
+        format: format,
+        empresa: empresa,
+        nome: (kit['nome'] ?? 'Kit').toString().trim(),
+        classificacao: classificacao,
+        descricao: kit['descricao']?.toString(),
+        inativo: (kit['status'] ?? '').toString().trim().toUpperCase() == 'I',
+        produtos: produtos,
+        embalagens: embalagens,
+        taxaAdmPct: taxaAdm,
+        impostoPct: imposto,
+        taxaMotoboyPct: taxaMotoboy,
+        deliveries: deliveries,
+      );
+    }
+
+    final nomeArquivo = (kit['nome'] ?? 'kit').toString().trim();
+    await showPdfPreviewDialog(context, titulo: 'Ficha do kit', arquivo: 'kit_$nomeArquivo', build: build);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -541,6 +631,20 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                 Expanded(child: Text(_tituloComNome('Kit', _kit), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800))),
                 const SizedBox(width: AppSpacing.sm),
                 // Tela estreita (celular): só o ícone, para o título caber.
+                // PDF: ficha deste kit (produtos, embalagens e preços a publicar).
+                if (_estreito(context))
+                  IconButton.outlined(
+                    onPressed: _loading || _kit == null ? null : _abrirPdf,
+                    tooltip: 'PDF',
+                    icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: _loading || _kit == null ? null : _abrirPdf,
+                    icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
+                    label: Text('PDF', style: TextStyle(color: cs.primary)),
+                  ),
+                const SizedBox(width: AppSpacing.sm),
                 if (_estreito(context))
                   IconButton.outlined(
                     onPressed: _loading ? null : _load,

@@ -1,0 +1,170 @@
+import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
+import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
+import 'package:bakepro/utils/number_parsing.dart';
+import 'package:flutter/foundation.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+/// Produto do kit na ficha.
+class KitFichaProduto {
+  const KitFichaProduto({
+    required this.nome,
+    this.quantidade,
+    this.precoVendaUn,
+    this.precoCalculadoUn,
+    this.lucroAtualPct,
+  });
+  final String nome;
+  final num? quantidade;
+  final num? precoVendaUn;
+  final num? precoCalculadoUn;
+  final num? lucroAtualPct;
+
+  num? get total => (precoVendaUn == null || quantidade == null) ? null : precoVendaUn! * quantidade!;
+}
+
+/// Embalagem do kit na ficha.
+class KitFichaEmbalagem {
+  const KitFichaEmbalagem({required this.nome, this.unidade, this.quantidade, this.custoUnitario});
+  final String nome;
+  final String? unidade;
+  final num? quantidade;
+  final num? custoUnitario;
+
+  num? get total => (custoUnitario == null || quantidade == null) ? null : custoUnitario! * quantidade!;
+}
+
+/// Ficha de um kit (PDF da tela de edição do kit): resumo, produtos,
+/// embalagens e valores de lista (site e deliveries).
+class KitFichaPdfReport {
+  static Future<Uint8List> build({
+    required PdfPageFormat format,
+    required String empresa,
+    required String nome,
+    String? classificacao,
+    String? descricao,
+    bool inativo = false,
+    required List<KitFichaProduto> produtos,
+    required List<KitFichaEmbalagem> embalagens,
+    num? taxaAdmPct,
+    num? impostoPct,
+    num? taxaMotoboyPct,
+    List<KitPdfDelivery> deliveries = const [],
+  }) {
+    String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
+    String pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v, decimalDigits: 2)}%';
+    String pctSinal(num? v) => v == null ? '-' : '${v >= 0 ? '+' : '-'}${formatPtBrMoney(v.abs(), decimalDigits: 2)}%';
+    String qtde(num? v) => v == null ? '-' : (v % 1 == 0 ? formatPtBrMoneyThousands(v, decimalDigits: 0) : formatPtBrMoney(v));
+
+    num? soma(Iterable<num?> valores) {
+      num total = 0;
+      var algum = false;
+      for (final v in valores) {
+        if (v == null) continue;
+        total += v;
+        algum = true;
+      }
+      return algum ? total : null;
+    }
+
+    // Mesmas regras da tela do kit.
+    final totalProdutos = soma(produtos.map((p) => p.total));
+    final totalEmbalagens = soma(embalagens.map((e) => e.total));
+    final totalEmbalagensComTaxa = totalEmbalagens == null ? null : totalEmbalagens * (1 + ((taxaAdmPct ?? 0) / 100));
+    final totalKit = (totalProdutos == null && totalEmbalagens == null) ? null : (totalProdutos ?? 0) + (totalEmbalagensComTaxa ?? 0);
+    final valorListaSite = calcularValorDeLista(totalKit, [impostoPct, taxaMotoboyPct ?? 0]);
+
+    pw.Widget bloco(String label, String valor, {bool destaque = false}) => pw.Expanded(
+          child: pw.Container(
+            margin: const pw.EdgeInsets.only(right: 5),
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: pw.BoxDecoration(
+              color: destaque ? PdfColors.orange50 : PdfColors.grey100,
+              border: pw.Border.all(color: destaque ? PdfColors.orange700 : PdfColors.grey400, width: 0.6),
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(label, style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700)),
+                pw.Text(valor, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+              ],
+            ),
+          ),
+        );
+
+    final conteudo = <pw.Widget>[
+      if (descricao != null && descricao.trim().isNotEmpty) ...[
+        pw.Text(descricao.trim(), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
+        pw.SizedBox(height: 8),
+      ],
+      // Resumo: mesmos cards do topo da tela do kit.
+      pw.Row(children: [
+        bloco('Produtos', money(totalProdutos)),
+        bloco('Embalagens', money(totalEmbalagens)),
+        bloco('Taxa adm embalagens', pct(taxaAdmPct)),
+        bloco('Valor total embalagens', money(totalEmbalagensComTaxa), destaque: true),
+        bloco('Valor total do kit', money(totalKit), destaque: true),
+      ]),
+      RelatorioPdfBase.tituloGrupo('Produtos do kit', info: '${produtos.length} ${produtos.length == 1 ? 'produto' : 'produtos'}'),
+      if (produtos.isEmpty)
+        pw.Text('Nenhum produto adicionado a este kit.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))
+      else
+        RelatorioPdfBase.tabela(
+          headers: const ['Produto', 'Qtde', 'Preço venda calc. / un.', 'Preço de venda / un.', 'Lucro atual', 'Total'],
+          data: [
+            for (final p in produtos)
+              [p.nome, qtde(p.quantidade), money(p.precoCalculadoUn), money(p.precoVendaUn), pctSinal(p.lucroAtualPct), money(p.total)],
+            ['Valor dos produtos', '', '', '', '', money(totalProdutos)],
+          ],
+          larguras: {0: const pw.FlexColumnWidth(3.2), 1: const pw.FlexColumnWidth(0.6)},
+          linhasDestaque: {produtos.length},
+        ),
+      RelatorioPdfBase.tituloGrupo('Embalagens do kit', info: '${embalagens.length} ${embalagens.length == 1 ? 'embalagem' : 'embalagens'}'),
+      if (embalagens.isEmpty)
+        pw.Text('Nenhuma embalagem adicionada a este kit.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))
+      else
+        RelatorioPdfBase.tabela(
+          headers: const ['Embalagem', 'Qtde', 'Custo unitário', 'Total'],
+          data: [
+            for (final e in embalagens)
+              [
+                e.unidade == null ? e.nome : '${e.nome} (${e.unidade})',
+                qtde(e.quantidade),
+                e.custoUnitario == null ? '-' : '${money(e.custoUnitario)}/${e.unidade ?? 'un'}',
+                money(e.total),
+              ],
+            ['Valor das embalagens', '', '', money(totalEmbalagens)],
+            ['Taxa adm embalagens (${pct(taxaAdmPct)})', '', '', money(totalEmbalagensComTaxa == null || totalEmbalagens == null ? null : totalEmbalagensComTaxa - totalEmbalagens)],
+            ['Valor total embalagens', '', '', money(totalEmbalagensComTaxa)],
+          ],
+          larguras: {0: const pw.FlexColumnWidth(3.2), 1: const pw.FlexColumnWidth(0.6)},
+          linhasDestaque: {embalagens.length, embalagens.length + 2},
+        ),
+      // Preços a publicar: mesmos valores da lista de kits.
+      RelatorioPdfBase.tituloGrupo('Preços a serem publicados',
+          info: 'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}'),
+      RelatorioPdfBase.tabela(
+        headers: const ['Canal', 'Taxa', 'Valor de lista'],
+        data: [
+          ['Valor total do kit', '-', money(totalKit)],
+          ['Site (imposto + taxa motoboy)', pct(taxaMotoboyPct), money(valorListaSite)],
+          for (final d in deliveries) [d.nome, pct(d.taxaPct), money(calcularValorDeLista(totalKit, [d.taxaPct, impostoPct]))],
+        ],
+        larguras: {0: const pw.FlexColumnWidth(3)},
+        linhasDestaque: const {0},
+      ),
+    ];
+
+    return RelatorioPdfBase.gerarDocumento(
+      format: format,
+      titulo: 'Ficha do kit',
+      paisagem: false,
+      infoLinhas: [
+        'Kit: ${inativo ? '$nome (inativo)' : nome}${classificacao == null || classificacao.isEmpty ? '' : '   |   Classificação: $classificacao'}',
+        'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
+      ],
+      conteudo: conteudo,
+    );
+  }
+}
