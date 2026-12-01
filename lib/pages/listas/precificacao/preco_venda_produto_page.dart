@@ -89,19 +89,7 @@ class _PrecoVendaProdutoPageState extends State<PrecoVendaProdutoPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  IconButton(onPressed: _saving ? null : () => context.pop(false), icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Voltar'),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: _saving ? null : _save,
-                    icon: _saving
-                        ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
-                        : const Icon(Icons.save_rounded),
-                    label: Text(_saving ? 'Salvando...' : 'Salvar'),
-                  ),
-                ],
-              ),
+              IconButton(onPressed: _saving ? null : () => context.pop(false), icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Voltar'),
               const SizedBox(height: AppSpacing.sm),
               Text('Preço de venda', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
               const SizedBox(height: AppSpacing.xs),
@@ -139,6 +127,18 @@ class _PrecoVendaProdutoPageState extends State<PrecoVendaProdutoPage> {
                         'Dica: deixe em branco para gravar o preço calculado atual. O preço definido não muda sozinho; '
                         'o calculado pode mudar quando o preço dos itens ou as receitas mudarem.',
                         style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.35),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      // Salvar dentro do card, junto do campo (antes ficava na linha da seta de voltar).
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.icon(
+                          onPressed: _saving ? null : _save,
+                          icon: _saving
+                              ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                              : const Icon(Icons.save_rounded),
+                          label: Text(_saving ? 'Salvando...' : 'Salvar'),
+                        ),
                       ),
                     ],
                   ),
