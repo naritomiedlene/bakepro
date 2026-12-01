@@ -6,6 +6,7 @@ import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_imagens_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
 import 'package:bakepro/services/kit_service.dart';
@@ -6059,9 +6060,27 @@ class _RowActions extends StatelessWidget {
 
     final precoBtn = onPrecoVenda == null ? null : AppActionIconButton.precoVenda(onPressed: onPrecoVenda);
 
-    // Celular: o preço de venda desce para baixo de Editar/Excluir, para não
-    // cortar o nome do produto.
-    if (horizontal && precoBtn != null && MediaQuery.sizeOf(context).width < 600) {
+    // Kit: galeria com as imagens do catálogo (ver, adicionar e excluir).
+    final kitId = row['kitid'];
+    final imagensBtn = definition.keyName == 'kit' && kitId is num
+        ? AppActionIconButton.imagens(
+            onPressed: () {
+              final empresaRaw = row['empresaid'];
+              final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
+              if (empresaId == null) return;
+              showKitImagensSheet(
+                context,
+                kitId: kitId.toInt(),
+                empresaId: empresaId,
+                nomeKit: (row['nome'] ?? 'Kit').toString().trim(),
+              );
+            },
+          )
+        : null;
+
+    // Celular: o preço de venda (e as imagens do kit) descem para baixo de
+    // Editar/Excluir, para não cortar o nome do produto.
+    if (horizontal && (precoBtn != null || imagensBtn != null) && MediaQuery.sizeOf(context).width < 600) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -6071,7 +6090,14 @@ class _RowActions extends StatelessWidget {
             children: [editBtn, if (canDelete) ...[const SizedBox(width: 4), delBtn]],
           ),
           const SizedBox(height: 4),
-          precoBtn,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (imagensBtn != null) imagensBtn,
+              if (imagensBtn != null && precoBtn != null) const SizedBox(width: 4),
+              if (precoBtn != null) precoBtn,
+            ],
+          ),
         ],
       );
     }
@@ -6081,6 +6107,7 @@ class _RowActions extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (obsBtn != null) ...[obsBtn, const SizedBox(width: 4)],
+          if (imagensBtn != null) ...[imagensBtn, const SizedBox(width: 4)],
           if (precoBtn != null) ...[precoBtn, const SizedBox(width: 4)],
           editBtn,
           if (canDelete) ...[const SizedBox(width: 4), delBtn],

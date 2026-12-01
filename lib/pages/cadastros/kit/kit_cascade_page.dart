@@ -2,6 +2,7 @@ import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_imagens_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/relatorios/kit_ficha_pdf_report.dart';
@@ -511,6 +512,22 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     }
   }
 
+  /// Imagens do catálogo deste kit.
+  Future<void> _abrirImagens() async {
+    final kit = _kit;
+    final kitId = kit?['kitid'];
+    if (kit == null || kitId is! num) return;
+    final empresaRaw = kit['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    await showKitImagensSheet(
+      context,
+      kitId: kitId.toInt(),
+      empresaId: empresaId,
+      nomeKit: (kit['nome'] ?? 'Kit').toString().trim(),
+    );
+  }
+
   /// PDF "Ficha do kit": mesmos valores da tela + preços a publicar (site e
   /// deliveries ativos), como na lista de kits.
   Future<void> _abrirPdf() async {
@@ -618,8 +635,25 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
+            Builder(builder: (context) {
+              final estreito = _estreito(context);
+              // Ações do topo. Celular: só os ícones, numa linha abaixo do
+              // título (na mesma linha o nome do kit ficava quase todo cortado).
+              Widget acao(IconData icon, String label, VoidCallback? onPressed) => estreito
+                  ? IconButton.outlined(onPressed: onPressed, tooltip: label, icon: Icon(icon, color: cs.primary))
+                  : OutlinedButton.icon(
+                      onPressed: onPressed,
+                      icon: Icon(icon, color: cs.primary),
+                      label: Text(label, style: TextStyle(color: cs.primary)),
+                    );
+              final acoes = [
+                // Imagens do catálogo do kit (ver, adicionar e excluir).
+                acao(Icons.photo_library_outlined, 'Imagens', _loading || _kit == null ? null : _abrirImagens),
+                // PDF: ficha deste kit (produtos, embalagens e preços a publicar).
+                acao(Icons.picture_as_pdf_rounded, 'PDF', _loading || _kit == null ? null : _abrirPdf),
+                acao(Icons.refresh_rounded, 'Atualizar', _loading ? null : _load),
+              ];
+              final linhaTitulo = [
                 IconButton(
                   onPressed: () => context.pop(),
                   icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface),
@@ -629,36 +663,22 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                 // Título fixo (fora da rolagem) com o nome do kit, para ele continuar
                 // visível quando o card do kit sai da tela.
                 Expanded(child: Text(_tituloComNome('Kit', _kit), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800))),
-                const SizedBox(width: AppSpacing.sm),
-                // Tela estreita (celular): só o ícone, para o título caber.
-                // PDF: ficha deste kit (produtos, embalagens e preços a publicar).
-                if (_estreito(context))
-                  IconButton.outlined(
-                    onPressed: _loading || _kit == null ? null : _abrirPdf,
-                    tooltip: 'PDF',
-                    icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
-                  )
-                else
-                  OutlinedButton.icon(
-                    onPressed: _loading || _kit == null ? null : _abrirPdf,
-                    icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
-                    label: Text('PDF', style: TextStyle(color: cs.primary)),
-                  ),
-                const SizedBox(width: AppSpacing.sm),
-                if (_estreito(context))
-                  IconButton.outlined(
-                    onPressed: _loading ? null : _load,
-                    tooltip: 'Atualizar',
-                    icon: Icon(Icons.refresh_rounded, color: cs.primary),
-                  )
-                else
-                  OutlinedButton.icon(
-                    onPressed: _loading ? null : _load,
-                    icon: Icon(Icons.refresh_rounded, color: cs.primary),
-                    label: Text('Atualizar', style: TextStyle(color: cs.primary)),
-                  ),
-              ],
-            ),
+              ];
+              final botoes = [
+                for (var i = 0; i < acoes.length; i++) ...[if (i > 0) const SizedBox(width: AppSpacing.sm), acoes[i]],
+              ];
+              if (estreito) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Row(children: linhaTitulo),
+                    const SizedBox(height: AppSpacing.xs),
+                    Row(mainAxisSize: MainAxisSize.min, children: botoes),
+                  ],
+                );
+              }
+              return Row(children: [...linhaTitulo, const SizedBox(width: AppSpacing.sm), ...botoes]);
+            }),
             const SizedBox(height: AppSpacing.sm),
             const SizedBox(height: AppSpacing.lg),
             Expanded(
