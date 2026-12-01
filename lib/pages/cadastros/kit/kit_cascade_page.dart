@@ -135,7 +135,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       }
       final kes = await SupabaseService.select(
         'kitembalagem',
-        select: 'kitembalagemid,kitid,itemid,quantidade, item:itemid(nome,custounitario)',
+        select: 'kitembalagemid,kitid,itemid,quantidade, item:itemid(nome,custounitario, unidade:unidadeid(unidade))',
         filters: {'kitid': kitId},
         orderBy: 'kitembalagemid',
         ascending: true,
@@ -687,7 +687,8 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                       total: _kitEmbalagens.length,
                                       destaque: registroEmDestaque(_idEmbalagem(row)),
                                       icon: Icons.inventory_2_rounded,
-                                      title: ((row['item'] as Map?)?['nome'] ?? row['itemid'] ?? 'Item').toString(),
+                                      // Nome com a unidade do item, como nas listas: "Caixa ... (caixa)".
+                                      title: _tituloEmbalagem(row),
                                       secondaryLine: _formatCustoUnitario(row['item']),
                                       quantity: row['quantidade'],
                                       unitValue: _parseCustoUnitario(row['item']),
@@ -706,11 +707,25 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
   }
 }
 
+/// Unidade do item da embalagem (ex.: "caixa"); null se não houver.
+String? _unidadeItem(Object? itemRaw) {
+  final item = itemRaw is Map ? itemRaw : null;
+  final u = (item?['unidade'] as Map?)?['unidade']?.toString().trim();
+  return (u == null || u.isEmpty) ? null : u;
+}
+
+String _tituloEmbalagem(Map<String, dynamic> row) {
+  final nome = ((row['item'] as Map?)?['nome'] ?? row['itemid'] ?? 'Item').toString();
+  final unidade = _unidadeItem(row['item']);
+  return unidade == null ? nome : '$nome ($unidade)';
+}
+
 String? _formatCustoUnitario(Object? itemRaw) {
   final item = itemRaw is Map ? itemRaw : null;
   final v = _parseCustoUnitario(item);
   if (v == null) return null;
-  return 'Custo unitário: ${formatPtBrCurrency(v)}/un';
+  // Custo na unidade do item (ex.: R$ 6,10/caixa).
+  return 'Custo unitário: ${formatPtBrCurrency(v)}/${_unidadeItem(item) ?? 'un'}';
 }
 
 num? _parseCustoUnitario(Object? itemRaw) {
@@ -1096,7 +1111,8 @@ class _KitChildCard extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
                         title,
-                        maxLines: 2,
+                        // Até 3 linhas: nomes longos + unidade "(caixa)" cabem inteiros.
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium, fontWeight: FontWeight.w800),
                       ),
