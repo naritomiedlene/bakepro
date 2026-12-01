@@ -529,12 +529,13 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     );
   }
 
-  /// Valor unitário de venda: total do kit (sem taxas, Site e deliveries) ÷
-  /// soma das quantidades dos produtos.
+  /// Valor unitário de venda: total do kit sem taxas e preço praticado do Site
+  /// e de cada delivery ÷ soma das quantidades dos produtos.
   /// (A lista de Kit abre a mesma janela usando `KitTotals.totalItens`.)
   Future<void> _abrirValorUnitario(num? totalKit) async {
     final kit = _kit;
-    if (kit == null) return;
+    final kitId = kit?['kitid'];
+    if (kit == null || kitId is! num) return;
     final empresaRaw = kit['empresaid'];
     final empresaId = empresaRaw is num ? empresaRaw.toInt() : context.read<AppSessionController>().empresaId;
     if (empresaId == null) return;
@@ -545,6 +546,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     }
     await showKitValorUnitarioSheet(
       context,
+      kitId: kitId.toInt(),
       empresaId: empresaId,
       nomeKit: (kit['nome'] ?? 'Kit').toString().trim(),
       totalKit: totalKit,
@@ -1658,5 +1660,10 @@ class _EmptyInlineCard extends StatelessWidget {
 /// "Produto: Bolo de cenoura" (ou só "Produto" enquanto o registro não carregou).
 String _tituloComNome(String entidade, Map<String, dynamic>? row) {
   final nome = (row?['nome'] ?? '').toString().trim();
-  return nome.isEmpty ? entidade : '$entidade: $nome';
+  if (nome.isEmpty) return entidade;
+  // Nome que já começa com a entidade (ex.: "Kit Cannes"): só o nome, sem
+  // repetir ("Kit: Kit Cannes").
+  final n = nome.toLowerCase(), e = entidade.toLowerCase();
+  if (n == e || n.startsWith('$e ')) return nome;
+  return '$entidade: $nome';
 }

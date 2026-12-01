@@ -6080,7 +6080,7 @@ class _RowActions extends StatelessWidget {
           )
         : null;
 
-    // Kit: valor unitário de venda do item (total do kit ÷ itens), por canal.
+    // Kit: valor unitário de venda do item (preço praticado do canal ÷ itens).
     final valorUnitarioBtn = definition.keyName == 'kit' && kitId is num
         ? AppActionIconButton.valorUnitario(
             onPressed: () async {
@@ -6096,6 +6096,7 @@ class _RowActions extends StatelessWidget {
               if (!context.mounted) return;
               await showKitValorUnitarioSheet(
                 context,
+                kitId: kitId.toInt(),
                 empresaId: empresaId,
                 nomeKit: (row['nome'] ?? 'Kit').toString().trim(),
                 totalKit: totais?.totalKitComTaxa,

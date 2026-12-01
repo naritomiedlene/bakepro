@@ -54,7 +54,7 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.imagens({required VoidCallback? onPressed, String tooltip = 'Imagens do catálogo'})
       : this._(_ActionKind.imagens, icon: Icons.photo_library_outlined, tooltip: tooltip, onPressed: onPressed);
 
-  /// Valor unitário de venda do item do kit (total ÷ itens), por canal.
+  /// Valor unitário de venda do item do kit (preço praticado ÷ itens), por canal.
   const AppActionIconButton.valorUnitario({required VoidCallback? onPressed, String tooltip = 'Valor unitário de venda'})
       : this._(_ActionKind.valorUnitario, icon: Icons.pie_chart_outline_rounded, tooltip: tooltip, onPressed: onPressed);
 

@@ -1070,5 +1070,10 @@ class _InlineError extends StatelessWidget {
 /// "Produto: Bolo de cenoura" (ou só "Produto" enquanto o registro não carregou).
 String _tituloComNome(String entidade, Map<String, dynamic>? row) {
   final nome = (row?['nome'] ?? '').toString().trim();
-  return nome.isEmpty ? entidade : '$entidade: $nome';
+  if (nome.isEmpty) return entidade;
+  // Nome que já começa com a entidade (ex.: "Kit Cannes"): só o nome, sem
+  // repetir ("Kit: Kit Cannes").
+  final n = nome.toLowerCase(), e = entidade.toLowerCase();
+  if (n == e || n.startsWith('$e ')) return nome;
+  return '$entidade: $nome';
 }

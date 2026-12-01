@@ -1,15 +1,16 @@
-import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/material.dart';
 
 /// Tela "Valor unitário de venda" do kit: para o kit sem taxas, o Site e cada
-/// delivery ativo, mostra o valor total do kit (valor de lista do canal), o
-/// total de itens do kit (soma das quantidades dos produtos) e o valor
-/// unitário do item (total ÷ itens).
+/// delivery ativo, mostra o valor total do kit (no Site e nos deliveries, o
+/// preço praticado do canal — tabela `kitpreco`), o total de itens do kit (soma
+/// das quantidades dos produtos) e o valor unitário do item (total ÷ itens).
 Future<void> showKitValorUnitarioSheet(
   BuildContext context, {
+  required int kitId,
   required int empresaId,
   required String nomeKit,
   required num? totalKit,
@@ -22,6 +23,7 @@ Future<void> showKitValorUnitarioSheet(
     // Fundo transparente: o card com borda é desenhado pela própria tela.
     backgroundColor: Colors.transparent,
     builder: (context) => _KitValorUnitarioSheet(
+      kitId: kitId,
       empresaId: empresaId,
       nomeKit: nomeKit,
       totalKit: totalKit,
@@ -40,12 +42,14 @@ class _Canal {
 
 class _KitValorUnitarioSheet extends StatefulWidget {
   const _KitValorUnitarioSheet({
+    required this.kitId,
     required this.empresaId,
     required this.nomeKit,
     required this.totalKit,
     required this.totalItens,
   });
 
+  final int kitId;
   final int empresaId;
   final String nomeKit;
   final num? totalKit;
@@ -66,43 +70,63 @@ class _KitValorUnitarioSheetState extends State<_KitValorUnitarioSheet> {
     _load();
   }
 
-  String _pct(num? v) => v == null ? '—' : '${formatPtBrMoney(v, decimalDigits: 2)}%';
+  String _data(DateTime? dt) {
+    if (dt == null) return '';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(dt.day)}/${two(dt.month)}/${dt.year}';
+  }
+
+  /// Linha de informação do canal: data do preço praticado, ou aviso se não houver.
+  String _infoPraticado(KitPrecoPraticado? p) {
+    if (p == null) return 'Sem preço praticado';
+    final d = _data(p.atualizadoEm);
+    return d.isEmpty ? 'Preço praticado' : 'Preço praticado em $d';
+  }
 
   Future<void> _load() async {
     try {
-      // Mesmas regras da lista de kits e do PDF "Ficha do kit".
-      final setup = await SupabaseService.selectSingle('empresasetup', select: 'imposto,taxamotoboy', filters: {'empresaid': widget.empresaId});
-      final imposto = parsePtBrNumber(setup?['imposto']);
-      final taxaMotoboy = parsePtBrNumber(setup?['taxamotoboy']);
       final rows = await SupabaseService.select(
         'empresadelivery',
-        select: 'deliveryid,taxadelivery, delivery:deliveryid(nome)',
+        select: 'deliveryid, delivery:deliveryid(nome)',
         filters: {'empresaid': widget.empresaId, 'status': 'A'},
         limit: 100,
       );
       final deliveries = [
         for (final r in rows)
-          (
-            nome: ((r['delivery'] is Map ? (r['delivery'] as Map)['nome'] : null) ?? 'Delivery #${r['deliveryid']}').toString().trim(),
-            taxa: parsePtBrNumber(r['taxadelivery']),
-          ),
+          if (r['deliveryid'] is num)
+            (
+              id: (r['deliveryid'] as num).toInt(),
+              nome: ((r['delivery'] is Map ? (r['delivery'] as Map)['nome'] : null) ?? 'Delivery #${r['deliveryid']}').toString().trim(),
+            ),
       ]..sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
 
-      final total = widget.totalKit;
+      // Preços praticados deste kit por canal (Site = deliveryid nulo).
+      final precoRows = await SupabaseService.select(
+        'kitpreco',
+        select: 'kitprecoid,kitid,deliveryid,valorpraticado,dataatualizacao',
+        filters: {'empresaid': widget.empresaId, 'kitid': widget.kitId},
+        limit: 200,
+      );
+      final praticados = <int?, KitPrecoPraticado>{};
+      for (final r in precoRows) {
+        final p = KitPrecoPraticado.fromRow(r);
+        if (p != null) praticados[p.deliveryId] = p;
+      }
+
       final canais = <_Canal>[
-        _Canal(nome: 'Kit (sem taxas)', icon: Icons.card_giftcard_rounded, valorTotal: total),
+        _Canal(nome: 'Kit (sem taxas)', icon: Icons.card_giftcard_rounded, valorTotal: widget.totalKit),
         _Canal(
           nome: 'Site',
           icon: Icons.storefront_rounded,
-          taxaInfo: 'Imposto ${_pct(imposto)} + motoboy ${_pct(taxaMotoboy)}',
-          valorTotal: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0]),
+          taxaInfo: _infoPraticado(praticados[null]),
+          valorTotal: praticados[null]?.valor,
         ),
         for (final d in deliveries)
           _Canal(
             nome: d.nome,
             icon: Icons.delivery_dining_rounded,
-            taxaInfo: 'Imposto ${_pct(imposto)} + taxa ${_pct(d.taxa)}',
-            valorTotal: calcularValorDeLista(total, [d.taxa, imposto]),
+            taxaInfo: _infoPraticado(praticados[d.id]),
+            valorTotal: praticados[d.id]?.valor,
           ),
       ];
       if (!mounted) return;
@@ -114,7 +138,7 @@ class _KitValorUnitarioSheetState extends State<_KitValorUnitarioSheet> {
       debugPrint('KitValorUnitario: load failed: $e');
       if (!mounted) return;
       setState(() {
-        _error = 'Não foi possível carregar as taxas dos canais.';
+        _error = 'Não foi possível carregar os preços praticados.';
         _loading = false;
       });
     }
@@ -187,7 +211,8 @@ class _KitValorUnitarioSheetState extends State<_KitValorUnitarioSheet> {
                   semItens
                       ? 'O kit não tem produtos com quantidade: não há como calcular o valor unitário.'
                       : 'Itens = soma das quantidades dos produtos do kit. '
-                          'Valor unitário = valor total do kit no canal ÷ itens.',
+                          'Valor unitário = preço praticado do canal ÷ itens '
+                          '(no "Kit (sem taxas)", valor total do kit ÷ itens).',
                   style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.35),
                 ),
               ],
