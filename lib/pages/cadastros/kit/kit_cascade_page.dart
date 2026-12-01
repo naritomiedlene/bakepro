@@ -850,8 +850,8 @@ String? _formatCustoUnitario(Object? itemRaw) {
   final item = itemRaw is Map ? itemRaw : null;
   final v = _parseCustoUnitario(item);
   if (v == null) return null;
-  // Custo na unidade do item (ex.: R$ 6,10/caixa).
-  return 'Custo unitário: ${formatPtBrCurrency(v)}/${_unidadeItem(item) ?? 'un'}';
+  // Custo na unidade do item, com 4 casas (ex.: R$ 0,2075/cm).
+  return 'Custo unitário: ${formatPtBrCurrency(v, decimalDigits: 4)}/${_unidadeItem(item) ?? 'un'}';
 }
 
 num? _parseCustoUnitario(Object? itemRaw) {
