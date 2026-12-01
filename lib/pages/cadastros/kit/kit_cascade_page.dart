@@ -3,6 +3,7 @@ import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_imagens_sheet.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/relatorios/kit_ficha_pdf_report.dart';
@@ -528,6 +529,29 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     );
   }
 
+  /// Valor unitário de venda: total do kit (sem taxas, Site e deliveries) ÷
+  /// soma das quantidades dos produtos.
+  /// (A lista de Kit abre a mesma janela usando `KitTotals.totalItens`.)
+  Future<void> _abrirValorUnitario(num? totalKit) async {
+    final kit = _kit;
+    if (kit == null) return;
+    final empresaRaw = kit['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    num? totalItens;
+    for (final row in _kitProdutos) {
+      final q = parsePtBrNumber(row['quantidade']);
+      if (q != null) totalItens = (totalItens ?? 0) + q;
+    }
+    await showKitValorUnitarioSheet(
+      context,
+      empresaId: empresaId,
+      nomeKit: (kit['nome'] ?? 'Kit').toString().trim(),
+      totalKit: totalKit,
+      totalItens: totalItens,
+    );
+  }
+
   /// PDF "Ficha do kit": mesmos valores da tela + preços a publicar (site e
   /// deliveries ativos), como na lista de kits.
   Future<void> _abrirPdf() async {
@@ -649,6 +673,8 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
               final acoes = [
                 // Imagens do catálogo do kit (ver, adicionar e excluir).
                 acao(Icons.photo_library_outlined, 'Imagens', _loading || _kit == null ? null : _abrirImagens),
+                // Valor unitário de venda do item (total do kit ÷ itens), por canal.
+                acao(Icons.pie_chart_outline_rounded, 'Valor unitário', _loading || _kit == null ? null : () => _abrirValorUnitario(totalKit)),
                 // PDF: ficha deste kit (produtos, embalagens e preços a publicar).
                 acao(Icons.picture_as_pdf_rounded, 'PDF', _loading || _kit == null ? null : _abrirPdf),
                 acao(Icons.refresh_rounded, 'Atualizar', _loading ? null : _load),
@@ -1065,7 +1091,7 @@ class _InfoMetricCard extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(calculated ? AppIcons.valorCalculado : icon, size: 18, color: calculated ? onCalc : cs.tertiary),
+            Icon(calculated ? AppIcons.valorCalculado : icon, size: 18, color: calculated ? onCalc : cs.onSurfaceVariant),
             const SizedBox(width: 8),
             Column(
               mainAxisSize: MainAxisSize.min,
@@ -1442,14 +1468,17 @@ class _InlineValuePill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(calculated ? AppIcons.valorCalculado : icon, size: 16, color: calculated ? onCalc : cs.tertiary),
+            Icon(calculated ? AppIcons.valorCalculado : icon, size: 16, color: calculated ? onCalc : cs.onSurfaceVariant),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: calculated ? onCalc.withValues(alpha: 0.85) : cs.onSurfaceVariant,
-                    fontWeight: calculated ? FontWeight.normal : FontWeight.w800,
-                  ),
+            // Flexible: no celular o rótulo quebra a linha em vez de estourar o card.
+            Flexible(
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: calculated ? onCalc.withValues(alpha: 0.85) : cs.onSurfaceVariant,
+                      fontWeight: calculated ? FontWeight.normal : FontWeight.w800,
+                    ),
+              ),
             ),
             const SizedBox(width: 8),
             Text(
@@ -1509,7 +1538,7 @@ class _InlineMetricPill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(calc ? AppIcons.valorCalculado : icon, size: 15, color: green ? onCalc : cs.tertiary),
+            Icon(calc ? AppIcons.valorCalculado : icon, size: 15, color: green ? onCalc : cs.onSurfaceVariant),
             const SizedBox(width: 6),
             Text(
               label,

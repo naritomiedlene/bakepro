@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, baixar }
+enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, baixar, valorUnitario }
 
 /// Botões de ação padrão do app.
 ///
@@ -16,6 +16,7 @@ enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pd
 /// - PDF do registro: secundária;
 /// - preço de venda do produto: verde-jade;
 /// - imagens do catálogo (kit): terciária (verde-azulado);
+/// - valor unitário de venda (kit): secundária;
 /// - baixar arquivo: primária (terracota).
 /// Use sempre estes construtores em vez de `IconButton` solto.
 class AppActionIconButton extends StatelessWidget {
@@ -53,6 +54,10 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.imagens({required VoidCallback? onPressed, String tooltip = 'Imagens do catálogo'})
       : this._(_ActionKind.imagens, icon: Icons.photo_library_outlined, tooltip: tooltip, onPressed: onPressed);
 
+  /// Valor unitário de venda do item do kit (total ÷ itens), por canal.
+  const AppActionIconButton.valorUnitario({required VoidCallback? onPressed, String tooltip = 'Valor unitário de venda'})
+      : this._(_ActionKind.valorUnitario, icon: Icons.pie_chart_outline_rounded, tooltip: tooltip, onPressed: onPressed);
+
   /// Seta para baixo: baixa o arquivo (ex.: imagem do catálogo).
   const AppActionIconButton.baixar({required VoidCallback? onPressed, String tooltip = 'Baixar'})
       : this._(_ActionKind.baixar, icon: Icons.download_rounded, tooltip: tooltip, onPressed: onPressed);
@@ -87,6 +92,7 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.copiar => (cs.onSurface, cs.onSurface.withValues(alpha: 0.10)),
       _ActionKind.pdf => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.imagens => (cs.tertiary, cs.tertiary.withValues(alpha: 0.20)),
+      _ActionKind.valorUnitario => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.baixar => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
       _ActionKind.precoVenda => () {
           final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;

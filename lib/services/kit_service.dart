@@ -4,10 +4,13 @@ import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 
 class KitTotals {
-  const KitTotals({this.totalProdutos, this.totalEmbalagens, this.taxaAdmEmbalagemPct});
+  const KitTotals({this.totalProdutos, this.totalEmbalagens, this.taxaAdmEmbalagemPct, this.totalItens});
 
   final num? totalProdutos;
   final num? totalEmbalagens;
+
+  /// Soma das quantidades dos produtos do kit (itens do kit).
+  final num? totalItens;
 
   /// Percentual de taxa administrativa sobre embalagens (`empresasetup.taxaadm`).
   final num? taxaAdmEmbalagemPct;
@@ -81,7 +84,10 @@ class KitService {
       );
 
       num? totalProdutos;
+      num? totalItens;
       for (final row in kps) {
+        final q = parsePtBrNumber(row['quantidade']);
+        if (q != null) totalItens = (totalItens ?? 0) + q;
         final produto = row['produto'] is Map ? row['produto'] as Map : null;
         final unit = parsePtBrNumber(produto?['valorvenda']);
         final qty = parsePtBrNumber(row['quantidade']);
@@ -101,7 +107,7 @@ class KitService {
 
       final taxaAdmPct = empresaId == null ? null : await _loadTaxaAdmPct(empresaId);
 
-      return KitTotals(totalProdutos: totalProdutos, totalEmbalagens: totalEmbalagens, taxaAdmEmbalagemPct: taxaAdmPct);
+      return KitTotals(totalProdutos: totalProdutos, totalEmbalagens: totalEmbalagens, taxaAdmEmbalagemPct: taxaAdmPct, totalItens: totalItens);
     } catch (e) {
       debugPrint('KitService.loadTotals failed kitId=$kitId: $e');
       rethrow;

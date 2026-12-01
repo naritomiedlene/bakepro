@@ -7,6 +7,7 @@ import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_imagens_sheet.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
 import 'package:bakepro/services/kit_service.dart';
@@ -5037,7 +5038,8 @@ class _RowCard extends StatelessWidget {
       if (kitClassificacaoNome == null || kitClassificacaoNome.isEmpty) return title;
       final pill = _InlineInfoPill(
         icon: Icons.label_rounded,
-        label: 'Classificação',
+        // Celular: só o ícone e o nome (com o rótulo, o nome sumia ao lado dos botões).
+        label: estreito ? '' : 'Classificação',
         value: kitClassificacaoNome,
         colorScheme: cs,
         backgroundColor: AppStatusColors.categoriaBackground,
@@ -6078,9 +6080,34 @@ class _RowActions extends StatelessWidget {
           )
         : null;
 
+    // Kit: valor unitário de venda do item (total do kit ÷ itens), por canal.
+    final valorUnitarioBtn = definition.keyName == 'kit' && kitId is num
+        ? AppActionIconButton.valorUnitario(
+            onPressed: () async {
+              final empresaRaw = row['empresaid'];
+              final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
+              if (empresaId == null) return;
+              KitTotals? totais;
+              try {
+                totais = await KitService().loadTotals(kitId.toInt(), empresaId: empresaId);
+              } catch (e) {
+                debugPrint('Kit valor unitario: loadTotals failed kitId=$kitId: $e');
+              }
+              if (!context.mounted) return;
+              await showKitValorUnitarioSheet(
+                context,
+                empresaId: empresaId,
+                nomeKit: (row['nome'] ?? 'Kit').toString().trim(),
+                totalKit: totais?.totalKitComTaxa,
+                totalItens: totais?.totalItens,
+              );
+            },
+          )
+        : null;
+
     // Celular: o preço de venda (e as imagens do kit) descem para baixo de
     // Editar/Excluir, para não cortar o nome do produto.
-    if (horizontal && (precoBtn != null || imagensBtn != null) && MediaQuery.sizeOf(context).width < 600) {
+    if (horizontal && (precoBtn != null || imagensBtn != null || valorUnitarioBtn != null) && MediaQuery.sizeOf(context).width < 600) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -6093,9 +6120,10 @@ class _RowActions extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (imagensBtn != null) imagensBtn,
-              if (imagensBtn != null && precoBtn != null) const SizedBox(width: 4),
-              if (precoBtn != null) precoBtn,
+              for (final (i, b) in [imagensBtn, valorUnitarioBtn, precoBtn].whereType<Widget>().indexed) ...[
+                if (i > 0) const SizedBox(width: 4),
+                b,
+              ],
             ],
           ),
         ],
@@ -6108,6 +6136,7 @@ class _RowActions extends StatelessWidget {
         children: [
           if (obsBtn != null) ...[obsBtn, const SizedBox(width: 4)],
           if (imagensBtn != null) ...[imagensBtn, const SizedBox(width: 4)],
+          if (valorUnitarioBtn != null) ...[valorUnitarioBtn, const SizedBox(width: 4)],
           if (precoBtn != null) ...[precoBtn, const SizedBox(width: 4)],
           editBtn,
           if (canDelete) ...[const SizedBox(width: 4), delBtn],

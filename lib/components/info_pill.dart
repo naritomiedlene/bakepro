@@ -105,12 +105,15 @@ class InfoPill extends StatelessWidget {
                   Icon(icon, size: compacto ? 14 : 16, color: fg),
                   SizedBox(width: compacto ? 6 : 8),
                 ],
-                Text(
-                  '$label: ',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: labelColor, fontWeight: labelWeight),
-                ),
+                // Rótulo vazio: só ícone + valor (ex.: celular, onde o rótulo
+                // tomava o espaço do valor).
+                if (label.isNotEmpty)
+                  Text(
+                    '$label: ',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: labelColor, fontWeight: labelWeight),
+                  ),
                 if (constraints.maxWidth.isFinite) Flexible(child: valueText) else valueText,
               ],
             );
