@@ -2611,15 +2611,21 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                         key: ValueKey('itemsCount_${widget.definition.keyName}_${visibleRows.length}'),
                       ),
                     ),
-                    // Imposto e Taxa motoboy (valores do banco): mesmo card dos dados do
-                    // delivery — rótulo em cinza e valor em branco.
+                    // Imposto e Taxa motoboy (valores do banco): mesma cor do card
+                    // "Produção mensal" do Produto (dados de configuração).
                     InfoPill(
                       label: 'Imposto',
                       value: "${_formatPtBrNumber(_empresaSetupImpostoPct) ?? '—'}%",
+                      backgroundColor: cs.tertiaryContainer,
+                      foregroundColor: cs.onTertiaryContainer,
+                      fontWeight: FontWeight.w700,
                     ),
                     InfoPill(
                       label: 'Taxa motoboy',
                       value: "${_empresaSetupTaxaMotoboyPct == null ? '—' : formatPtBrMoney(_empresaSetupTaxaMotoboyPct!, decimalDigits: 2)}%",
+                      backgroundColor: cs.tertiaryContainer,
+                      foregroundColor: cs.onTertiaryContainer,
+                      fontWeight: FontWeight.w700,
                     ),
                   ],
                 )
@@ -4326,12 +4332,21 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                   border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(mainAxisSize: MainAxisSize.min, children: pills),
-                  ),
-                ),
+                // Celular: os cards quebram linha (tamanho normal) em vez de
+                // encolher até ficarem ilegíveis.
+                child: MediaQuery.sizeOf(context).width < 600
+                    ? Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: AppSpacing.sm,
+                        runSpacing: 6,
+                        children: [for (final w in pills) if (w is! SizedBox) w],
+                      )
+                    : Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: pills),
+                        ),
+                      ),
               );
 
           // Preço praticado (digitado) ao lado do valor de lista do canal:
@@ -4342,8 +4357,15 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
             final abaixo = preco != null && valorLista != null && precoDefinidoAbaixoDoCalculado(preco.valor, valorLista);
             return _InlineInfoPill(
               icon: Icons.sell_rounded,
-              label: 'Preço praticado - R\$',
-              value: preco == null ? '—' : formatPtBrCurrency(preco.valor),
+              // Celular: rótulo curto, para o valor e a data caberem no card.
+              label: MediaQuery.sizeOf(context).width < 600 ? 'Praticado' : 'Preço praticado - R\$',
+              // Valor e data da última atualização no mesmo card (ex.: "R$ 70,00 · 01/12/2026").
+              value: preco == null
+                  ? '—'
+                  : (preco.atualizadoEm == null
+                      ? formatPtBrCurrency(preco.valor)
+                      : '${formatPtBrCurrency(preco.valor)} · ${preco.atualizadoEm!.day.toString().padLeft(2, '0')}/'
+                          '${preco.atualizadoEm!.month.toString().padLeft(2, '0')}/${preco.atualizadoEm!.year}'),
               colorScheme: cs,
               backgroundColor: preco == null
                   ? null
@@ -4372,7 +4394,8 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                     const SizedBox(width: AppSpacing.sm),
                     _InlineInfoPill(
                       icon: Icons.storefront_rounded,
-                      label: 'Valor de lista para ${d.nome} - R\$',
+                      // Celular: sem o nome (já está no card "Nome" ao lado), para caber o valor.
+                      label: MediaQuery.sizeOf(context).width < 600 ? 'Valor de lista - R\$' : 'Valor de lista para ${d.nome} - R\$',
                       value: valorLista == null ? '—' : formatPtBrCurrency(valorLista),
                       colorScheme: cs,
                       total: true,
