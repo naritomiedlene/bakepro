@@ -1203,6 +1203,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       select = '${fk.idColumn},${fk.labelColumn}, unidade:unidadeid(unidade)';
     }
 
+    // KitEmbalagem -> Item: unidade e custo unitário da embalagem, para o
+    // rótulo da Quantidade e o card de custo ao lado.
+    if (widget.definition.keyName == 'kitembalagem' && f.column == 'itemid' && fk.table == 'item') {
+      select = '${fk.idColumn},${fk.labelColumn}, custounitario, unidade:unidadeid(unidade)';
+    }
+
     // EmpresaDelivery -> Delivery: não exibir deliveries já cadastrados para a empresa selecionada.
     if (widget.definition.keyName == 'empresadelivery' && f.column == 'deliveryid' && fk.table == 'delivery') {
       final rawEmpresaId = _ctrls['empresaid']?.text.trim() ?? '';
@@ -1550,13 +1556,18 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   /// Item: custo unitário calculado, exibido como card ameixa (não editável).
   /// O valor continua no controller `custounitario` e é recalculado no save.
   Widget _buildItemCustoUnitarioCard(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    const fg = AppStatusColors.onCalculatedValue;
     final unidade = _itemUnidadeLabel('unidadeid');
     final label = unidade == null ? 'Custo unitário (R\$)' : 'Custo unitário (R\$/$unidade)';
     // Sem dados de compra (ex.: item antigo na edição), mostra o custo gravado
     // que está no controller até o usuário mexer em qtde/fator/valor.
     final custo = _computeItemCustoUnitario() ?? _parsePtBrNumber(_ctrls['custounitario']?.text ?? '');
+    return _buildCustoUnitarioCard(context, label: label, custo: custo);
+  }
+
+  /// Card ameixa (valor calculado, não editável) com o custo unitário.
+  Widget _buildCustoUnitarioCard(BuildContext context, {required String label, required num? custo}) {
+    final t = Theme.of(context).textTheme;
+    const fg = AppStatusColors.onCalculatedValue;
 
     // Compacto: divide a linha com o campo Valor da compra.
     // Total calculado (valor ÷ (qtde × fator)): ameixa com borda dourado-mel.
@@ -1573,9 +1584,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Celular: o rótulo quebra em 2 linhas em vez de cortar a unidade.
               Text(
                 label,
                 textAlign: TextAlign.center,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: t.labelSmall?.copyWith(color: fg.withValues(alpha: 0.85)),
               ),
@@ -1631,6 +1644,45 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                 ],
               ),
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// KitEmbalagem: item (embalagem) selecionado no combo, com unidade e custo.
+  Map<String, dynamic>? _kitEmbalagemItemSelecionado() {
+    if (widget.definition.keyName != 'kitembalagem') return null;
+    final id = num.tryParse(_ctrls['itemid']?.text.trim() ?? '');
+    if (id == null) return null;
+    for (final r in _fkOptions['itemid'] ?? const <Map<String, dynamic>>[]) {
+      final rid = r['itemid'];
+      if (rid is num && rid == id) return r;
+    }
+    return null;
+  }
+
+  String? _kitEmbalagemUnidade() {
+    final unidade = (_kitEmbalagemItemSelecionado()?['unidade'] as Map?)?['unidade']?.toString().trim();
+    return (unidade == null || unidade.isEmpty) ? null : unidade;
+  }
+
+  /// Linha da Quantidade da embalagem: campo + card com o custo unitário da
+  /// embalagem na unidade do item (ex.: R$ 0,4500/unid).
+  Widget _buildKitEmbalagemQuantidadeRow(BuildContext context, CadastroField f) {
+    final unidade = _kitEmbalagemUnidade();
+    final custo = _parsePtBrNumber(_kitEmbalagemItemSelecionado()?['custounitario']?.toString() ?? '');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // Campo sempre como 1º filho, para não perder o foco ao reconstruir.
+        Expanded(child: _buildField(context, f)),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: _buildCustoUnitarioCard(
+            context,
+            label: unidade == null ? 'Custo unitário (R\$)' : 'Custo unitário (R\$/$unidade)',
+            custo: custo,
           ),
         ),
       ],
@@ -2127,6 +2179,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
             ? _empresaDocumentoLabel(f)
             : (_isFornecedor && (f.column == 'cnpj' || f.column == 'cpf'))
                 ? _fornecedorDocumentoLabel(f)
+                : (widget.definition.keyName == 'kitembalagem' && f.column == 'quantidade')
+                    ? () {
+                        // Unidade da embalagem selecionada (ex.: "Quantidade (unid)").
+                        final unidade = _kitEmbalagemUnidade();
+                        final base = unidade == null ? f.label : '${f.label} ($unidade)';
+                        return f.required ? '$base *' : base;
+                      }()
                 : (widget.definition.keyName == 'produtoreceita' && f.column == 'quantidadereceita')
                     ? () {
                         final unidade = _produtoReceitaSelectedUnidade();
@@ -2575,6 +2634,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         children.add(switch (f.column) {
           'qtdecomprada' when _isItem => _buildItemQtdeCompradaRow(context, f),
           'valorcompra' when _isItem => _buildItemValorCompraRow(context, f),
+          'quantidade' when widget.definition.keyName == 'kitembalagem' => _buildKitEmbalagemQuantidadeRow(context, f),
           _ => _buildField(context, f),
         });
 

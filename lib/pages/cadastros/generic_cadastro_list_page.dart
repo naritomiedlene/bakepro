@@ -1126,6 +1126,29 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   /// Recarga sem piscar (ver [_load]).
   Future<void> _reloadSilently() => _load(silent: true);
 
+  /// Kit: linha "Preços a serem publicados…" com o contador e os cards de
+  /// Imposto e Taxa motoboy. No celular os cards descem para a linha de baixo
+  /// (na mesma linha eles estouravam a tela).
+  Widget _kitCabecalhoLista(BuildContext context, ColorScheme cs, {required Widget titulo, required List<Widget> cards}) {
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          titulo,
+          const SizedBox(height: 6),
+          Wrap(alignment: WrapAlignment.end, spacing: AppSpacing.xs, runSpacing: 6, children: cards),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: titulo),
+        const SizedBox(width: AppSpacing.sm),
+        for (var i = 0; i < cards.length; i++) ...[if (i > 0) const SizedBox(width: AppSpacing.xs), cards[i]],
+      ],
+    );
+  }
+
   /// Produto: abre a tela "Preço de venda" (a mesma da Precificação) com os
   /// valores por unidade já calculados na lista; ao salvar, recarrega a lista.
   Future<void> _editarPrecoVenda(Map<String, dynamic> row) async {
@@ -2524,17 +2547,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     // below the actions/filter area.
     final itemsCountLine = (!_isLoading && _error == null && _contextReceitaId == null)
         ? (isKit
-              ? Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Preços a serem publicados para o kit',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
+              ? _kitCabecalhoLista(
+                  context,
+                  cs,
+                  titulo: Text(
+                    'Preços a serem publicados para o kit',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700),
+                  ),
+                  cards: [
                     // Contador padrão (card abóbora).
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 180),
@@ -2546,14 +2568,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                         key: ValueKey('itemsCount_${widget.definition.keyName}_${visibleRows.length}'),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.xs),
                     // Imposto e Taxa motoboy (valores do banco): mesmo card dos dados do
                     // delivery — rótulo em cinza e valor em branco.
                     InfoPill(
                       label: 'Imposto',
                       value: "${_formatPtBrNumber(_empresaSetupImpostoPct) ?? '—'}%",
                     ),
-                    const SizedBox(width: AppSpacing.xs),
                     InfoPill(
                       label: 'Taxa motoboy',
                       value: "${_empresaSetupTaxaMotoboyPct == null ? '—' : formatPtBrMoney(_empresaSetupTaxaMotoboyPct!, decimalDigits: 2)}%",
@@ -4915,21 +4935,28 @@ class _RowCard extends StatelessWidget {
         isKit && classificacaoJoin is Map ? classificacaoJoin['nome']?.toString().trim() : null;
     Widget titleWithKitClassificacao(Widget title) {
       if (kitClassificacaoNome == null || kitClassificacaoNome.isEmpty) return title;
+      final pill = _InlineInfoPill(
+        icon: Icons.label_rounded,
+        label: 'Classificação',
+        value: kitClassificacaoNome,
+        colorScheme: cs,
+        backgroundColor: AppStatusColors.categoriaBackground,
+        foregroundColor: AppStatusColors.onCategoria,
+      );
+      // Celular: a classificação desce para baixo do nome (ao lado, o card não
+      // cabia ao lado dos botões e estourava a linha).
+      if (estreito) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [title, const SizedBox(height: 4), pill],
+        );
+      }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Flexible(child: title),
           const SizedBox(width: AppSpacing.sm),
-          Flexible(
-            child: _InlineInfoPill(
-              icon: Icons.label_rounded,
-              label: 'Classificação',
-              value: kitClassificacaoNome,
-              colorScheme: cs,
-              backgroundColor: AppStatusColors.categoriaBackground,
-              foregroundColor: AppStatusColors.onCategoria,
-            ),
-          ),
+          Flexible(child: pill),
         ],
       );
     }
