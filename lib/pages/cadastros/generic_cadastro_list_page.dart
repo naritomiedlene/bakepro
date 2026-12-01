@@ -94,6 +94,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   // não encontra a lista sozinho e gera erros no console).
   final ScrollController _listScrollController = ScrollController();
 
+  /// Ids dos registros na ordem exibida (atualizado a cada build).
+  List<Object?> _idsVisiveis = const [];
+
   // Registro aberto para edição: fica em destaque ao voltar para a lista
   // (salvando ou cancelando) até outro registro ser aberto para edição.
   Object? _destaqueRowId;
@@ -917,13 +920,30 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         final max = _listScrollController.position.maxScrollExtent;
         _listScrollController.jumpTo(offset.clamp(0.0, max));
       }
-      // Só rola se o registro não estiver todo visível (acima ou abaixo).
-      final ctx = mostrarEditado ? _destaqueKey.currentContext : null;
-      if (ctx != null) {
-        Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
-        Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
-      }
+      if (mostrarEditado) _mostrarRegistroDestacado();
     });
+  }
+
+  /// Rola até o registro em destaque, só se ele não estiver todo visível.
+  /// A lista só monta os cards perto da tela: se o card ainda não existe (ex.:
+  /// registro recém-criado no fim da lista), pula para a posição estimada pelo
+  /// índice e tenta de novo no quadro seguinte.
+  void _mostrarRegistroDestacado({int tentativas = 4}) {
+    if (!mounted || !_listScrollController.hasClients) return;
+    final ctx = _destaqueKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+      return;
+    }
+    if (tentativas <= 0) return;
+    final idx = _idsVisiveis.indexOf(_ultimoEditadoRowId);
+    if (idx < 0 || _idsVisiveis.isEmpty) return;
+    final pos = _listScrollController.position;
+    // Altura média por card estimada pelo tamanho total da lista.
+    final mediaPorCard = (pos.maxScrollExtent + pos.viewportDimension) / _idsVisiveis.length;
+    _listScrollController.jumpTo((idx * mediaPorCard).clamp(0.0, pos.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _mostrarRegistroDestacado(tentativas: tentativas - 1));
   }
 
   void _resetReceitaSearchIfNeeded() {
@@ -1910,29 +1930,38 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       ),
     );
     if (result == null) return;
-    await _reloadSilently();
-
-    // For Produto, after creating we usually want to jump straight into the cascade editor.
-    if (widget.definition.keyName == 'produto' && result is Map<String, dynamic>) {
-      final id = result[widget.definition.idColumn];
-      if (id is num) {
-        if (!mounted) return;
-        // As telas de cadastro ficam no navegador do menu lateral (ShellRoute), que o
-        // RouteObserver não acompanha: por isso recarregamos explicitamente ao voltar.
-        await context.push('/cadastros/produto/$id');
-        if (mounted) await _reloadSilently();
-      }
+    // Registro recém-criado: fica em destaque (como na edição) e, de volta à
+    // lista, ela rola até ele se não estiver visível.
+    if (result is Map<String, dynamic> && result[widget.definition.idColumn] != null && mounted) {
+      _marcarRegistroEditado(result);
     }
+    try {
+      await _reloadSilently();
 
-    if (widget.definition.keyName == 'kit' && result is Map<String, dynamic>) {
-      final id = result[widget.definition.idColumn];
-      if (id is num) {
-        if (!mounted) return;
-        // As telas de cadastro ficam no navegador do menu lateral (ShellRoute), que o
-        // RouteObserver não acompanha: por isso recarregamos explicitamente ao voltar.
-        await context.push('/cadastros/kit/$id');
-        if (mounted) await _reloadSilently();
+      // For Produto, after creating we usually want to jump straight into the cascade editor.
+      if (widget.definition.keyName == 'produto' && result is Map<String, dynamic>) {
+        final id = result[widget.definition.idColumn];
+        if (id is num) {
+          if (!mounted) return;
+          // As telas de cadastro ficam no navegador do menu lateral (ShellRoute), que o
+          // RouteObserver não acompanha: por isso recarregamos explicitamente ao voltar.
+          await context.push('/cadastros/produto/$id');
+          if (mounted) await _reloadSilently();
+        }
       }
+
+      if (widget.definition.keyName == 'kit' && result is Map<String, dynamic>) {
+        final id = result[widget.definition.idColumn];
+        if (id is num) {
+          if (!mounted) return;
+          // As telas de cadastro ficam no navegador do menu lateral (ShellRoute), que o
+          // RouteObserver não acompanha: por isso recarregamos explicitamente ao voltar.
+          await context.push('/cadastros/kit/$id');
+          if (mounted) await _reloadSilently();
+        }
+      }
+    } finally {
+      _aoVoltarDaEdicao();
     }
   }
 
@@ -2486,6 +2515,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                     .where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_marcaSearchQuery)))
                                     .toList(growable: false)
                                 : (isFornecedor ? _fornecedorFilteredRows : _rows)))));
+
+    // Ordem exibida (para rolar até um registro que ainda não foi montado).
+    _idsVisiveis = [for (final r in visibleRows) r[widget.definition.idColumn]];
 
     // UX: when inside a nested context (e.g., Receita -> Ingredientes/Materiais)
     // we already show the count next to the section title. Avoid duplicating it

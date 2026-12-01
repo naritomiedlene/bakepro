@@ -35,11 +35,12 @@ class AppShell extends StatelessWidget {
         flexibleSpace: SafeArea(
           child: _AppBarBranding(
             targetLogoHeight: targetLogoHeight,
-            profileChip: _ProfileChip(
+            profileChipBuilder: (logoSize) => _ProfileChip(
               name: user?.fullName ?? user?.email ?? 'Usuário',
               subtitle: session.empresaLabel,
               logoUrl: session.empresaLogoUrl,
               logoBytes: session.empresaLogoBytes,
+              logoSize: logoSize,
             ),
           ),
         ),
@@ -56,12 +57,21 @@ class AppShell extends StatelessWidget {
 }
 
 class _AppBarBranding extends StatelessWidget {
-  const _AppBarBranding({required this.targetLogoHeight, required this.profileChip});
+  const _AppBarBranding({required this.targetLogoHeight, required this.profileChipBuilder});
 
   final double targetLogoHeight;
-  final Widget profileChip;
+
+  /// Monta o chip do usuário com o logo da empresa no tamanho informado.
+  final Widget Function(double logoSize) profileChipBuilder;
 
   static const double _svgAspect = 3.2;
+
+  /// Área desenhada do BakePro_vetorial.svg (viewBox 0 0 978 887): o desenho
+  /// vai de y=73 a y=761, ou seja, ~78% da altura e um pouco acima do centro.
+  /// Usado para o logo da empresa ter a mesma altura e o mesmo centro.
+  static const double _svgAltura = 887;
+  static const double _svgDesenhoTopo = 73;
+  static const double _svgDesenhoBase = 761;
 
   double _snapToPhysicalPixels(double logicalPx, double dpr) {
     if (logicalPx <= 0) return logicalPx;
@@ -81,7 +91,7 @@ class _AppBarBranding extends StatelessWidget {
         // Celular: o chip vira só o logo da empresa (círculo), então
         // sobra mais largura para o logo do BakePro.
         final estreito = MediaQuery.sizeOf(context).width < 600;
-        final reservedRight = estreito ? _ProfileChip.logoCelular + 4 + AppSpacing.sm * 2 : 240.0 + AppSpacing.sm * 4 + _ProfileChip.logoComputador + 4; // chip + logo da empresa + espaços
+        final reservedRight = estreito ? _ProfileChip.logoCelular + _ProfileChip.molduraLogo + AppSpacing.sm * 2 : 240.0 + AppSpacing.sm * 4 + _ProfileChip.logoComputador + _ProfileChip.molduraLogo; // chip + logo da empresa + espaços
 
         // Em telas estreitas o limite máximo pode ficar menor que o mínimo; clamp(min, max)
         // com min > max lança "Invalid argument". Por isso o mínimo nunca passa do máximo.
@@ -91,18 +101,27 @@ class _AppBarBranding extends StatelessWidget {
         final minHeight = maxHeightFromWidth < 40.0 ? maxHeightFromWidth : 40.0;
         final computedHeight = _snapToPhysicalPixels(targetLogoHeight.clamp(minHeight, maxHeightFromWidth), dpr);
 
-        // Chip do usuário centralizado na altura da barra (com o logo da
-        // empresa ele tem a altura do círculo).
-        final chipTop = estreito
-            ? (constraints.maxHeight - _ProfileChip.logoCelular - 4) / 2
-            : (constraints.maxHeight - _ProfileChip.logoComputador - 4) / 2;
+        // Logo da empresa com a mesma altura do desenho do BakePro e alinhado
+        // pelo mesmo centro (o SVG tem margem em cima e embaixo).
+        final caixaTopo = (constraints.maxHeight - computedHeight) / 2;
+        final desenhoTopo = caixaTopo + computedHeight * _svgDesenhoTopo / _svgAltura;
+        final desenhoAltura = computedHeight * (_svgDesenhoBase - _svgDesenhoTopo) / _svgAltura;
+        final limite = estreito ? _ProfileChip.logoCelular : _ProfileChip.logoComputador;
+        final circulo = desenhoAltura.clamp(24.0, limite + _ProfileChip.molduraLogo);
+        final chipTop = desenhoTopo + (desenhoAltura - circulo) / 2;
 
         return Stack(
           fit: StackFit.expand,
           alignment: Alignment.center,
           children: [
             Center(child: RepaintBoundary(child: _AppLogoTitle(height: computedHeight))),
-            Positioned(right: AppSpacing.sm, top: chipTop, child: profileChip),
+            Positioned(
+              right: AppSpacing.sm,
+              top: chipTop,
+              height: circulo,
+              // Sem logo, o chip (só texto) fica centralizado nessa mesma faixa.
+              child: Center(child: profileChipBuilder(circulo - _ProfileChip.molduraLogo)),
+            ),
           ],
         );
       },
@@ -243,18 +262,25 @@ class _SvgAssetLogoOrFallback extends StatelessWidget {
 }
 
 class _ProfileChip extends StatelessWidget {
-  const _ProfileChip({required this.name, required this.subtitle, required this.logoUrl, required this.logoBytes});
+  const _ProfileChip({required this.name, required this.subtitle, required this.logoUrl, required this.logoBytes, required this.logoSize});
 
   final String name;
   final String subtitle;
   final String? logoUrl;
   final Uint8List? logoBytes;
 
+  /// Diâmetro da imagem do logo (sem a moldura).
+  final double logoSize;
+
   static const double _zoomLogo = 1.3;
 
-  /// Tamanho do logo: no computador, grande o bastante para ler o desenho.
+  /// Tamanho máximo do logo (reserva de largura no topo). O tamanho usado
+  /// acompanha a altura do desenho do BakePro.
   static const double logoComputador = 84;
   static const double logoCelular = 56;
+
+  /// Moldura em volta do logo: 2px de respiro + 1px de borda, de cada lado.
+  static const double molduraLogo = 6;
 
   /// Logo da empresa em círculo (null enquanto não carregou ou se não houver).
   Widget? _logo(double size) {
@@ -279,7 +305,7 @@ class _ProfileChip extends StatelessWidget {
     // Celular: só o logo (com o nome no tooltip), para o card não cobrir o
     // logo do BakePro no centro do topo.
     final estreito = MediaQuery.sizeOf(context).width < 600;
-    final logo = _logo(estreito ? logoCelular : logoComputador);
+    final logo = _logo(logoSize);
     if (estreito && logo != null) {
       return Tooltip(
         message: '$name · $subtitle',
@@ -332,10 +358,12 @@ class _ProfileChip extends StatelessWidget {
       ),
     );
     if (logo == null) return pill;
-    // Computador: logo da empresa ao lado do card com nome e empresa.
+    // Computador: card com nome e empresa à esquerda; logo da empresa no canto.
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        pill,
+        const SizedBox(width: AppSpacing.sm),
         DecoratedBox(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -343,8 +371,6 @@ class _ProfileChip extends StatelessWidget {
           ),
           child: Padding(padding: const EdgeInsets.all(2), child: logo),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        pill,
       ],
     );
   }
