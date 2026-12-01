@@ -299,13 +299,49 @@ class _ProfileChip extends StatelessWidget {
     );
   }
 
+  /// Até duas iniciais do nome da empresa (ex.: "C'EST MAGNIFIQUE" → "CM").
+  static String iniciaisDe(String texto) {
+    final palavras = texto
+        .split(RegExp(r'\s+'))
+        .map((p) => p.replaceAll(RegExp(r'[^A-Za-zÀ-ÿ0-9]'), ''))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (palavras.isEmpty) return '?';
+    final letras = palavras.take(2).map((p) => p[0].toUpperCase()).join();
+    return letras;
+  }
+
+  Widget _iniciais(BuildContext context, double size) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: DecoratedBox(
+        decoration: BoxDecoration(shape: BoxShape.circle, color: cs.primaryContainer),
+        child: Center(
+          child: Text(
+            iniciaisDe(subtitle),
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: cs.onPrimaryContainer,
+                  fontWeight: FontWeight.w800,
+                  fontSize: size * 0.36,
+                  height: 1.0,
+                ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     // Celular: só o logo (com o nome no tooltip), para o card não cobrir o
     // logo do BakePro no centro do topo.
     final estreito = MediaQuery.sizeOf(context).width < 600;
-    final logo = _logo(logoSize);
+    // Celular sem logo cadastrado: círculo com as iniciais da empresa, no
+    // mesmo tamanho (o card com texto cobriria o logo do BakePro).
+    final logo = _logo(logoSize) ?? (estreito ? _iniciais(context, logoSize) : null);
     if (estreito && logo != null) {
       return Tooltip(
         message: '$name · $subtitle',
