@@ -7,8 +7,11 @@ import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-/// Os dois modelos do PDF de produto.
+/// Os modelos do PDF de produto.
 enum ProdutoPdfTipo {
+  /// Planilha com os custos e preços (cards da lista de Produtos), uma linha por produto.
+  custos,
+
   /// Custos/preço do produto e as receitas que o compõem.
   ficha,
 
@@ -238,6 +241,15 @@ class ProdutoPdfReport {
     Map<int, ReceitaPdfDados> detalhesReceitas = const {},
   }) {
     final completa = tipo == ProdutoPdfTipo.completa;
+    if (tipo == ProdutoPdfTipo.custos) {
+      return _planilhaCustos(
+        format: format,
+        empresa: empresa,
+        filtroNome: filtroNome,
+        filtroCategoria: filtroCategoria,
+        produtos: produtos,
+      );
+    }
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
     String pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v)}%';
     String qtde(num? v) => ReceitaPdfReport.qtdeTexto(v);
@@ -440,6 +452,107 @@ class ProdutoPdfReport {
           ),
         ],
       ],
+    );
+  }
+
+  /// "Custos e preços": planilha com uma linha por produto (os mesmos valores dos
+  /// cards da lista), agrupada por categoria, em paisagem.
+  static Future<Uint8List> _planilhaCustos({
+    required PdfPageFormat format,
+    required String empresa,
+    required String filtroNome,
+    required String filtroCategoria,
+    required List<ProdutoPdfDados> produtos,
+  }) {
+    String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
+    String pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v)}%';
+    String pctSinal(num? v) => v == null ? '-' : '${v >= 0 ? '+' : '-'}${formatPtBrMoney(v.abs())}%';
+    String qtd(num? v) => v == null ? '-' : (v % 1 == 0 ? formatPtBrMoneyThousands(v, decimalDigits: 0) : ReceitaPdfReport.qtdeTexto(v));
+    String data(DateTime? dt) {
+      if (dt == null) return '-';
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(dt.day)}/${two(dt.month)}/${dt.year}';
+    }
+
+    // Agrupa por categoria (ordem alfabética; "Sem categoria" por último),
+    // mantendo dentro do grupo a ordem da lista.
+    final porCategoria = <String, List<ProdutoPdfDados>>{};
+    for (final p in produtos) {
+      porCategoria.putIfAbsent((p.categoria ?? '').trim(), () => []).add(p);
+    }
+    final nomes = porCategoria.keys.toList()
+      ..sort((a, b) {
+        if (a.isEmpty) return 1;
+        if (b.isEmpty) return -1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
+
+    final grupos = [
+      for (final nome in nomes)
+        () {
+          final itens = porCategoria[nome]!;
+          final c = itens.first; // dados da categoria são iguais em todos os produtos dela
+          return RelatorioPdfGrupo(
+            titulo: nome.isEmpty ? 'Sem categoria' : nome,
+            info: [
+              if (nome.isNotEmpty) ...[
+                'Produção mensal prevista: ${qtd(c.producaoMes)}',
+                '% Rateio de despesa: ${pct(c.rateioPct)}',
+                'Margem de lucro: ${pct(c.margemPct)}',
+              ],
+              '${itens.length} produto(s)',
+            ].join('   |   '),
+            data: [
+              for (final p in itens)
+                [
+                  p.codigo,
+                  [p.nome.isEmpty ? '(sem nome)' : p.nome, if (p.inativo) '(inativo)'].join(' '),
+                  money(p.custoProducao),
+                  qtd(p.qtdProduzida),
+                  money(p.custoUn),
+                  money(p.fixaUn),
+                  money(p.variavelUn),
+                  money(p.precoCalculado),
+                  money(p.precoDefinido),
+                  pctSinal(p.lucroAtualPct),
+                  data(p.atualizadoEm),
+                ],
+            ],
+          );
+        }(),
+    ];
+
+    return RelatorioPdfBase.gerarTabela(
+      format: format,
+      titulo: produtos.length == 1 ? 'Custos e preços do produto' : 'Custos e preços dos produtos',
+      infoLinhas: [
+        [
+          'Empresa: $empresa',
+          if (filtroCategoria.trim().isNotEmpty) 'Categoria: ${filtroCategoria.trim()}',
+          if (filtroNome.trim().isNotEmpty) 'Filtro: ${filtroNome.trim()}',
+          'Produtos: ${produtos.length}',
+          'Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
+        ].join('   |   '),
+      ],
+      headers: const [
+        'Código',
+        'Produto',
+        'Custo de produção',
+        'Qtd produzida',
+        'Custo produção / un.',
+        'Despesa fixa / un.',
+        'Despesa variável / un.',
+        'Preço venda calculado / un.',
+        'Preço venda definido / un.',
+        'Lucro atual',
+        'Preço atualizado em',
+      ],
+      grupos: grupos,
+      colunasEsquerda: const {0, 1},
+      larguras: {0: const pw.FlexColumnWidth(0.9), 1: const pw.FlexColumnWidth(2.6)},
+      mensagemVazio: 'Nenhum produto encontrado para o filtro selecionado.',
+      notaFinal: 'Preço venda calculado = (custo produção + despesa fixa + despesa variável por unidade) x (1 + margem de lucro/100). '
+          'Lucro atual = preço definido / (custo + despesas por unidade) - 1.',
     );
   }
 

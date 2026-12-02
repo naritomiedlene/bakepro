@@ -37,6 +37,8 @@ Future<void> abrirPdfProdutos(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              opcao(ProdutoPdfTipo.custos, Icons.price_change_outlined, 'Custos e preços',
+                  'Planilha com os custos e preços, uma linha por produto.'),
               opcao(ProdutoPdfTipo.ficha, Icons.description_outlined, 'Ficha do produto',
                   'Custos, preço de venda e as receitas que compõem o produto.'),
               opcao(ProdutoPdfTipo.completa, Icons.list_alt_rounded, 'Ficha completa',
@@ -53,7 +55,8 @@ Future<void> abrirPdfProdutos(
   if (tipo == null || !context.mounted) return;
 
   // Muitos produtos (lista sem filtro): confirmar antes, pois o PDF fica longo.
-  if (ids.length > _produtoPdfLimiteSemAviso) {
+  // O de custos e preços é uma planilha (uma linha por produto): sem aviso.
+  if (ids.length > _produtoPdfLimiteSemAviso && tipo != ProdutoPdfTipo.custos) {
     final completa = tipo == ProdutoPdfTipo.completa;
     final confirmar = await showDialog<bool>(
       context: context,
@@ -75,15 +78,15 @@ Future<void> abrirPdfProdutos(
     if (confirmar != true || !context.mounted) return;
   }
 
-  final completa = tipo == ProdutoPdfTipo.completa;
+  final (titulo, prefixo) = switch (tipo) {
+    ProdutoPdfTipo.custos => (umSo ? 'Custos e preços do produto' : 'Custos e preços dos produtos', 'custos'),
+    ProdutoPdfTipo.completa => (umSo ? 'Ficha completa do produto' : 'Ficha completa dos produtos', 'completo'),
+    ProdutoPdfTipo.ficha => (umSo ? 'Ficha do produto' : 'Fichas dos produtos', ''),
+  };
   await showPdfPreviewDialog(
     context,
-    titulo: completa
-        ? (umSo ? 'Ficha completa do produto' : 'Ficha completa dos produtos')
-        : (umSo ? 'Ficha do produto' : 'Fichas dos produtos'),
-    arquivo: umSo
-        ? '${completa ? 'produto_completo' : 'produto'}_${ids.first}'
-        : (completa ? 'produtos_completo' : 'produtos'),
+    titulo: titulo,
+    arquivo: [umSo ? 'produto' : 'produtos', if (prefixo.isNotEmpty) prefixo, if (umSo) '${ids.first}'].join('_'),
     build: (format) async {
       final (produtos, detalhes) = await ProdutoPdfReport.carregar(ids, tipo: tipo);
       return ProdutoPdfReport.build(
