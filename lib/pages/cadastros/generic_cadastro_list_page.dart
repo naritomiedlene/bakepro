@@ -6,7 +6,8 @@ import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
-import 'package:bakepro/pages/cadastros/kit/kit_imagens_sheet.dart';
+import 'package:bakepro/components/catalogo_imagens_sheet.dart';
+import 'package:bakepro/services/catalogo_imagem_service.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
@@ -2387,6 +2388,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         await ReceitaService().deleteCascade(id.toInt());
       } else if (widget.definition.keyName == 'kit' && id is num) {
         await KitService().deleteCascade(id.toInt());
+      } else if (widget.definition.keyName == 'produto' && id is num) {
+        // Imagens do catálogo: os arquivos no Storage não somem com a cascata do banco.
+        await CatalogoImagemService.produto.excluirTodas(id.toInt());
+        await SupabaseService.delete(widget.definition.table, filters: {widget.definition.idColumn: id});
       } else {
         await SupabaseService.delete(widget.definition.table, filters: {widget.definition.idColumn: id});
       }
@@ -6062,19 +6067,26 @@ class _RowActions extends StatelessWidget {
 
     final precoBtn = onPrecoVenda == null ? null : AppActionIconButton.precoVenda(onPressed: onPrecoVenda);
 
-    // Kit: galeria com as imagens do catálogo (ver, adicionar e excluir).
+    // Kit e Produto: galeria com as imagens do catálogo (ver, adicionar e excluir).
     final kitId = row['kitid'];
-    final imagensBtn = definition.keyName == 'kit' && kitId is num
+    final imagensService = switch (definition.keyName) {
+      'kit' => CatalogoImagemService.kit,
+      'produto' => CatalogoImagemService.produto,
+      _ => null,
+    };
+    final imagensDonoId = imagensService == null ? null : row[definition.idColumn];
+    final imagensBtn = imagensService != null && imagensDonoId is num
         ? AppActionIconButton.imagens(
             onPressed: () {
               final empresaRaw = row['empresaid'];
               final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
               if (empresaId == null) return;
-              showKitImagensSheet(
+              showCatalogoImagensSheet(
                 context,
-                kitId: kitId.toInt(),
+                service: imagensService,
+                donoId: imagensDonoId.toInt(),
                 empresaId: empresaId,
-                nomeKit: (row['nome'] ?? 'Kit').toString().trim(),
+                nomeDono: (row['nome'] ?? definition.title).toString().trim(),
               );
             },
           )

@@ -1,4 +1,4 @@
-import 'package:bakepro/services/kit_imagem_service.dart';
+import 'package:bakepro/services/catalogo_imagem_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
@@ -121,7 +121,7 @@ class KitService {
   Future<void> deleteCascade(int kitId) async {
     try {
       // Imagens do catálogo: arquivos no Storage não somem com a cascata do banco.
-      await const KitImagemService().excluirTodas(kitId);
+      await CatalogoImagemService.kit.excluirTodas(kitId);
       await SupabaseService.delete(_kitProdutoTable, filters: {'kitid': kitId});
       await SupabaseService.delete(_kitEmbalagemTable, filters: {'kitid': kitId});
       await SupabaseService.delete(table, filters: {'kitid': kitId});

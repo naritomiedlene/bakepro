@@ -1,10 +1,12 @@
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/catalogo_imagens_sheet.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/components/produto_pdf_dialog.dart';
+import 'package:bakepro/services/catalogo_imagem_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
@@ -199,6 +201,23 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
     }
   }
 
+  /// Imagens do catálogo deste produto.
+  Future<void> _abrirImagens() async {
+    final produto = _produto;
+    final produtoId = widget.produtoId;
+    if (produto == null || produtoId == null) return;
+    final empresaRaw = produto['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    await showCatalogoImagensSheet(
+      context,
+      service: CatalogoImagemService.produto,
+      donoId: produtoId,
+      empresaId: empresaId,
+      nomeDono: (produto['nome'] ?? 'Produto').toString().trim(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -212,8 +231,8 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
+            Builder(builder: (context) {
+              final titulo = [
                 IconButton(
                   onPressed: () => context.pop(),
                   icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface),
@@ -223,7 +242,15 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
                 // Mesmo padrão da tela do kit: título fixo (fora da rolagem) com o nome
                 // do produto, para ele continuar visível quando o card sai da tela.
                 Expanded(child: Text(_tituloComNome('Produto', _produto), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800))),
-                const SizedBox(width: AppSpacing.sm),
+              ];
+              final acoes = [
+                // Imagens do catálogo do produto (ver, adicionar e excluir), como no kit.
+                _AcaoTopo(
+                  estreito: estreito,
+                  icon: Icons.photo_library_outlined,
+                  label: 'Imagens',
+                  onPressed: _loading || _produto == null || widget.produtoId == null ? null : _abrirImagens,
+                ),
                 // PDF só deste produto (Ficha do produto ou Ficha completa).
                 _AcaoTopo(
                   estreito: estreito,
@@ -237,15 +264,30 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
                             empresa: context.read<AppSessionController>().empresaLabel,
                           ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
                 _AcaoTopo(
                   estreito: estreito,
                   icon: Icons.refresh_rounded,
                   label: 'Atualizar',
                   onPressed: _loading ? null : _load,
                 ),
-              ],
-            ),
+              ];
+              final botoes = [
+                for (var i = 0; i < acoes.length; i++) ...[if (i > 0) const SizedBox(width: AppSpacing.sm), acoes[i]],
+              ];
+              // Celular: os ícones descem para uma linha abaixo do título (na mesma
+              // linha o nome do produto ficava quase todo cortado), como no kit.
+              if (estreito) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Row(children: titulo),
+                    const SizedBox(height: AppSpacing.xs),
+                    Row(mainAxisSize: MainAxisSize.min, children: botoes),
+                  ],
+                );
+              }
+              return Row(children: [...titulo, const SizedBox(width: AppSpacing.sm), ...botoes]);
+            }),
             const SizedBox(height: AppSpacing.sm),
             const SizedBox(height: AppSpacing.lg),
             Expanded(

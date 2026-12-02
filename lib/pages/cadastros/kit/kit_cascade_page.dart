@@ -2,7 +2,8 @@ import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
-import 'package:bakepro/pages/cadastros/kit/kit_imagens_sheet.dart';
+import 'package:bakepro/components/catalogo_imagens_sheet.dart';
+import 'package:bakepro/services/catalogo_imagem_service.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
@@ -521,11 +522,12 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     final empresaRaw = kit['empresaid'];
     final empresaId = empresaRaw is num ? empresaRaw.toInt() : context.read<AppSessionController>().empresaId;
     if (empresaId == null) return;
-    await showKitImagensSheet(
+    await showCatalogoImagensSheet(
       context,
-      kitId: kitId.toInt(),
+      service: CatalogoImagemService.kit,
+      donoId: kitId.toInt(),
       empresaId: empresaId,
-      nomeKit: (kit['nome'] ?? 'Kit').toString().trim(),
+      nomeDono: (kit['nome'] ?? 'Kit').toString().trim(),
     );
   }
 
