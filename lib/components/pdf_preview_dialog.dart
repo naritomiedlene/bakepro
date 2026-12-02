@@ -30,10 +30,21 @@ Future<void> showPdfPreviewDialog(
           build: build,
           pdfFileName: fileName,
           allowPrinting: true,
-          allowSharing: true,
+          // O botão padrão de compartilhar (ícone "share") é substituído por
+          // um ícone de download, mais fácil de reconhecer.
+          allowSharing: false,
           canChangePageFormat: false,
           canChangeOrientation: false,
           canDebug: false,
+          actions: [
+            PdfShareAction(
+              filename: fileName,
+              icon: const Tooltip(
+                message: 'Baixar PDF',
+                child: Icon(Icons.download_rounded),
+              ),
+            ),
+          ],
         ),
       ),
     ),
