@@ -428,6 +428,18 @@ class Cadastros {
           required: true,
           fk: CadastroForeignKey(table: 'tipoitem', idColumn: 'tipoitemid', labelColumn: 'nome', scopedByEmpresa: false),
         ),
+        // Origem do item: comprado (C, padrão) ou produzido pela empresa (P).
+        // Coluna `origem` char(1) not null default 'C'. Filtro na lista de itens.
+        CadastroField(
+          column: 'origem',
+          label: 'Origem',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'C', label: 'Comprado'),
+            CadastroOption(value: 'P', label: 'Produzido pela empresa'),
+          ],
+        ),
         CadastroField(
           column: 'marcaid',
           label: 'Marca',

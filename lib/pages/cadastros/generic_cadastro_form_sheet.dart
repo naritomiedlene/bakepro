@@ -880,6 +880,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       if (ctrl.text.trim().isEmpty) ctrl.text = 'A';
     }
 
+    // Item: origem padrão "Comprado" (C) — no novo item e em item antigo sem valor.
+    if (_isItem) {
+      final ctrl = _ctrls['origem'];
+      if (ctrl != null && ctrl.text.trim().isEmpty) ctrl.text = 'C';
+    }
+
     if (_isDespesaVariavel) {
       _ctrls['consumomensal']?.addListener(_recomputeDespesaVariavelValorMensal);
       // `valormensal` é calculado (consumo × custo unitário) e não deve ser editável.

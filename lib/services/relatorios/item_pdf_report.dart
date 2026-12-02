@@ -10,6 +10,7 @@ class ItemPdfReport {
     required PdfPageFormat format,
     required String empresa,
     required String filtroTipo,
+    String filtroOrigem = 'TODOS',
     required String filtroNome,
     required List<Map<String, dynamic>> itens,
   }) {
@@ -102,7 +103,7 @@ class ItemPdfReport {
       titulo: 'Itens',
       infoLinhas: [
         'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
-        'Tipo: $filtroTipo   |   Nome contém: ${filtroNome.isEmpty ? '(sem filtro)' : '"$filtroNome"'}   |   Itens: ${itens.length}',
+        'Tipo: $filtroTipo   |   Origem: $filtroOrigem   |   Nome contém: ${filtroNome.isEmpty ? '(sem filtro)' : '"$filtroNome"'}   |   Itens: ${itens.length}',
       ],
       // A coluna Tipo sai da tabela: o tipo é o título de cada grupo.
       headers: const [

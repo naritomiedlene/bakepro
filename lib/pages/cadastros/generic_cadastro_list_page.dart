@@ -139,6 +139,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   // Item: tipos (tabela tipoitem) para o filtro e tipo selecionado (null = TODOS).
   List<Map<String, dynamic>> _itemTipos = const [];
   int? _itemTipoFiltroId;
+  // Item: origem selecionada no filtro ('C' comprado, 'P' produzido; null = TODOS).
+  String? _itemOrigemFiltro;
 
   // Produto list: computed from produtoreceita + receita (same formula used in ProdutoCascadePage).
   // Stored directly in each row as "_custo_producao".
@@ -1094,6 +1096,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _produtoFilteredRows = _rows.where(matches).toList(growable: false);
   }
 
+  /// Origem do item: 'P' (produzido pela empresa) ou 'C' (comprado, padrão).
+  static String _itemOrigem(Map<String, dynamic> row) =>
+      (row['origem'] ?? '').toString().trim().toUpperCase() == 'P' ? 'P' : 'C';
+
+  static const Map<String, String> _itemOrigemLabels = {'C': 'Comprado', 'P': 'Produzido pela empresa'};
+
   void _applyItemFilter() {
     if (widget.definition.keyName != 'item') {
       _itemFilteredRows = _rows;
@@ -1102,7 +1110,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
     final palavras = _palavrasDaBusca(_itemSearchQuery);
     final tipoId = _itemTipoFiltroId;
-    if (palavras.isEmpty && tipoId == null) {
+    final origem = _itemOrigemFiltro;
+    if (palavras.isEmpty && tipoId == null && origem == null) {
       _itemFilteredRows = _rows;
       return;
     }
@@ -1110,6 +1119,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     bool matches(Map<String, dynamic> row) {
       if (!_nomeBate(row['nome'], palavras)) return false;
       if (tipoId != null && (row['tipoitemid'] as num?)?.toInt() != tipoId) return false;
+      // Sem valor gravado conta como Comprado (padrão).
+      if (origem != null && _itemOrigem(row) != origem) return false;
       return true;
     }
 
@@ -1749,6 +1760,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         format: format,
         empresa: empresa,
         filtroTipo: tipoNome,
+        filtroOrigem: _itemOrigemFiltro == null ? 'TODOS' : _itemOrigemLabels[_itemOrigemFiltro]!,
         filtroNome: filtroNome,
         itens: itens,
       ),
@@ -2981,6 +2993,46 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ),
           );
 
+    // Item: filtro por origem — comprado ou produzido pela empresa (TODOS = sem filtro).
+    final itemOrigemFilterField = !isItem
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(AppRadius.xl),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(Icons.factory_outlined, size: 18, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Text('Origem:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SearchableSelectField<String?>(
+                        decoration: _filtroSemBordaDecoration,
+                        hint: 'TODOS',
+                        value: _itemOrigemFiltro,
+                        options: [
+                          const SearchableOption<String?>(value: null, label: 'TODOS'),
+                          for (final e in _itemOrigemLabels.entries) SearchableOption<String?>(value: e.key, label: e.value),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _itemOrigemFiltro = v;
+                          _applyItemFilter();
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
     final itemFilterField = !isItem
         ? const SizedBox.shrink()
         : Padding(
@@ -3165,6 +3217,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             marcaFilterField,
             fornecedorFilterField,
             itemTipoFilterField,
+            itemOrigemFilterField,
             kitFilterField,
             const SizedBox(height: AppSpacing.xs),
             itemsCountLine,
@@ -5975,10 +6028,24 @@ class _RowActions extends StatelessWidget {
         children: [badge, const SizedBox(width: AppSpacing.sm), botoes],
       );
     }
+    // Item: origem (Comprado/Produzido) logo abaixo da posição, no mesmo estilo.
+    final isItem = definition.keyName == 'item';
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
-      children: [botoes, const SizedBox(height: 6), badge],
+      children: [
+        botoes,
+        const SizedBox(height: 6),
+        badge,
+        if (isItem) ...[
+          const SizedBox(height: 4),
+          CountBadge(
+            _GenericCadastroListPageState._itemOrigem(row) == 'P' ? 'Produzido' : 'Comprado',
+            dense: true,
+            outlined: true,
+          ),
+        ],
+      ],
     );
   }
 
