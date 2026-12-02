@@ -178,6 +178,16 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
                     definitions: operationalCadastros,
                     basePath: '/cadastros-operacional',
                   ).buildChildren(context),
+                  // Configurações (setup das funcionalidades): somente administradores (A/E).
+                  if (session.isAdminEmpresa) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    _CadastroCard(
+                      icon: Icons.settings_rounded,
+                      title: 'Configurações',
+                      onTap: () => context.push('/cadastros-operacional/configuracoes'),
+                      compact: true,
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -1,0 +1,63 @@
+import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:flutter/foundation.dart';
+
+/// Configurações de comportamento das funcionalidades, por empresa.
+///
+/// Tabela `configuracao` (chave/valor): uma linha por empresa e chave.
+/// Sem linha gravada, vale o padrão da chave (o comportamento anterior do app).
+class ConfiguracaoService {
+  ConfiguracaoService._();
+
+  /// Fornecedor: CNPJ obrigatório (e exibido) no cadastro. Padrão: sim.
+  static const fornecedorCnpjObrigatorio = 'fornecedor.cnpj_obrigatorio';
+
+  /// Fornecedor: Razão social obrigatória (e exibida) no cadastro. Padrão: sim.
+  static const fornecedorRazaoSocialObrigatoria = 'fornecedor.razaosocial_obrigatoria';
+
+  static const Map<String, bool> _padroes = {
+    fornecedorCnpjObrigatorio: true,
+    fornecedorRazaoSocialObrigatoria: true,
+  };
+
+  /// Cache por empresa: chave -> valor gravado.
+  static final Map<int, Map<String, String?>> _cache = {};
+
+  static Future<Map<String, String?>> _carregar(int empresaId, {bool forcar = false}) async {
+    if (!forcar && _cache.containsKey(empresaId)) return _cache[empresaId]!;
+    final rows = await SupabaseConfig.client.from('configuracao').select('chave,valor').eq('empresaid', empresaId);
+    final mapa = <String, String?>{
+      for (final r in List<Map<String, dynamic>>.from(rows)) (r['chave'] ?? '').toString(): r['valor']?.toString(),
+    };
+    _cache[empresaId] = mapa;
+    return mapa;
+  }
+
+  /// Lê uma configuração booleana. Em caso de erro (ex.: tabela ainda não
+  /// criada), devolve o padrão para não travar o app.
+  static Future<bool> lerBool(int? empresaId, String chave, {bool forcar = false}) async {
+    final padrao = _padroes[chave] ?? false;
+    if (empresaId == null) return padrao;
+    try {
+      final valor = (await _carregar(empresaId, forcar: forcar))[chave];
+      if (valor == null) return padrao;
+      return valor.trim().toLowerCase() == 'true';
+    } catch (e) {
+      debugPrint('ConfiguracaoService: falha ao ler $chave (empresa=$empresaId): $e');
+      return padrao;
+    }
+  }
+
+  /// Grava uma configuração booleana da empresa.
+  static Future<void> gravarBool(int empresaId, String chave, bool valor) async {
+    await SupabaseConfig.client.from('configuracao').upsert(
+      {
+        'empresaid': empresaId,
+        'chave': chave,
+        'valor': valor ? 'true' : 'false',
+        'dataatualizacao': DateTime.now().toIso8601String(),
+      },
+      onConflict: 'empresaid,chave',
+    );
+    (_cache[empresaId] ??= {})[chave] = valor ? 'true' : 'false';
+  }
+}

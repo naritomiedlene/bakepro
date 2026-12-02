@@ -7,6 +7,7 @@ import 'package:bakepro/pages/shell/app_shell.dart';
 import 'package:bakepro/pages/placeholder/placeholder_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_router_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
+import 'package:bakepro/pages/cadastros/configuracoes_page.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_list_page.dart';
 import 'package:bakepro/pages/cadastros/produto/produto_cascade_page.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_cascade_page.dart';
@@ -159,6 +160,11 @@ class AppRouter {
               // Important: keep operational cadastros under this route so the
               // system back button returns to the operational index instead of
               // falling back to /cadastros (básico).
+              GoRoute(
+                path: 'configuracoes',
+                name: 'configuracoes',
+                pageBuilder: (context, state) => const NoTransitionPage(child: ConfiguracoesPage()),
+              ),
               GoRoute(
                 path: ':entity',
                 name: 'cadastrosOperacionalEntity',

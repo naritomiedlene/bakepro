@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
+import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -428,6 +429,27 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   bool get _isFornecedor => widget.definition.keyName == 'fornecedor';
 
+  /// Colunas escondidas pelas Configurações da empresa (ex.: Fornecedor sem
+  /// CNPJ/Razão social obrigatórios). Não aparecem, não são validadas e não são
+  /// enviadas ao salvar (na edição, o valor já gravado é mantido).
+  final Set<String> _configHiddenColumns = {};
+
+  bool _isHidden(String column) => widget.hiddenColumns.contains(column) || _configHiddenColumns.contains(column);
+
+  /// Fornecedor: aplica as Configurações "CNPJ obrigatório" e "Razão social obrigatória".
+  Future<void> _loadFornecedorConfiguracoes() async {
+    final rowEmpresa = widget.initialRow?['empresaid'];
+    final empresaId = rowEmpresa is num ? rowEmpresa.toInt() : context.read<AppSessionController>().empresaId;
+    final cnpj = await ConfiguracaoService.lerBool(empresaId, ConfiguracaoService.fornecedorCnpjObrigatorio);
+    final razao = await ConfiguracaoService.lerBool(empresaId, ConfiguracaoService.fornecedorRazaoSocialObrigatoria);
+    if (!mounted) return;
+    setState(() {
+      _configHiddenColumns
+        ..clear()
+        ..addAll([if (!cnpj) 'cnpj', if (!razao) 'razaosocial']);
+    });
+  }
+
   bool get _isCompra => widget.definition.keyName == 'compra';
 
   bool get _isCompraItem => widget.definition.keyName == 'compraitem';
@@ -816,7 +838,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     }
     for (final f in widget.definition.fields) {
       final c = f.column;
-      if (widget.hiddenColumns.contains(c) || widget.readOnlyColumns.contains(c)) continue;
+      if (_isHidden(c) || widget.readOnlyColumns.contains(c)) continue;
       if (c.toLowerCase() == 'dataatualizacao') continue;
       if (_isStatusField(f) && !_isEdit) continue;
       if (c == 'empresaid') continue;
@@ -926,6 +948,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadForeignKeyOptions();
+
+      if (_isFornecedor) _loadFornecedorConfiguracoes();
 
       // EmpresaDelivery: the available Delivery options depend on the selected empresa.
       // So we reload only the delivery combo whenever empresa changes.
@@ -1793,7 +1817,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       decoration: InputDecoration(
         labelText: f.required ? '${f.label} *' : f.label,
         prefixIcon: Icon(Icons.person_rounded, color: cs.onSurfaceVariant),
-        helperText: 'Jurídica = CNPJ | Física = CPF',
+        // CNPJ escondido pelas Configurações: a dica fala só do CPF.
+        helperText: _isHidden('cnpj') ? 'Física = CPF' : 'Jurídica = CNPJ | Física = CPF',
         suffixIcon: readOnly ? const Icon(Icons.lock_rounded) : null,
       ),
     );
@@ -2397,7 +2422,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   }
 
   Widget _buildField(BuildContext context, CadastroField f) {
-    if (widget.hiddenColumns.contains(f.column)) return const SizedBox.shrink();
+    if (_isHidden(f.column)) return const SizedBox.shrink();
 
     if (f.column.toLowerCase() == 'dataatualizacao') {
       return _buildAuditDateTimeField(context, f);
@@ -2558,7 +2583,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   /// Ver `CadastroDefinition.pinnedField`.
   CadastroField? get _pinnedField {
     final f = widget.definition.pinnedField;
-    if (f == null || widget.hiddenColumns.contains(f.column)) return null;
+    if (f == null || _isHidden(f.column)) return null;
     return f;
   }
 
@@ -2608,7 +2633,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     int i = 0;
     while (i < widget.definition.fields.length) {
       if (_isEmpresaCelularPairAt(i)) {
-        if (!widget.hiddenColumns.contains('dddcelular') && !widget.hiddenColumns.contains('celular')) {
+        if (!_isHidden('dddcelular') && !_isHidden('celular')) {
           children.add(_buildEmpresaCelularRow(context));
           children.add(const SizedBox(height: AppSpacing.md));
         }
@@ -2621,7 +2646,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       // UI rule: for cadastros with status, auto-load 'A' on insert and only allow changing
       // status when editing.
       final omitFromUi =
-          widget.hiddenColumns.contains(f.column) ||
+          _isHidden(f.column) ||
           // Identificador fica fixo acima da rolagem (ver `_pinnedField`).
           identical(f, _pinnedField) ||
           // Item: o custo unitário aparece no card ao lado do Valor da compra.
@@ -2676,9 +2701,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           _failSave('Preencha: Tipo de Pessoa');
           return;
         }
-        final cnpj = _ctrls['cnpj']?.text.trim() ?? '';
+        // CNPJ escondido pelas Configurações (não obrigatório): não valida.
+        final cnpjOculto = _isHidden('cnpj');
+        final cnpj = cnpjOculto ? '' : (_ctrls['cnpj']?.text.trim() ?? '');
         final cpf = _ctrls['cpf']?.text.trim() ?? '';
-        if (tipo == 'J' && cnpj.isEmpty) {
+        if (tipo == 'J' && cnpj.isEmpty && !cnpjOculto) {
           debugPrint('${widget.definition.keyName} validation failed: CNPJ empty');
           _failSave('Preencha: CNPJ');
           return;
@@ -2702,7 +2729,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
       final data = <String, dynamic>{};
       for (final f in widget.definition.fields) {
-        if (widget.hiddenColumns.contains(f.column)) {
+        if (_isHidden(f.column)) {
           // Hidden fields may still be enforced via [forcedValues].
           continue;
         }
@@ -2846,7 +2873,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       }
 
       // Item: custo unitário sempre recalculado a partir dos dados da compra.
-      if (_isItem && !widget.hiddenColumns.contains('custounitario')) {
+      if (_isItem && !_isHidden('custounitario')) {
         final custo = _computeItemCustoUnitario();
         if (custo == null) {
           _failSave('Não foi possível calcular o custo unitário.');
