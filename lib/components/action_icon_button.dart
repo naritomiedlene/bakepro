@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, baixar, valorUnitario }
+enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, baixar, valorUnitario, virouItemOn, virouItemOff }
 
 /// Botões de ação padrão do app.
 ///
@@ -17,7 +17,8 @@ enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pd
 /// - preço de venda do produto: verde-jade;
 /// - imagens do catálogo (kit): terciária (verde-azulado);
 /// - valor unitário de venda (kit): secundária;
-/// - baixar arquivo: primária (terracota).
+/// - baixar arquivo: primária (terracota);
+/// - receita virou item: verde-jade quando marcada, neutro quando não.
 /// Use sempre estes construtores em vez de `IconButton` solto.
 class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton._(this._kind, {required this.icon, required this.tooltip, required this.onPressed});
@@ -62,6 +63,16 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.baixar({required VoidCallback? onPressed, String tooltip = 'Baixar'})
       : this._(_ActionKind.baixar, icon: Icons.download_rounded, tooltip: tooltip, onPressed: onPressed);
 
+  /// Receita: marca/desmarca que a receita virou item. Marcada = verde-jade;
+  /// desmarcada = neutro apagado.
+  const AppActionIconButton.virouItem({required bool marcado, required VoidCallback? onPressed})
+      : this._(
+          marcado ? _ActionKind.virouItemOn : _ActionKind.virouItemOff,
+          icon: Icons.published_with_changes_rounded,
+          tooltip: marcado ? 'Virou item (clique para desmarcar)' : 'Marcar que virou item',
+          onPressed: onPressed,
+        );
+
   /// Bloco de notas: mostra a observação do registro (só exibir quando houver).
   const AppActionIconButton.observacao({required VoidCallback? onPressed, String tooltip = 'Ver observação'})
       : this._(_ActionKind.observacao, icon: Icons.sticky_note_2_outlined, tooltip: tooltip, onPressed: onPressed);
@@ -94,6 +105,11 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.imagens => (cs.tertiary, cs.tertiary.withValues(alpha: 0.20)),
       _ActionKind.valorUnitario => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.baixar => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
+      _ActionKind.virouItemOn => () {
+          final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
+          return (c, c.withValues(alpha: 0.25));
+        }(),
+      _ActionKind.virouItemOff => (cs.onSurface.withValues(alpha: 0.55), cs.onSurface.withValues(alpha: 0.06)),
       _ActionKind.precoVenda => () {
           final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
           return (c, c.withValues(alpha: 0.20));

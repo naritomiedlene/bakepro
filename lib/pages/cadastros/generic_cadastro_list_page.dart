@@ -2133,6 +2133,30 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
   /// Copia a receita para uma nova (dados, ingredientes e materiais), pedindo
   /// o nome da nova. Depois a nova receita fica em destaque na lista.
+  /// Receita: true quando marcada como "Virou item" (`receita.virouitem`).
+  static bool _receitaVirouItem(Map<String, dynamic> row) => row['virouitem'] == true;
+
+  /// Receita: alterna "Virou item" e atualiza o card sem recarregar a lista.
+  Future<void> _alternarVirouItem(Map<String, dynamic> row) async {
+    final receitaId = (row['receitaid'] as num?)?.toInt();
+    if (receitaId == null) return;
+    final novo = !_receitaVirouItem(row);
+    final nome = (row['nome'] ?? '').toString().trim();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await SupabaseConfig.client.from('receita').update({'virouitem': novo}).eq('receitaid', receitaId);
+      if (!mounted) return;
+      setState(() => row['virouitem'] = novo);
+      messenger.showSnackBar(SnackBar(
+        content: Text(novo ? 'Receita "$nome" marcada como "Virou item".' : 'Receita "$nome" não está mais como "Virou item".'),
+      ));
+    } catch (e) {
+      debugPrint('Virou item: update failed receitaId=$receitaId: $e');
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Não foi possível alterar "Virou item" da receita.')));
+    }
+  }
+
   Future<void> _copiarReceita(Map<String, dynamic> row) async {
     final receitaId = (row['receitaid'] as num?)?.toInt();
     if (receitaId == null) return;
@@ -3262,6 +3286,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onCopy: widget.definition.keyName == 'receita' && canCreate ? () => _copiarReceita(row) : null,
                                   onPdf: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _openReceitaPdf([(row['receitaid'] as num).toInt()])
+                                      : null,
+                                  onVirouItem: widget.definition.keyName == 'receita' && row['receitaid'] is num
+                                      ? () => _alternarVirouItem(row)
                                       : null,
                                   onPrecoVenda: widget.definition.keyName == 'produto' && row['produtoid'] is num
                                       ? () => _editarPrecoVenda(row)
@@ -4918,6 +4945,7 @@ class _RowCard extends StatelessWidget {
     this.onRefreshRequested,
     this.onCopy,
     this.onPdf,
+    this.onVirouItem,
     this.onPrecoVenda,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
@@ -4969,6 +4997,9 @@ class _RowCard extends StatelessWidget {
 
   /// Receita: PDF só desta receita.
   final VoidCallback? onPdf;
+
+  /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
+  final VoidCallback? onVirouItem;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -5194,6 +5225,7 @@ class _RowCard extends StatelessWidget {
                             onRefreshRequested: onRefreshRequested,
                             onCopy: onCopy,
                             onPdf: onPdf,
+                            onVirouItem: onVirouItem,
                             onPrecoVenda: onPrecoVenda,
                             horizontal: true,
                             posicao: posicao,
@@ -5286,7 +5318,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5448,7 +5480,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -5982,6 +6014,7 @@ class _RowActions extends StatelessWidget {
     this.onRefreshRequested,
     this.onCopy,
     this.onPdf,
+    this.onVirouItem,
     this.onPrecoVenda,
     this.horizontal = true,
     this.posicao,
@@ -6001,6 +6034,9 @@ class _RowActions extends StatelessWidget {
 
   /// Receita: PDF só desta receita.
   final VoidCallback? onPdf;
+
+  /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
+  final VoidCallback? onVirouItem;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -6030,6 +6066,8 @@ class _RowActions extends StatelessWidget {
     }
     // Item: origem (Comprado/Produzido) logo abaixo da posição, no mesmo estilo.
     final isItem = definition.keyName == 'item';
+    // Receita: "Virou item" logo abaixo da posição, no mesmo estilo (só quando marcada).
+    final receitaVirouItem = definition.keyName == 'receita' && _GenericCadastroListPageState._receitaVirouItem(row);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -6044,6 +6082,10 @@ class _RowActions extends StatelessWidget {
             dense: true,
             outlined: true,
           ),
+        ],
+        if (receitaVirouItem) ...[
+          const SizedBox(height: 4),
+          const CountBadge('Virou item', dense: true, outlined: true),
         ],
       ],
     );
@@ -6080,14 +6122,33 @@ class _RowActions extends StatelessWidget {
       final Widget delBtn = AppActionIconButton.delete(onPressed: onDelete);
       final copyBtn = onCopy == null ? null : AppActionIconButton.copiar(onPressed: onCopy, tooltip: 'Copiar para uma nova receita');
       final pdfBtn = onPdf == null ? null : AppActionIconButton.pdf(onPressed: onPdf, tooltip: 'PDF desta receita');
+      final virouItemBtn = onVirouItem == null
+          ? null
+          : AppActionIconButton.virouItem(marcado: _GenericCadastroListPageState._receitaVirouItem(row), onPressed: onVirouItem);
 
-      // Ordem: Ingredientes, Materiais, PDF, Copiar, Editar, Excluir.
-      final botoes = <Widget>[ingBtn, matBtn, if (pdfBtn != null) pdfBtn, if (copyBtn != null) copyBtn, editBtn, delBtn];
+      // Ordem: Ingredientes, Materiais, PDF, Copiar, Virou item, Editar, Excluir.
+      final botoes = <Widget>[
+        ingBtn,
+        matBtn,
+        if (pdfBtn != null) pdfBtn,
+        if (copyBtn != null) copyBtn,
+        if (virouItemBtn != null) virouItemBtn,
+        editBtn,
+        delBtn,
+      ];
 
-      // Celular: com PDF e Copiar são 6 botões; em duas linhas (3 + 3) para
-      // não espremer o nome da receita.
+      // Celular: até 7 botões; em linhas de no máximo 3 (ex.: 3 + 2 + 2, com
+      // Editar e Excluir juntos na última) para não espremer o nome da receita.
       if (botoes.length > 4 && MediaQuery.sizeOf(context).width < 600) {
-        final meio = (botoes.length / 2).ceil();
+        final qtdLinhas = (botoes.length / 3).ceil();
+        final linhas = <List<Widget>>[];
+        var inicio = 0;
+        for (var l = 0; l < qtdLinhas; l++) {
+          // Distribui o resto nas primeiras linhas (7 → 3, 2, 2; 6 → 3, 3).
+          final tamanho = botoes.length ~/ qtdLinhas + (l < botoes.length % qtdLinhas ? 1 : 0);
+          linhas.add(botoes.sublist(inicio, inicio + tamanho));
+          inicio += tamanho;
+        }
         Widget linha(List<Widget> ws) => Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -6097,7 +6158,9 @@ class _RowActions extends StatelessWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
-          children: [linha(botoes.sublist(0, meio)), const SizedBox(height: 4), linha(botoes.sublist(meio))],
+          children: [
+            for (var l = 0; l < linhas.length; l++) ...[if (l > 0) const SizedBox(height: 4), linha(linhas[l])],
+          ],
         );
       }
 
