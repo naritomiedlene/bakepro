@@ -913,6 +913,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     });
   }
 
+  /// Receita: abre Ingredientes/Materiais com a receita em destaque; na volta
+  /// recarrega (totais vêm dos gatilhos) e mantém o destaque visível.
+  Future<void> _abrirTelaDaReceita(Map<String, dynamic> row, String rota) async {
+    _marcarRegistroEditado(row);
+    await context.push(rota);
+    if (!mounted) return;
+    await _reloadSilently();
+    _aoVoltarDaEdicao();
+  }
+
   /// De volta à lista: garante que o registro em destaque esteja visível
   /// (cancelou sem recarregar ou a lista recarregou).
   void _aoVoltarDaEdicao() {
@@ -3403,6 +3413,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onVirouItem: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _alternarVirouItem(row)
                                       : null,
+                                  onAbrirTela: widget.definition.keyName == 'receita' ? (rota) => _abrirTelaDaReceita(row, rota) : null,
                                   onPrecoVenda: widget.definition.keyName == 'produto' && row['produtoid'] is num
                                       ? () => _editarPrecoVenda(row)
                                       : (widget.definition.keyName == 'kit' && row['kitid'] is num
@@ -5061,6 +5072,7 @@ class _RowCard extends StatelessWidget {
     this.onCopy,
     this.onPdf,
     this.onVirouItem,
+    this.onAbrirTela,
     this.onPrecoVenda,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
@@ -5115,6 +5127,10 @@ class _RowCard extends StatelessWidget {
 
   /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
   final VoidCallback? onVirouItem;
+
+  /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
+  /// deixando a receita em destaque na volta.
+  final Future<void> Function(String rota)? onAbrirTela;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -5341,6 +5357,7 @@ class _RowCard extends StatelessWidget {
                             onCopy: onCopy,
                             onPdf: onPdf,
                             onVirouItem: onVirouItem,
+                            onAbrirTela: onAbrirTela,
                             onPrecoVenda: onPrecoVenda,
                             horizontal: true,
                             posicao: posicao,
@@ -5433,7 +5450,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5595,7 +5612,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -6130,6 +6147,7 @@ class _RowActions extends StatelessWidget {
     this.onCopy,
     this.onPdf,
     this.onVirouItem,
+    this.onAbrirTela,
     this.onPrecoVenda,
     this.horizontal = true,
     this.posicao,
@@ -6152,6 +6170,10 @@ class _RowActions extends StatelessWidget {
 
   /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
   final VoidCallback? onVirouItem;
+
+  /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
+  /// deixando a receita em destaque na volta.
+  final Future<void> Function(String rota)? onAbrirTela;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -6220,7 +6242,9 @@ class _RowActions extends StatelessWidget {
       final Widget ingBtn = AppActionIconButton.ingredientes(
         onPressed: receitaId is num
             ? () async {
-                await context.push('/cadastros/receita/${receitaId.toInt()}/ingredientes');
+                final rota = '/cadastros/receita/${receitaId.toInt()}/ingredientes';
+                if (onAbrirTela != null) return onAbrirTela!(rota);
+                await context.push(rota);
                 if (context.mounted) onRefreshRequested?.call();
               }
             : null,
@@ -6228,7 +6252,9 @@ class _RowActions extends StatelessWidget {
       final Widget matBtn = AppActionIconButton.materiais(
         onPressed: receitaId is num
             ? () async {
-                await context.push('/cadastros/receita/${receitaId.toInt()}/materiais');
+                final rota = '/cadastros/receita/${receitaId.toInt()}/materiais';
+                if (onAbrirTela != null) return onAbrirTela!(rota);
+                await context.push(rota);
                 if (context.mounted) onRefreshRequested?.call();
               }
             : null,
