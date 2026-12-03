@@ -1771,6 +1771,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final deliveries = List<_KitDelivery>.from(_kitDeliveries);
     final kits = List<Map<String, dynamic>>.from(rows);
     final empresa = session.empresaLabel;
+    final precos = Map<int, Map<int?, KitPrecoPraticado>>.from(_kitPrecos);
 
     Future<Uint8List> build(PdfPageFormat format) async {
       num? taxaAdmEmbalagem;
@@ -1800,6 +1801,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           totalEmbalagem: totals?.totalEmbalagensComTaxa,
           valorTotal: total,
           valorListaSite: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0]),
+          precoPraticadoSite: kitId is num ? (precos[kitId.toInt()] ?? const {})[null]?.valor : null,
           deliveries: [
             for (final d in deliveries)
               KitPdfDelivery(nome: d.nome, taxaPct: d.taxaPct, valorLista: calcularValorDeLista(total, [d.taxaPct, imposto])),

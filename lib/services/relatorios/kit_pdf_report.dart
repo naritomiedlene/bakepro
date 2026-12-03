@@ -23,6 +23,7 @@ class KitPdfLinha {
     this.totalEmbalagem,
     this.valorTotal,
     this.valorListaSite,
+    this.precoPraticadoSite,
     this.deliveries = const [],
   });
   final String nome;
@@ -36,6 +37,8 @@ class KitPdfLinha {
   final num? totalEmbalagem;
   final num? valorTotal;
   final num? valorListaSite;
+  /// Preço praticado (digitado) no site; null = não informado.
+  final num? precoPraticadoSite;
   final List<KitPdfDelivery> deliveries;
 }
 
@@ -127,6 +130,7 @@ class KitPdfReport {
         'Valor total embalagem',
         'Valor total do kit',
         'Valor de lista do site',
+        'Preço praticado',
       ],
       data: [
         for (final l in linhas)
@@ -138,6 +142,7 @@ class KitPdfReport {
             money(l.totalEmbalagem),
             money(l.valorTotal),
             money(l.valorListaSite),
+            money(l.precoPraticadoSite),
           ],
       ],
       colunasEsquerda: const {0, 1},
@@ -145,7 +150,8 @@ class KitPdfReport {
       mensagemVazio: 'Nenhum kit encontrado para o filtro selecionado.',
       notaFinal: 'Valor total embalagem = embalagens x (1 + taxa adm embalagem/100). '
           'Valor total do kit = total de produtos + valor total embalagem. '
-          'Valor de lista do site = valor total do kit / (1 - imposto/100 - taxa motoboy/100).',
+          'Valor de lista do site = valor total do kit / (1 - imposto/100 - taxa motoboy/100). '
+          'Preço praticado = preço digitado para o site ("-" quando não informado).',
     );
   }
 }
