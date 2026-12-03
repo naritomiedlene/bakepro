@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, baixar, valorUnitario, virouItemOn, virouItemOff }
+enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
 
 /// Botões de ação padrão do app.
 ///
@@ -15,7 +15,8 @@ enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pd
 /// - copiar (duas folhas): neutro (cor do texto sobre fundo cinza);
 /// - PDF do registro: secundária;
 /// - preço de venda do produto: verde-jade;
-/// - imagens do catálogo (kit): terciária (verde-azulado);
+/// - imagens do catálogo (kit/produto): terciária (verde-azulado) com imagem;
+///   âmbar (contorno) sem imagem;
 /// - valor unitário de venda (kit): secundária;
 /// - baixar arquivo: primária (terracota);
 /// - receita virou item: verde-jade quando marcada, neutro quando não.
@@ -51,9 +52,21 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.precoVenda({required VoidCallback? onPressed, String tooltip = 'Editar preço de venda'})
       : this._(_ActionKind.precoVenda, icon: Icons.price_change_outlined, tooltip: tooltip, onPressed: onPressed);
 
-  /// Galeria: imagens do catálogo do registro (ex.: kit).
-  const AppActionIconButton.imagens({required VoidCallback? onPressed, String tooltip = 'Imagens do catálogo'})
-      : this._(_ActionKind.imagens, icon: Icons.photo_library_outlined, tooltip: tooltip, onPressed: onPressed);
+  /// Galeria: imagens do catálogo do registro (ex.: kit). Com imagem carregada
+  /// ([quantidade] > 0): ícone cheio verde-azulado; sem imagem: contorno âmbar. Sem [quantidade] (não informada), usa o visual "com imagem".
+  const AppActionIconButton.imagens({required VoidCallback? onPressed, int? quantidade})
+      : this._(
+          quantidade == 0 ? _ActionKind.imagensVazio : _ActionKind.imagens,
+          icon: quantidade == 0 ? Icons.photo_library_outlined : Icons.photo_library_rounded,
+          tooltip: quantidade == null
+              ? 'Imagens do catálogo'
+              : quantidade == 0
+                  ? 'Sem imagens no catálogo (clique para adicionar)'
+                  : quantidade == 1
+                      ? 'Imagens do catálogo (1 imagem)'
+                      : 'Imagens do catálogo ($quantidade imagens)',
+          onPressed: onPressed,
+        );
 
   /// Valor unitário de venda do item do kit (preço praticado ÷ itens), por canal.
   const AppActionIconButton.valorUnitario({required VoidCallback? onPressed, String tooltip = 'Valor unitário de venda'})
@@ -82,6 +95,12 @@ class AppActionIconButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onPressed;
 
+  double? get _tamanhoIcone => switch (_kind) {
+        _ActionKind.precoVenda => 28,
+        _ActionKind.imagens || _ActionKind.imagensVazio => 26,
+        _ => null,
+      };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -103,6 +122,11 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.copiar => (cs.onSurface, cs.onSurface.withValues(alpha: 0.10)),
       _ActionKind.pdf => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.imagens => (cs.tertiary, cs.tertiary.withValues(alpha: 0.20)),
+      // Sem imagem: âmbar (chama atenção para adicionar), sem parecer desabilitado.
+      _ActionKind.imagensVazio => () {
+          final c = isDark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight;
+          return (c, c.withValues(alpha: 0.20));
+        }(),
       _ActionKind.valorUnitario => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.baixar => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
       _ActionKind.virouItemOn => () {
@@ -119,12 +143,14 @@ class AppActionIconButton extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      // Preço de venda: o desenho fino da etiqueta fica pequeno no tamanho
-      // padrão; ícone maior com menos margem, mantendo o botão do mesmo tamanho.
-      icon: Icon(icon, color: fg, size: _kind == _ActionKind.precoVenda ? 28 : null),
+      // Preço de venda e imagens: o desenho fica pequeno no tamanho padrão;
+      // ícone maior com menos margem, mantendo o botão do mesmo tamanho
+      // (ícone + 2 × margem = 44). Imagens em 26: o desenho ocupa mais o
+      // quadrado que a etiqueta de preço e, em 28, parecia maior que ela.
+      icon: Icon(icon, color: fg, size: _tamanhoIcone),
       style: IconButton.styleFrom(
         backgroundColor: bg,
-        padding: EdgeInsets.all(_kind == _ActionKind.precoVenda ? 8 : 10),
+        padding: EdgeInsets.all(_tamanhoIcone == null ? 10 : (44 - _tamanhoIcone!) / 2),
         minimumSize: const Size(40, 40),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         splashFactory: NoSplash.splashFactory,

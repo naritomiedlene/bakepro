@@ -913,6 +913,28 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     });
   }
 
+  /// Kit/Produto: anexa `_qtd_imagens` a cada linha. Se a contagem falhar, as
+  /// linhas ficam sem o campo e o botão usa o visual padrão.
+  Future<void> _attachQtdImagens(List<Map<String, dynamic>> rows) async {
+    final service = switch (widget.definition.keyName) {
+      'kit' => CatalogoImagemService.kit,
+      'produto' => CatalogoImagemService.produto,
+      _ => null,
+    };
+    if (service == null) return;
+    final idCol = widget.definition.idColumn;
+    final ids = [for (final r in rows) if (r[idCol] is num) (r[idCol] as num).toInt()];
+    try {
+      final contagem = await service.contarPorDono(ids);
+      for (final r in rows) {
+        final id = r[idCol];
+        if (id is num) r['_qtd_imagens'] = contagem[id.toInt()] ?? 0;
+      }
+    } catch (e) {
+      debugPrint('Contagem de imagens (${widget.definition.keyName}) falhou: $e');
+    }
+  }
+
   /// Receita: abre Ingredientes/Materiais com a receita em destaque; na volta
   /// recarrega (totais vêm dos gatilhos) e mantém o destaque visível.
   Future<void> _abrirTelaDaReceita(Map<String, dynamic> row, String rota) async {
@@ -1502,6 +1524,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       if (widget.definition.keyName == 'produto') {
         await _attachCustoProducaoToProdutoRows(rows);
       }
+
+      // Kit/Produto: quantidade de imagens do catálogo de cada registro
+      // (`_qtd_imagens`), para o botão de imagens indicar quem tem imagem.
+      await _attachQtdImagens(rows);
 
       // Receita (lista principal): os totais agora vêm direto da tabela `receita`
       // (custototalingrediente, custototalmaterial, custoreceita), mantidos no
@@ -6348,17 +6374,20 @@ class _RowActions extends StatelessWidget {
     final imagensDonoId = imagensService == null ? null : row[definition.idColumn];
     final imagensBtn = imagensService != null && imagensDonoId is num
         ? AppActionIconButton.imagens(
-            onPressed: () {
+            quantidade: row['_qtd_imagens'] is int ? row['_qtd_imagens'] as int : null,
+            onPressed: () async {
               final empresaRaw = row['empresaid'];
               final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
               if (empresaId == null) return;
-              showCatalogoImagensSheet(
+              await showCatalogoImagensSheet(
                 context,
                 service: imagensService,
                 donoId: imagensDonoId.toInt(),
                 empresaId: empresaId,
                 nomeDono: (row['nome'] ?? definition.title).toString().trim(),
               );
+              // Pode ter adicionado/excluído imagens: atualiza o botão.
+              if (context.mounted) onRefreshRequested?.call();
             },
           )
         : null;

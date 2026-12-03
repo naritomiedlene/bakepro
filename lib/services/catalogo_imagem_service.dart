@@ -65,6 +65,19 @@ class CatalogoImagemService {
     ];
   }
 
+  /// Quantidade de imagens de cada kit/produto (só os que têm alguma), para a
+  /// lista indicar no botão de imagens quem já tem imagem carregada.
+  Future<Map<int, int>> contarPorDono(List<int> donoIds) async {
+    if (donoIds.isEmpty) return const {};
+    final rows = await SupabaseConfig.client.from(_table).select(_donoCol).inFilter(_donoCol, donoIds);
+    final contagem = <int, int>{};
+    for (final r in rows) {
+      final id = r[_donoCol];
+      if (id is num) contagem.update(id.toInt(), (n) => n + 1, ifAbsent: () => 1);
+    }
+    return contagem;
+  }
+
   /// Envia o arquivo ao Storage e grava a linha na tabela. Se a gravação da
   /// linha falhar, apaga o arquivo enviado (para não sobrar arquivo solto).
   Future<void> enviar({
