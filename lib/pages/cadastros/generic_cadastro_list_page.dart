@@ -1264,6 +1264,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       },
     );
     if (didSave == true && mounted) await _reloadSilently();
+    // Mostra o produto em destaque (a lista pode ter recarregado).
+    _aoVoltarDaEdicao();
   }
 
   Future<void> _loadRows({bool silent = false}) async {
@@ -3441,6 +3443,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                       : null,
                                   onAbrirTela: widget.definition.keyName == 'receita' ? (rota) => _abrirTelaDaReceita(row, rota) : null,
                                   onDestacar: () => _marcarRegistroEditado(row),
+                                  onVoltarDestaque: (recarregar) async {
+                                    if (recarregar) await _reloadSilently();
+                                    _aoVoltarDaEdicao();
+                                  },
                                   onPrecoVenda: widget.definition.keyName == 'produto' && row['produtoid'] is num
                                       ? () => _editarPrecoVenda(row)
                                       : (widget.definition.keyName == 'kit' && row['kitid'] is num
@@ -4492,6 +4498,12 @@ class _KitInlineInfoRow extends StatefulWidget {
 class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
   Future<KitTotals?>? _future;
 
+  /// Últimos totais carregados de cada kit. Ao recarregar a lista (ou recriar o
+  /// card ao destacar o kit), mostra estes valores enquanto busca os novos, em
+  /// vez de "Carregando totais…": assim o card não encolhe e cresce de novo, o
+  /// que tirava da tela o kit em destaque na volta das janelas.
+  static final Map<int, KitTotals> _ultimosTotais = {};
+
   @override
   void initState() {
     super.initState();
@@ -4516,7 +4528,11 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
     // extra columns in `kit` and keeps the UI consistent with the edit screen.
     final empresaRaw = widget.row['empresaid'];
     final empresaId = empresaRaw is num ? empresaRaw.toInt() : context.read<AppSessionController>().empresaId;
-    _future = KitService().loadTotals(id.toInt(), empresaId: empresaId).then((v) => v).catchError((_) => null);
+    final kitId = id.toInt();
+    _future = KitService().loadTotals(kitId, empresaId: empresaId).then<KitTotals?>((v) {
+      _ultimosTotais[kitId] = v;
+      return v;
+    }).catchError((_) => null);
   }
 
   @override
@@ -4529,11 +4545,13 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
     final future = _future;
     Widget totalsRow() {
       if (future == null) return const SizedBox.shrink();
+      final kitId = widget.row['kitid'];
       return FutureBuilder<KitTotals?>(
         future: future,
+        initialData: kitId is num ? _ultimosTotais[kitId.toInt()] : null,
         builder: (context, snap) {
           final totals = snap.data;
-          if (snap.connectionState == ConnectionState.waiting) {
+          if (snap.connectionState == ConnectionState.waiting && totals == null) {
             return Container(
               decoration: BoxDecoration(
                 color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
@@ -5101,6 +5119,7 @@ class _RowCard extends StatelessWidget {
     this.onVirouItem,
     this.onAbrirTela,
     this.onDestacar,
+    this.onVoltarDestaque,
     this.onPrecoVenda,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
@@ -5162,6 +5181,10 @@ class _RowCard extends StatelessWidget {
 
   /// Deixa o registro em destaque (ex.: Kit ao abrir Imagens/Valor unitário).
   final VoidCallback? onDestacar;
+
+  /// Ao fechar a janela aberta com o registro em destaque: recarrega (se
+  /// [recarregar]) e rola a lista até ele ficar todo visível.
+  final Future<void> Function(bool recarregar)? onVoltarDestaque;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -5390,6 +5413,7 @@ class _RowCard extends StatelessWidget {
                             onVirouItem: onVirouItem,
                             onAbrirTela: onAbrirTela,
                             onDestacar: onDestacar,
+                            onVoltarDestaque: onVoltarDestaque,
                             onPrecoVenda: onPrecoVenda,
                             horizontal: true,
                             posicao: posicao,
@@ -5482,7 +5506,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5644,7 +5668,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -6181,6 +6205,7 @@ class _RowActions extends StatelessWidget {
     this.onVirouItem,
     this.onAbrirTela,
     this.onDestacar,
+    this.onVoltarDestaque,
     this.onPrecoVenda,
     this.horizontal = true,
     this.posicao,
@@ -6210,6 +6235,10 @@ class _RowActions extends StatelessWidget {
 
   /// Deixa o registro em destaque (ex.: Kit ao abrir Imagens/Valor unitário).
   final VoidCallback? onDestacar;
+
+  /// Ao fechar a janela aberta com o registro em destaque: recarrega (se
+  /// [recarregar]) e rola a lista até ele ficar todo visível.
+  final Future<void> Function(bool recarregar)? onVoltarDestaque;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -6389,8 +6418,9 @@ class _RowActions extends StatelessWidget {
               final empresaRaw = row['empresaid'];
               final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
               if (empresaId == null) return;
-              // O destaque recria o card (muda a chave): guardar a recarga antes,
+              // O destaque recria o card (muda a chave): guardar a volta antes,
               // pois o `context` deste botão não vale mais quando a janela fechar.
+              final voltar = onVoltarDestaque;
               final recarregar = onRefreshRequested;
               onDestacar?.call();
               await showCatalogoImagensSheet(
@@ -6400,8 +6430,13 @@ class _RowActions extends StatelessWidget {
                 empresaId: empresaId,
                 nomeDono: (row['nome'] ?? definition.title).toString().trim(),
               );
-              // Pode ter adicionado/excluído imagens: atualiza o botão.
-              recarregar?.call();
+              // Pode ter adicionado/excluído imagens: recarrega (atualiza o botão)
+              // e mostra o registro em destaque.
+              if (voltar != null) {
+                await voltar(true);
+              } else {
+                recarregar?.call();
+              }
             },
           )
         : null;
@@ -6422,6 +6457,7 @@ class _RowActions extends StatelessWidget {
               if (!context.mounted) return;
               // Destaque só agora: ele recria o card, e o `context` deste botão
               // deixaria de valer durante o carregamento acima.
+              final voltar = onVoltarDestaque;
               onDestacar?.call();
               await showKitValorUnitarioSheet(
                 context,
@@ -6431,6 +6467,7 @@ class _RowActions extends StatelessWidget {
                 totalKit: totais?.totalKitComTaxa,
                 totalItens: totais?.totalItens,
               );
+              await voltar?.call(false);
             },
           )
         : null;
