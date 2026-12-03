@@ -1720,7 +1720,43 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
   /// Abre a pré-visualização do relatório PDF dos kits (com Imprimir e Salvar),
   /// usando somente os kits visíveis (filtro de classificação aplicado).
+  /// Pergunta antes qual relatório: "Totais dos kits" (produtos, embalagem,
+  /// total e valor de lista do site) ou "Preços dos kits" (com os deliveries).
   Future<void> _openKitPdf(List<Map<String, dynamic>> rows) async {
+    final totais = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        Widget opcao(bool valor, IconData icon, String titulo, String descricao) => ListTile(
+              leading: Icon(icon, color: cs.primary),
+              title: Text(titulo),
+              subtitle: Text(descricao),
+              onTap: () => Navigator.of(ctx).pop(valor),
+            );
+        return AlertDialog(
+          icon: const Icon(Icons.picture_as_pdf_rounded),
+          title: Text(rows.length == 1 ? 'PDF do kit' : 'PDF de ${rows.length} kits'),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                opcao(true, Icons.table_chart_outlined, 'Totais dos kits',
+                    'Total de produtos, valor total embalagem, valor total do kit e valor de lista do site.'),
+                opcao(false, Icons.delivery_dining_rounded, 'Preços dos kits',
+                    'Valor total do kit e valor de lista do site e de cada delivery.'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+          ],
+        );
+      },
+    );
+    if (totais == null || !mounted) return;
+
     final session = context.read<AppSessionController>();
     final filtroId = _kitClassificacaoFiltroId;
     final filtroNome = filtroId == null
@@ -1737,6 +1773,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final empresa = session.empresaLabel;
 
     Future<Uint8List> build(PdfPageFormat format) async {
+      num? taxaAdmEmbalagem;
       final linhas = await Future.wait(kits.map((row) async {
         final kitId = row['kitid'];
         final empresaRaw = row['empresaid'];
@@ -1752,11 +1789,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           }
         }
         final total = totals?.totalKitComTaxa;
+        taxaAdmEmbalagem ??= totals?.taxaAdmEmbalagemPct;
         final classificacao = row['classificacao'];
         return KitPdfLinha(
           nome: (row['nome'] ?? '').toString().trim(),
           classificacao: classificacao is Map ? classificacao['nome']?.toString() : null,
           inativo: (row['status'] ?? '').toString().trim().toUpperCase() == 'I',
+          totalProdutos: totals?.totalProdutos,
+          totalEmbalagem: totals?.totalEmbalagensComTaxa,
           valorTotal: total,
           valorListaSite: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0]),
           deliveries: [
@@ -1765,6 +1805,17 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           ],
         );
       }));
+      if (totais) {
+        return KitPdfReport.totais(
+          format: format,
+          empresa: empresa,
+          filtroClassificacao: filtroNome,
+          impostoPct: imposto,
+          taxaMotoboyPct: taxaMotoboy,
+          taxaAdmEmbalagemPct: taxaAdmEmbalagem,
+          linhas: linhas,
+        );
+      }
       return KitPdfReport.build(
         format: format,
         empresa: empresa,
@@ -1776,7 +1827,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       );
     }
 
-    await _showPdfPreview(titulo: 'Relatório de kits', arquivo: 'kits', build: build);
+    await _showPdfPreview(
+      titulo: totais ? 'Totais dos kits' : 'Relatório de kits',
+      arquivo: totais ? 'kits_totais' : 'kits',
+      build: build,
+    );
   }
 
   /// Tipos de item (tabela interna, sem empresa) para o filtro da lista de itens.

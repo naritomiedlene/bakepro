@@ -18,6 +18,8 @@ class KitPdfLinha {
     required this.nome,
     this.classificacao,
     this.inativo = false,
+    this.totalProdutos,
+    this.totalEmbalagem,
     this.valorTotal,
     this.valorListaSite,
     this.deliveries = const [],
@@ -25,6 +27,10 @@ class KitPdfLinha {
   final String nome;
   final String? classificacao;
   final bool inativo;
+  /// Soma dos produtos do kit (valor de venda x quantidade).
+  final num? totalProdutos;
+  /// Embalagens acrescidas da taxa adm ("Valor total embalagem").
+  final num? totalEmbalagem;
   final num? valorTotal;
   final num? valorListaSite;
   final List<KitPdfDelivery> deliveries;
@@ -85,6 +91,56 @@ class KitPdfReport {
       mensagemVazio: 'Nenhum kit encontrado para o filtro selecionado.',
       notaFinal: 'Valor de lista do site = valor total / (1 - imposto/100 - taxa motoboy/100). '
           'Valor de lista do delivery = valor total / (1 - taxa do delivery/100 - imposto/100).',
+    );
+  }
+
+  /// Relatório "Totais dos kits": por kit, total dos produtos, valor total da
+  /// embalagem (com taxa adm), valor total do kit e valor de lista do site.
+  static Future<Uint8List> totais({
+    required PdfPageFormat format,
+    required String empresa,
+    required String filtroClassificacao,
+    required num? impostoPct,
+    required num? taxaMotoboyPct,
+    required num? taxaAdmEmbalagemPct,
+    required List<KitPdfLinha> linhas,
+  }) {
+    String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
+    String pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v, decimalDigits: 2)}%';
+
+    return RelatorioPdfBase.gerarTabela(
+      format: format,
+      titulo: 'Totais dos kits',
+      infoLinhas: [
+        'Empresa: $empresa   |   Classificação: $filtroClassificacao   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
+        'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}   |   '
+            'Taxa adm embalagem: ${pct(taxaAdmEmbalagemPct)}   |   Kits: ${linhas.length}',
+      ],
+      headers: const [
+        'Kit',
+        'Classificação',
+        'Total de produtos',
+        'Valor total embalagem',
+        'Valor total do kit',
+        'Valor de lista do site',
+      ],
+      data: [
+        for (final l in linhas)
+          [
+            l.inativo ? '${l.nome} (inativo)' : l.nome,
+            l.classificacao ?? '-',
+            money(l.totalProdutos),
+            money(l.totalEmbalagem),
+            money(l.valorTotal),
+            money(l.valorListaSite),
+          ],
+      ],
+      colunasEsquerda: const {0, 1},
+      larguras: {0: const pw.FlexColumnWidth(3), 1: const pw.FlexColumnWidth(2)},
+      mensagemVazio: 'Nenhum kit encontrado para o filtro selecionado.',
+      notaFinal: 'Valor total embalagem = embalagens x (1 + taxa adm embalagem/100). '
+          'Valor total do kit = total de produtos + valor total embalagem. '
+          'Valor de lista do site = valor total do kit / (1 - imposto/100 - taxa motoboy/100).',
     );
   }
 }
