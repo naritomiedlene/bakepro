@@ -802,7 +802,7 @@ class Cadastros {
           required: true,
           fk: CadastroForeignKey(table: 'item', idColumn: 'itemid', labelColumn: 'nome', scopedByEmpresa: true),
         ),
-        CadastroField(column: 'quantidadegrama', label: 'Quantidade em gramas', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'quantidadegrama', label: 'Quantidade', type: CadastroFieldType.number, required: true),
       ],
     ),
   ];

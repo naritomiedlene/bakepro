@@ -557,7 +557,7 @@ class _ReceitaCascadePanelState extends State<ReceitaCascadePanel> {
     try {
       final ing = await SupabaseService.select(
         'ingrediente',
-        select: 'ingredienteid,receitaid,itemid,quantidadegrama,custoingrediente, item:itemid(nome)',
+        select: 'ingredienteid,receitaid,itemid,quantidadegrama,custoingrediente, item:itemid(nome, unidade:unidadeid(unidade))',
         filters: {'receitaid': widget.receitaId},
         orderBy: 'ingredienteid',
         ascending: true,
@@ -778,7 +778,9 @@ class _ReceitaCascadePanelState extends State<ReceitaCascadePanel> {
                       subtitle: () {
                         final qty = r['quantidadegrama'];
                         final custo = r['custoingrediente'];
-                        final qtyText = qty == null ? 'Qtd (g): —' : 'Qtd (g): $qty';
+                        final unidade = (((r['item'] as Map?)?['unidade']) as Map?)?['unidade']?.toString().trim();
+                        final rotulo = (unidade == null || unidade.isEmpty) ? 'Qtd' : 'Qtd ($unidade)';
+                        final qtyText = qty == null ? '$rotulo: —' : '$rotulo: $qty';
                         final custoNum = parsePtBrNumber(custo);
                         final custoText = custoNum == null ? 'Custo na receita (R\$): —' : 'Custo na receita (R\$): ${formatPtBrMoney(custoNum)}';
                         return '$qtyText • $custoText';

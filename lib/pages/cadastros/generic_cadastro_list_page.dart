@@ -5973,7 +5973,7 @@ class _RowCard extends StatelessWidget {
   }
 
   String _pretty(String col) {
-    if (col == 'quantidadegrama') return 'Qtde em gramas';
+    if (col == 'quantidadegrama') return 'Quantidade';
     if (col.endsWith('id')) return col;
     return col.replaceAll('_', ' ');
   }
