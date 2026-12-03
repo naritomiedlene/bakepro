@@ -394,7 +394,11 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
         readOnlyColumns: const {'kitid'},
       ),
     );
-    if (res != null) await _load(silent: true);
+    if (res == null || res == false) return;
+    // Produto recém-adicionado fica em destaque (como na edição).
+    if (res is Map<String, dynamic> && res['kitprodutoid'] != null) marcarRegistroEditado(_idProduto(res));
+    await _load(silent: true);
+    mostrarRegistroEditado();
   }
 
   Future<void> _editKitProduto(Map<String, dynamic> row) async {
@@ -471,7 +475,11 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
         readOnlyColumns: const {'kitid'},
       ),
     );
-    if (res != null) await _load(silent: true);
+    if (res == null || res == false) return;
+    // Embalagem recém-adicionada fica em destaque (como na edição).
+    if (res is Map<String, dynamic> && res['kitembalagemid'] != null) marcarRegistroEditado(_idEmbalagem(res));
+    await _load(silent: true);
+    mostrarRegistroEditado();
   }
 
   Future<void> _editKitEmbalagem(Map<String, dynamic> row) async {
@@ -661,6 +669,20 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     await showPdfPreviewDialog(context, titulo: 'Ficha do kit', arquivo: 'kit_$nomeArquivo', build: build);
   }
 
+  /// Cabeçalho de seção fixo no topo enquanto a seção rola (com o fundo da
+  /// tela, para os cards passarem por baixo sem aparecer através dele).
+  Widget _cabecalhoFixo(BuildContext context, Widget header) {
+    return PinnedHeaderSliver(
+      child: ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: header,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -753,8 +775,17 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
                       ? _ErrorPanel(message: _error!, onRetry: _load)
-                      : ListView(
-                          children: [
+                      // Cada seção (Produtos / Embalagens) tem o cabeçalho fixo no
+                      // topo enquanto rola, para o botão Adicionar ficar sempre à mão.
+                      // Os cards de cada seção ficam numa coluna (e não lista
+                      // preguiçosa): todos ficam montados, para conseguir rolar até
+                      // o registro em destaque mesmo no fim (ex.: recém-adicionado).
+                      : CustomScrollView(
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
                              _KitHeaderCard(
                                kit: _kit ?? const {},
                                onEdit: _editKit,
@@ -765,7 +796,12 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                totalKit: totalKit,
                              ),
                             const SizedBox(height: AppSpacing.lg),
-                            _SectionHeader(
+                                ],
+                              ),
+                            ),
+                            SliverMainAxisGroup(
+                              slivers: [
+                            _cabecalhoFixo(context, _SectionHeader(
                               title: 'Produtos do Kit',
                               subtitle: produtosSubtitle,
                               titleTrailing: totalProdutosNoKit == null
@@ -779,8 +815,11 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                               primaryActionLabel: 'Adicionar',
                               primaryActionIcon: Icons.add_rounded,
                               onPrimaryAction: _addKitProduto,
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
+                            )),
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
                             if (_kitProdutos.isEmpty)
                               _EmptyInlineCard(message: 'Nenhum produto adicionado a este kit.')
                             else
@@ -850,7 +889,14 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                     ),
                                   ),
                             const SizedBox(height: AppSpacing.lg),
-                            _SectionHeader(
+                                ],
+                              ),
+                            ),
+                              ],
+                            ),
+                            SliverMainAxisGroup(
+                              slivers: [
+                            _cabecalhoFixo(context, _SectionHeader(
                               title: 'Embalagens do Kit',
                               subtitle: embalagensSubtitle,
                               titleTrailing: totalEmbalagensNoKit == null
@@ -864,8 +910,11 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                               primaryActionLabel: 'Adicionar',
                               primaryActionIcon: Icons.add_rounded,
                               onPrimaryAction: _addKitEmbalagem,
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
+                            )),
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
                             if (_kitEmbalagens.isEmpty)
                               _EmptyInlineCard(message: 'Nenhuma embalagem adicionada a este kit.')
                             else
@@ -890,6 +939,11 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                       onDelete: () => _deleteKitEmbalagem(row),
                                     ),
                                   ),
+                                ],
+                              ),
+                            ),
+                              ],
+                            ),
                           ],
                         ),
             ),
@@ -1190,6 +1244,10 @@ class _ProdutoMetrics {
   final double? precoVendaCalculado;
 }
 
+/// Recuo interno do card de produto/embalagem do kit: mais baixo que o
+/// padrão dos cards, para caberem mais registros na tela.
+const _kitChildCardPadding = EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12);
+
 class _KitChildCard extends StatelessWidget {
   const _KitChildCard({
     super.key,
@@ -1296,7 +1354,7 @@ class _KitChildCard extends StatelessWidget {
         duration: const Duration(milliseconds: 400),
         decoration: registroCardDecoration(context, destaque: destaque),
         child: Padding(
-          padding: AppSpacing.paddingLg,
+          padding: _kitChildCardPadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1338,7 +1396,7 @@ class _KitChildCard extends StatelessWidget {
       duration: const Duration(milliseconds: 400),
       decoration: registroCardDecoration(context, destaque: destaque),
       child: Padding(
-        padding: AppSpacing.paddingLg,
+        padding: _kitChildCardPadding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1351,7 +1409,7 @@ class _KitChildCard extends StatelessWidget {
                     border: Border.all(color: cs.secondary.withValues(alpha: 0.18)),
                   ),
                   child: Padding(
-                    padding: AppSpacing.paddingMd,
+                    padding: const EdgeInsets.all(10),
                     child: Icon(icon, color: cs.secondary),
                   ),
                 ),
@@ -1399,7 +1457,7 @@ class _KitChildCard extends StatelessWidget {
                           AppActionIconButton.delete(onPressed: onDelete),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
                       metrics,
                     ],
                   ),
@@ -1575,7 +1633,7 @@ class _InlineMetricPill extends StatelessWidget {
             : Border.all(color: cs.outline.withValues(alpha: 0.14)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
