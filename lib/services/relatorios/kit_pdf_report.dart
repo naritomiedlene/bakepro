@@ -18,6 +18,7 @@ class KitPdfLinha {
     required this.nome,
     this.classificacao,
     this.inativo = false,
+    this.qtdeDoces,
     this.totalProdutos,
     this.totalEmbalagem,
     this.valorTotal,
@@ -27,6 +28,8 @@ class KitPdfLinha {
   final String nome;
   final String? classificacao;
   final bool inativo;
+  /// Soma das quantidades dos produtos do kit (doces: bombom, macaron, biscoito...).
+  final num? qtdeDoces;
   /// Soma dos produtos do kit (valor de venda x quantidade).
   final num? totalProdutos;
   /// Embalagens acrescidas da taxa adm ("Valor total embalagem").
@@ -119,6 +122,7 @@ class KitPdfReport {
       headers: const [
         'Kit',
         'Classificação',
+        'Qtde doces',
         'Total de produtos',
         'Valor total embalagem',
         'Valor total do kit',
@@ -129,6 +133,7 @@ class KitPdfReport {
           [
             l.inativo ? '${l.nome} (inativo)' : l.nome,
             l.classificacao ?? '-',
+            l.qtdeDoces == null ? '-' : formatPtBrMoney(l.qtdeDoces!, decimalDigits: l.qtdeDoces! % 1 == 0 ? 0 : 2),
             money(l.totalProdutos),
             money(l.totalEmbalagem),
             money(l.valorTotal),

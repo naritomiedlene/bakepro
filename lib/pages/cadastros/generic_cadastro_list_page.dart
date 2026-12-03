@@ -1795,6 +1795,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           nome: (row['nome'] ?? '').toString().trim(),
           classificacao: classificacao is Map ? classificacao['nome']?.toString() : null,
           inativo: (row['status'] ?? '').toString().trim().toUpperCase() == 'I',
+          qtdeDoces: totals?.totalItens,
           totalProdutos: totals?.totalProdutos,
           totalEmbalagem: totals?.totalEmbalagensComTaxa,
           valorTotal: total,
