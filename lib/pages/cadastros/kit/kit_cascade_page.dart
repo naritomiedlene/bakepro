@@ -37,6 +37,9 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
   static String _idEmbalagem(Map<String, dynamic> row) => 'embalagem:${row['kitembalagemid']}';
 
   bool _loading = true;
+
+  /// Quantidade de imagens do catálogo do kit (null = ainda não contou/falhou).
+  int? _qtdImagens;
   String? _error;
   Map<String, dynamic>? _kit;
   List<Map<String, dynamic>> _kitProdutos = const [];
@@ -95,6 +98,20 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
   void initState() {
     super.initState();
     _load();
+    _contarImagens();
+  }
+
+  /// Conta as imagens do catálogo do kit, para o botão Imagens indicar se há
+  /// imagem carregada. Se falhar, o botão fica com o visual padrão.
+  Future<void> _contarImagens() async {
+    final kitId = widget.kitId;
+    if (kitId == null) return;
+    try {
+      final contagem = await CatalogoImagemService.kit.contarPorDono([kitId]);
+      if (mounted) setState(() => _qtdImagens = contagem[kitId] ?? 0);
+    } catch (e) {
+      debugPrint('Kit: contagem de imagens falhou: $e');
+    }
   }
 
   /// [silent]: recarga "no lugar" (sem o indicador de carregamento, que fazia
@@ -529,6 +546,8 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       empresaId: empresaId,
       nomeDono: (kit['nome'] ?? 'Kit').toString().trim(),
     );
+    // Pode ter adicionado/excluído imagens: atualiza o botão.
+    await _contarImagens();
   }
 
   /// Valor unitário de venda: total do kit sem taxas e preço praticado do Site
@@ -667,16 +686,34 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
               final estreito = _estreito(context);
               // Ações do topo. Celular: só os ícones, numa linha abaixo do
               // título (na mesma linha o nome do kit ficava quase todo cortado).
-              Widget acao(IconData icon, String label, VoidCallback? onPressed) => estreito
-                  ? IconButton.outlined(onPressed: onPressed, tooltip: label, icon: Icon(icon, color: cs.primary))
-                  : OutlinedButton.icon(
-                      onPressed: onPressed,
-                      icon: Icon(icon, color: cs.primary),
-                      label: Text(label, style: TextStyle(color: cs.primary)),
-                    );
+              Widget acao(IconData icon, String label, VoidCallback? onPressed, {Color? cor}) {
+                final c = cor ?? cs.primary;
+                return estreito
+                    ? IconButton.outlined(onPressed: onPressed, tooltip: label, icon: Icon(icon, color: c))
+                    : OutlinedButton.icon(
+                        onPressed: onPressed,
+                        icon: Icon(icon, color: c),
+                        label: Text(label, style: TextStyle(color: c)),
+                      );
+              }
+              // Imagens: com imagem, ícone cheio e a quantidade; sem imagem,
+              // âmbar e "Sem imagens" (como o botão de imagens da lista de Kit).
+              final qtdImagens = _qtdImagens;
+              final semImagens = qtdImagens == 0;
+              final rotuloImagens = qtdImagens == null || qtdImagens == 0
+                  ? (semImagens ? 'Sem imagens' : 'Imagens')
+                  : 'Imagens ($qtdImagens)';
+              final corSemImagens = Theme.of(context).brightness == Brightness.dark
+                  ? AppStatusColors.materiaisActionDark
+                  : AppStatusColors.materiaisActionLight;
               final acoes = [
                 // Imagens do catálogo do kit (ver, adicionar e excluir).
-                acao(Icons.photo_library_outlined, 'Imagens', _loading || _kit == null ? null : _abrirImagens),
+                acao(
+                  semImagens ? Icons.photo_library_outlined : Icons.photo_library_rounded,
+                  rotuloImagens,
+                  _loading || _kit == null ? null : _abrirImagens,
+                  cor: semImagens ? corSemImagens : null,
+                ),
                 // Valor unitário de venda do item (total do kit ÷ itens), por canal.
                 acao(Icons.pie_chart_outline_rounded, 'Valor unitário', _loading || _kit == null ? null : () => _abrirValorUnitario(totalKit)),
                 // PDF: ficha deste kit (produtos, embalagens e preços a publicar).

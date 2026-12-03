@@ -3440,6 +3440,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                       ? () => _alternarVirouItem(row)
                                       : null,
                                   onAbrirTela: widget.definition.keyName == 'receita' ? (rota) => _abrirTelaDaReceita(row, rota) : null,
+                                  onDestacar: () => _marcarRegistroEditado(row),
                                   onPrecoVenda: widget.definition.keyName == 'produto' && row['produtoid'] is num
                                       ? () => _editarPrecoVenda(row)
                                       : (widget.definition.keyName == 'kit' && row['kitid'] is num
@@ -5099,6 +5100,7 @@ class _RowCard extends StatelessWidget {
     this.onPdf,
     this.onVirouItem,
     this.onAbrirTela,
+    this.onDestacar,
     this.onPrecoVenda,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
@@ -5157,6 +5159,9 @@ class _RowCard extends StatelessWidget {
   /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
   /// deixando a receita em destaque na volta.
   final Future<void> Function(String rota)? onAbrirTela;
+
+  /// Deixa o registro em destaque (ex.: Kit ao abrir Imagens/Valor unitário).
+  final VoidCallback? onDestacar;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -5384,6 +5389,7 @@ class _RowCard extends StatelessWidget {
                             onPdf: onPdf,
                             onVirouItem: onVirouItem,
                             onAbrirTela: onAbrirTela,
+                            onDestacar: onDestacar,
                             onPrecoVenda: onPrecoVenda,
                             horizontal: true,
                             posicao: posicao,
@@ -5476,7 +5482,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5638,7 +5644,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -6174,6 +6180,7 @@ class _RowActions extends StatelessWidget {
     this.onPdf,
     this.onVirouItem,
     this.onAbrirTela,
+    this.onDestacar,
     this.onPrecoVenda,
     this.horizontal = true,
     this.posicao,
@@ -6200,6 +6207,9 @@ class _RowActions extends StatelessWidget {
   /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
   /// deixando a receita em destaque na volta.
   final Future<void> Function(String rota)? onAbrirTela;
+
+  /// Deixa o registro em destaque (ex.: Kit ao abrir Imagens/Valor unitário).
+  final VoidCallback? onDestacar;
 
   /// Produto: edita o preço de venda definido (grava em `produto.valorvenda`).
   final VoidCallback? onPrecoVenda;
@@ -6379,6 +6389,10 @@ class _RowActions extends StatelessWidget {
               final empresaRaw = row['empresaid'];
               final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
               if (empresaId == null) return;
+              // O destaque recria o card (muda a chave): guardar a recarga antes,
+              // pois o `context` deste botão não vale mais quando a janela fechar.
+              final recarregar = onRefreshRequested;
+              onDestacar?.call();
               await showCatalogoImagensSheet(
                 context,
                 service: imagensService,
@@ -6387,7 +6401,7 @@ class _RowActions extends StatelessWidget {
                 nomeDono: (row['nome'] ?? definition.title).toString().trim(),
               );
               // Pode ter adicionado/excluído imagens: atualiza o botão.
-              if (context.mounted) onRefreshRequested?.call();
+              recarregar?.call();
             },
           )
         : null;
@@ -6406,6 +6420,9 @@ class _RowActions extends StatelessWidget {
                 debugPrint('Kit valor unitario: loadTotals failed kitId=$kitId: $e');
               }
               if (!context.mounted) return;
+              // Destaque só agora: ele recria o card, e o `context` deste botão
+              // deixaria de valer durante o carregamento acima.
+              onDestacar?.call();
               await showKitValorUnitarioSheet(
                 context,
                 kitId: kitId.toInt(),
