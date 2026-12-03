@@ -24,6 +24,7 @@ class ReceitaPdfDados {
     this.qtdReceita,
     this.unidade,
     this.inativa = false,
+    this.virouItem = false,
     this.ingredientes = const [],
     this.materiais = const [],
   });
@@ -33,6 +34,9 @@ class ReceitaPdfDados {
   final num? qtdReceita;
   final String? unidade;
   final bool inativa;
+
+  /// Receita marcada como "Virou item" (`receita.virouitem`).
+  final bool virouItem;
   final List<ReceitaPdfItem> ingredientes;
   final List<ReceitaPdfItem> materiais;
 
@@ -52,7 +56,7 @@ class ReceitaPdfReport {
     const itemSelect = 'item:itemid(nome,custounitario,unidade:unidadeid(unidade))';
 
     final results = await Future.wait([
-      client.from('receita').select('receitaid,nome,descricao,qtdreceita,status,unidade:unidadeid(unidade)').inFilter('receitaid', receitaIds),
+      client.from('receita').select('receitaid,nome,descricao,qtdreceita,status,virouitem,unidade:unidadeid(unidade)').inFilter('receitaid', receitaIds),
       client.from('ingrediente').select('receitaid,quantidadegrama,custoingrediente,$itemSelect').inFilter('receitaid', receitaIds),
       client.from('material').select('receitaid,quantidade,customaterial,$itemSelect').inFilter('receitaid', receitaIds),
     ]);
@@ -80,6 +84,7 @@ class ReceitaPdfReport {
         qtdReceita: parsePtBrNumber(r['qtdreceita']),
         unidade: _rel(r['unidade'], 'unidade'),
         inativa: (r['status'] ?? '').toString().trim().toUpperCase() == 'I',
+        virouItem: r['virouitem'] == true,
         ingredientes: itensDa(id, ingredientes, 'quantidadegrama', 'custoingrediente'),
         materiais: itensDa(id, materiais, 'quantidade', 'customaterial'),
       ));
@@ -159,6 +164,7 @@ class ReceitaPdfReport {
     required PdfPageFormat format,
     required String empresa,
     String filtroNome = '',
+    String filtroVirouItem = '',
     required List<ReceitaPdfDados> receitas,
   }) {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
@@ -216,6 +222,7 @@ class ReceitaPdfReport {
         [
           'Empresa: $empresa',
           if (filtroNome.trim().isNotEmpty) 'Filtro: ${filtroNome.trim()}',
+          if (filtroVirouItem.isNotEmpty) 'Virou item: $filtroVirouItem',
           'Receitas: ${receitas.length}',
           'Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
         ].join('   |   '),
@@ -237,6 +244,90 @@ class ReceitaPdfReport {
             secao('Materiais', r.materiais, r.custoMateriais, 'Nenhum material cadastrado.'),
           ],
       ],
+    );
+  }
+
+  /// Planilha "Receitas": uma linha por receita, com rendimento, custos,
+  /// situação e se virou item (receitas filtradas na lista).
+  static Future<Uint8List> planilha({
+    required PdfPageFormat format,
+    required String empresa,
+    String filtroNome = '',
+    String filtroVirouItem = '',
+    required List<ReceitaPdfDados> receitas,
+  }) {
+    String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
+    String rendimento(ReceitaPdfDados r) {
+      final partes = [if (r.qtdReceita != null) qtdeTexto(r.qtdReceita), if (r.unidade != null) r.unidade!];
+      return partes.isEmpty ? '-' : partes.join(' ');
+    }
+
+    String custoPorUnidade(ReceitaPdfDados r) {
+      final q = r.qtdReceita;
+      if (q == null || q == 0) return '-';
+      return formatPtBrCurrency(r.custoTotal / q, decimalDigits: 4);
+    }
+
+    final marcadas = receitas.where((r) => r.virouItem).length;
+    return RelatorioPdfBase.gerarTabela(
+      format: format,
+      titulo: 'Planilha de receitas',
+      infoLinhas: [
+        [
+          'Empresa: $empresa',
+          if (filtroNome.trim().isNotEmpty) 'Filtro: ${filtroNome.trim()}',
+          if (filtroVirouItem.isNotEmpty) 'Virou item: $filtroVirouItem',
+          'Receitas: ${receitas.length}',
+          'Viraram item: $marcadas',
+          'Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
+        ].join('   |   '),
+      ],
+      headers: const [
+        'Código',
+        'Receita',
+        'Descrição',
+        'Rendimento',
+        'Ingred.',
+        'Custo ingredientes',
+        'Mat.',
+        'Custo materiais',
+        'Custo total',
+        'Custo / un.',
+        'Situação',
+        'Virou item',
+      ],
+      data: [
+        for (final r in receitas)
+          [
+            r.receitaId?.toString() ?? '-',
+            r.nome.isEmpty ? '(sem nome)' : r.nome,
+            r.descricao ?? '-',
+            rendimento(r),
+            '${r.ingredientes.length}',
+            money(r.custoIngredientes),
+            '${r.materiais.length}',
+            money(r.custoMateriais),
+            money(r.custoTotal),
+            custoPorUnidade(r),
+            r.inativa ? 'Inativa' : 'Ativa',
+            r.virouItem ? 'Sim' : 'Não',
+          ],
+      ],
+      colunasEsquerda: const {0, 1, 2, 3, 10, 11},
+      larguras: {
+        0: const pw.FlexColumnWidth(0.7),
+        1: const pw.FlexColumnWidth(2.6),
+        2: const pw.FlexColumnWidth(2.0),
+        3: const pw.FlexColumnWidth(1.1),
+        4: const pw.FlexColumnWidth(0.75),
+        5: const pw.FlexColumnWidth(1.25),
+        6: const pw.FlexColumnWidth(0.6),
+        10: const pw.FlexColumnWidth(0.8),
+        11: const pw.FlexColumnWidth(0.8),
+      },
+      mensagemVazio: 'Nenhuma receita encontrada para o filtro selecionado.',
+      notaFinal: 'Ingred./Mat. = quantidade de ingredientes e de materiais da receita. '
+          'Custo / un. = custo total ÷ rendimento da receita.',
     );
   }
 

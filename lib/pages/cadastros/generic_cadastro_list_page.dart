@@ -44,6 +44,10 @@ const _filtroSemBordaDecoration = InputDecoration(
   focusedBorder: InputBorder.none,
   disabledBorder: InputBorder.none,
   contentPadding: EdgeInsets.symmetric(vertical: 12),
+  // A seta usa por padrão uma área de 48px de altura, maior que o texto
+  // (44px); a sobra ia para baixo e o valor escolhido ficava ~2px acima do
+  // rótulo ao lado ("Origem:", "Tipo:" etc.). Sem altura mínima, alinham.
+  suffixIconConstraints: BoxConstraints(minWidth: 40),
 );
 
 class GenericCadastroListPage extends StatefulWidget {
@@ -122,6 +126,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
   final TextEditingController _receitaSearchController = TextEditingController();
   String _receitaSearchQuery = '';
+
+  /// Receita: filtro "Virou item" (null = todas, true = viraram, false = não viraram).
+  bool? _receitaVirouItemFiltro;
 
   final TextEditingController _produtoSearchController = TextEditingController();
   String _produtoSearchQuery = '';
@@ -1067,12 +1074,17 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
 
     final palavras = _palavrasDaBusca(_receitaSearchQuery);
-    if (palavras.isEmpty) {
+    final virouItem = _receitaVirouItemFiltro;
+    if (palavras.isEmpty && virouItem == null) {
       _filteredRows = _rows;
       return;
     }
 
-    _filteredRows = _rows.where((row) => _nomeBate(row['nome'], palavras)).toList(growable: false);
+    _filteredRows = _rows
+        .where((row) =>
+            (palavras.isEmpty || _nomeBate(row['nome'], palavras)) &&
+            (virouItem == null || _receitaVirouItem(row) == virouItem))
+        .toList(growable: false);
   }
 
   void _applyProdutoFilter() {
@@ -1773,9 +1785,62 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   /// Acima desta quantidade de receitas, o PDF pede confirmação antes de gerar.
   static const int _receitaPdfLimiteSemAviso = 10;
 
-  Future<void> _openReceitaPdf(List<int> receitaIds, {String filtroNome = ''}) async {
+  Future<void> _openReceitaPdf(List<int> receitaIds, {String filtroNome = '', String filtroVirouItem = '', bool escolherTipo = false}) async {
     final empresa = context.read<AppSessionController>().empresaLabel;
     final ids = List<int>.from(receitaIds);
+
+    // Botão PDF da lista: escolher entre a planilha (uma linha por receita) e o
+    // relatório com ingredientes e materiais de cada receita.
+    if (escolherTipo) {
+      final planilha = await showDialog<bool>(
+        context: context,
+        builder: (ctx) {
+          final cs = Theme.of(ctx).colorScheme;
+          Widget opcao(bool valor, IconData icon, String titulo, String descricao) => ListTile(
+                leading: Icon(icon, color: cs.primary),
+                title: Text(titulo),
+                subtitle: Text(descricao),
+                onTap: () => Navigator.of(ctx).pop(valor),
+              );
+          return AlertDialog(
+            icon: const Icon(Icons.picture_as_pdf_rounded),
+            title: Text(ids.length == 1 ? 'PDF da receita' : 'PDF de ${ids.length} receitas'),
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  opcao(true, Icons.table_chart_outlined, 'Planilha de receitas',
+                      'Uma linha por receita: rendimento, custos, situação e se virou item.'),
+                  opcao(false, Icons.list_alt_rounded, 'Relatório completo',
+                      'Cada receita com seus ingredientes e materiais.'),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+            ],
+          );
+        },
+      );
+      if (planilha == null || !mounted) return;
+      if (planilha) {
+        await _showPdfPreview(
+          titulo: 'Planilha de receitas',
+          arquivo: 'receitas_planilha',
+          build: (format) async => ReceitaPdfReport.planilha(
+            format: format,
+            empresa: empresa,
+            filtroNome: filtroNome,
+            filtroVirouItem: filtroVirouItem,
+            receitas: await ReceitaPdfReport.carregar(ids),
+          ),
+        );
+        return;
+      }
+    }
+
     // Muitas receitas (lista sem filtro): confirmar antes, pois o PDF fica
     // longo (cerca de meia página por receita) e demora a montar.
     if (ids.length > _receitaPdfLimiteSemAviso) {
@@ -1804,6 +1869,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         format: format,
         empresa: empresa,
         filtroNome: filtroNome,
+        filtroVirouItem: filtroVirouItem,
         receitas: await ReceitaPdfReport.carregar(ids),
       ),
     );
@@ -2146,7 +2212,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     try {
       await SupabaseConfig.client.from('receita').update({'virouitem': novo}).eq('receitaid', receitaId);
       if (!mounted) return;
-      setState(() => row['virouitem'] = novo);
+      setState(() {
+        row['virouitem'] = novo;
+        _applyReceitaFilter();
+      });
       messenger.showSnackBar(SnackBar(
         content: Text(novo ? 'Receita "$nome" marcada como "Virou item".' : 'Receita "$nome" não está mais como "Virou item".'),
       ));
@@ -2734,6 +2803,47 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ),
           );
 
+    // Receita: filtro "Virou item" — Sim, Não ou TODAS (sem filtro).
+    final receitaVirouItemFilterField = (!isReceita || _contextReceitaId != null)
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(AppRadius.xl),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(Icons.published_with_changes_rounded, size: 18, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Text('Virou item:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SearchableSelectField<bool?>(
+                        decoration: _filtroSemBordaDecoration,
+                        hint: 'TODAS',
+                        value: _receitaVirouItemFiltro,
+                        options: const [
+                          SearchableOption<bool?>(value: null, label: 'TODAS'),
+                          SearchableOption<bool?>(value: true, label: 'Sim'),
+                          SearchableOption<bool?>(value: false, label: 'Não'),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _receitaVirouItemFiltro = v;
+                          _applyReceitaFilter();
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
     // Marca: filtro pelo nome (mesmo visual do filtro de produtos/itens).
     final marcaFilterField = !isMarca
         ? const SizedBox.shrink()
@@ -3210,6 +3320,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                               : () => _openReceitaPdf(
                                     [for (final r in visibleRows) (r['receitaid'] as num?)?.toInt()].whereType<int>().toList(),
                                     filtroNome: _receitaSearchQuery,
+                                    filtroVirouItem: switch (_receitaVirouItemFiltro) { true => 'Sim', false => 'Não', null => '' },
+                                    escolherTipo: true,
                                   ),
                           icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
                           label: Text('PDF', style: TextStyle(color: cs.primary)),
@@ -3235,6 +3347,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ],
             const SizedBox(height: AppSpacing.sm),
             receitaFilterField,
+            receitaVirouItemFilterField,
             produtoFilterField,
             produtoCategoriaFilterField,
             itemFilterField,
