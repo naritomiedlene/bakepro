@@ -37,6 +37,13 @@ mixin RegistroDestaqueMixin<T extends StatefulWidget> on State<T> {
 
   bool registroEmDestaque(Object? id) => id != null && id == _registroEmDestaqueId;
 
+  /// Registro em destaque no momento (null = nenhum).
+  Object? get registroEmDestaqueId => _registroEmDestaqueId;
+
+  /// Contexto do card do último registro editado (null se não estiver montado),
+  /// para telas que precisam rolar até ele por conta própria.
+  BuildContext? get contextoRegistroEditado => _registroEditadoKey.currentContext;
+
   /// Chave do card do registro [id] (só o último editado recebe chave).
   Key? chaveDoRegistro(Object? id) => id != null && id == _ultimoRegistroEditadoId ? _registroEditadoKey : null;
 

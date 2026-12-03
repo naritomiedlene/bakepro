@@ -1415,7 +1415,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       return;
     }
 
-    final rows = await SupabaseService.select(
+    var rows = await SupabaseService.select(
       fk.table,
       select: select,
       filters: filters.isEmpty ? null : filters,
@@ -1424,8 +1424,55 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       limit: 500,
     );
 
+    // Produtos/Embalagens do Kit: não exibir o que já está no kit (na edição,
+    // mantém o registro atual). A repetição também é barrada no salvamento.
+    final repetidoKit = _colunaRepetidaNoKit;
+    if (repetidoKit != null && f.column == repetidoKit) {
+      final jaNoKit = await _idsJaNoKit(repetidoKit);
+      final atual = int.tryParse(_ctrls[repetidoKit]?.text.trim() ?? '');
+      if (atual != null) jaNoKit.remove(atual);
+      if (jaNoKit.isNotEmpty) {
+        rows = rows.where((r) {
+          final id = r[fk.idColumn];
+          return !(id is num && jaNoKit.contains(id.toInt()));
+        }).toList();
+      }
+    }
+
     if (!mounted) return;
     setState(() => _fkOptions[f.column] = rows);
+  }
+
+  /// Coluna que não pode se repetir dentro do mesmo kit (produto em
+  /// kitproduto, item em kitembalagem); null nos demais cadastros.
+  String? get _colunaRepetidaNoKit => switch (widget.definition.keyName) {
+        'kitproduto' => 'produtoid',
+        'kitembalagem' => 'itemid',
+        _ => null,
+      };
+
+  int? get _kitIdDoFormulario {
+    final raw = widget.forcedValues?['kitid'] ?? _ctrls['kitid']?.text.trim() ?? widget.initialRow?['kitid'];
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw?.toString() ?? '');
+  }
+
+  /// Ids (de [coluna]) já usados no kit do formulário, exceto o próprio registro em edição.
+  Future<Set<int>> _idsJaNoKit(String coluna) async {
+    final kitId = _kitIdDoFormulario;
+    if (kitId == null) return <int>{};
+    final idColumn = widget.definition.idColumn;
+    final rows = await SupabaseService.select(
+      widget.definition.table,
+      select: '$idColumn,$coluna',
+      filters: {'kitid': kitId},
+      limit: 1000,
+    );
+    final atualId = widget.initialRow?[idColumn]?.toString();
+    return {
+      for (final r in rows)
+        if (r[coluna] is num && r[idColumn]?.toString() != atualId) (r[coluna] as num).toInt(),
+    };
   }
 
   /// FKs que permitem cadastrar o registro referenciado sem sair do formulário,
@@ -3073,6 +3120,20 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
             // deixe o BD rejeitar caso exista constraint.
             debugPrint('Failed to pre-check delivery.nome uniqueness: $e');
           }
+        }
+      }
+
+      // Produtos/Embalagens do Kit: o mesmo produto/embalagem não pode entrar
+      // duas vezes no mesmo kit (ajuste a quantidade do registro existente).
+      final repetidoKit = _colunaRepetidaNoKit;
+      if (repetidoKit != null) {
+        final escolhido = data[repetidoKit];
+        final escolhidoId = escolhido is num ? escolhido.toInt() : int.tryParse(escolhido?.toString() ?? '');
+        if (escolhidoId != null && (await _idsJaNoKit(repetidoKit)).contains(escolhidoId)) {
+          _failSave(repetidoKit == 'produtoid'
+              ? 'Este produto já está no kit. Edite o registro existente para alterar a quantidade.'
+              : 'Esta embalagem já está no kit. Edite o registro existente para alterar a quantidade.');
+          return;
         }
       }
 

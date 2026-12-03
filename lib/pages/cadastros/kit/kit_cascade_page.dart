@@ -398,7 +398,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     // Produto recém-adicionado fica em destaque (como na edição).
     if (res is Map<String, dynamic> && res['kitprodutoid'] != null) marcarRegistroEditado(_idProduto(res));
     await _load(silent: true);
-    mostrarRegistroEditado();
+    _mostrarRegistroNoKit();
   }
 
   Future<void> _editKitProduto(Map<String, dynamic> row) async {
@@ -422,7 +422,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       ),
     );
     if (ok == true) await _load(silent: true);
-    mostrarRegistroEditado();
+    _mostrarRegistroNoKit();
   }
 
   Future<void> _deleteKitProduto(Map<String, dynamic> row) async {
@@ -479,7 +479,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     // Embalagem recém-adicionada fica em destaque (como na edição).
     if (res is Map<String, dynamic> && res['kitembalagemid'] != null) marcarRegistroEditado(_idEmbalagem(res));
     await _load(silent: true);
-    mostrarRegistroEditado();
+    _mostrarRegistroNoKit();
   }
 
   Future<void> _editKitEmbalagem(Map<String, dynamic> row) async {
@@ -503,7 +503,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       ),
     );
     if (ok == true) await _load(silent: true);
-    mostrarRegistroEditado();
+    _mostrarRegistroNoKit();
   }
 
   Future<void> _deleteKitEmbalagem(Map<String, dynamic> row) async {
@@ -669,11 +669,61 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
     await showPdfPreviewDialog(context, titulo: 'Ficha do kit', arquivo: 'kit_$nomeArquivo', build: build);
   }
 
+  final ScrollController _rolagem = ScrollController();
+  final GlobalKey _rolagemKey = GlobalKey(debugLabel: 'kitRolagem');
+  final GlobalKey _cabecalhoProdutosKey = GlobalKey(debugLabel: 'kitCabecalhoProdutos');
+  final GlobalKey _cabecalhoEmbalagensKey = GlobalKey(debugLabel: 'kitCabecalhoEmbalagens');
+
+  @override
+  void dispose() {
+    _rolagem.dispose();
+    super.dispose();
+  }
+
+  /// Rola até o card do registro em destaque (editado ou recém-adicionado) se
+  /// ele não estiver todo visível. O Scrollable.ensureVisible não calcula
+  /// certo dentro das seções com cabeçalho fixo (SliverMainAxisGroup) e deixava
+  /// o card cortado no rodapé; aqui a posição é medida e o cabeçalho fixo da
+  /// seção é descontado no topo.
+  void _mostrarRegistroNoKit() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_rolagem.hasClients || registroEmDestaqueId == null) return;
+      final card = contextoRegistroEditado?.findRenderObject();
+      final area = _rolagemKey.currentContext?.findRenderObject();
+      if (card is! RenderBox || area is! RenderBox || !card.attached || !area.attached) return;
+
+      final topo = card.localToGlobal(Offset.zero, ancestor: area).dy;
+      final base = topo + card.size.height;
+      final altura = area.size.height;
+      final cabecalhoKey = registroEmDestaqueId.toString().startsWith('embalagem:') ? _cabecalhoEmbalagensKey : _cabecalhoProdutosKey;
+      final cabecalho = cabecalhoKey.currentContext?.findRenderObject();
+      final alturaCabecalho = cabecalho is RenderBox && cabecalho.hasSize ? cabecalho.size.height : 0.0;
+
+      const folga = AppSpacing.sm;
+      double delta = 0;
+      if (base > altura - folga) {
+        // Cortado embaixo: rola até a base aparecer (sem esconder o topo).
+        delta = base - altura + folga;
+        final limite = topo - alturaCabecalho - folga;
+        if (delta > limite) delta = limite;
+      } else if (topo < alturaCabecalho + folga) {
+        // Escondido em cima (atrás do cabeçalho fixo).
+        delta = topo - alturaCabecalho - folga;
+      }
+      if (delta.abs() < 1) return;
+
+      final pos = _rolagem.position;
+      final destino = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      _rolagem.animateTo(destino, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    });
+  }
+
   /// Cabeçalho de seção fixo no topo enquanto a seção rola (com o fundo da
   /// tela, para os cards passarem por baixo sem aparecer através dele).
-  Widget _cabecalhoFixo(BuildContext context, Widget header) {
+  Widget _cabecalhoFixo(BuildContext context, GlobalKey key, Widget header) {
     return PinnedHeaderSliver(
       child: ColoredBox(
+        key: key,
         color: Theme.of(context).scaffoldBackgroundColor,
         child: Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -781,6 +831,8 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                       // preguiçosa): todos ficam montados, para conseguir rolar até
                       // o registro em destaque mesmo no fim (ex.: recém-adicionado).
                       : CustomScrollView(
+                          key: _rolagemKey,
+                          controller: _rolagem,
                           slivers: [
                             SliverToBoxAdapter(
                               child: Column(
@@ -801,7 +853,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                             ),
                             SliverMainAxisGroup(
                               slivers: [
-                            _cabecalhoFixo(context, _SectionHeader(
+                            _cabecalhoFixo(context, _cabecalhoProdutosKey, _SectionHeader(
                               title: 'Produtos do Kit',
                               subtitle: produtosSubtitle,
                               titleTrailing: totalProdutosNoKit == null
@@ -896,7 +948,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                             ),
                             SliverMainAxisGroup(
                               slivers: [
-                            _cabecalhoFixo(context, _SectionHeader(
+                            _cabecalhoFixo(context, _cabecalhoEmbalagensKey, _SectionHeader(
                               title: 'Embalagens do Kit',
                               subtitle: embalagensSubtitle,
                               titleTrailing: totalEmbalagensNoKit == null
