@@ -565,7 +565,7 @@ class _ReceitaCascadePanelState extends State<ReceitaCascadePanel> {
       );
       final mat = await SupabaseService.select(
         'material',
-        select: 'materialid,receitaid,itemid,quantidade, item:itemid(nome)',
+        select: 'materialid,receitaid,itemid,quantidade, item:itemid(nome, unidade:unidadeid(unidade))',
         filters: {'receitaid': widget.receitaId},
         orderBy: 'materialid',
         ascending: true,
@@ -799,7 +799,11 @@ class _ReceitaCascadePanelState extends State<ReceitaCascadePanel> {
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: _MiniRowCard(
                       title: ((r['item'] as Map?)?['nome'] ?? r['itemid'] ?? 'Item').toString(),
-                      subtitle: r['quantidade'] == null ? 'Qtd: —' : 'Qtd: ${r['quantidade']}',
+                      subtitle: () {
+                        final unidade = (((r['item'] as Map?)?['unidade']) as Map?)?['unidade']?.toString().trim();
+                        final rotulo = (unidade == null || unidade.isEmpty) ? 'Qtd' : 'Qtd ($unidade)';
+                        return r['quantidade'] == null ? '$rotulo: —' : '$rotulo: ${r['quantidade']}';
+                      }(),
                       onEdit: null,
                       onDelete: null,
                     ),

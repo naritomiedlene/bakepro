@@ -774,7 +774,7 @@ class Cadastros {
           required: true,
           fk: CadastroForeignKey(table: 'item', idColumn: 'itemid', labelColumn: 'nome', scopedByEmpresa: true),
         ),
-        CadastroField(column: 'quantidade', label: 'Quantidade em unidade', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'quantidade', label: 'Quantidade', type: CadastroFieldType.number, required: true),
       ],
     ),
     CadastroDefinition(

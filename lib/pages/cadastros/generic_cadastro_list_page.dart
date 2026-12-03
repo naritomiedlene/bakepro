@@ -3966,7 +3966,8 @@ class _IngredienteInlineCostsRow extends StatelessWidget {
             children: [
               _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtde', value: '$qtyTxt$unitSuffix', colorScheme: cs),
               const SizedBox(width: 8),
-              _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: custoUnitTxt, colorScheme: cs, calculated: true),
+              // Custo por unidade de uso do item (ex.: "R$ 0,0090/g").
+              _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: (custoUnit == null || unitSuffix.isEmpty) ? custoUnitTxt : '$custoUnitTxt/${unitSuffix.trim()}', colorScheme: cs, calculated: true),
               const SizedBox(width: 8),
               _InlineInfoPill(icon: Icons.summarize_rounded, label: 'Custo na receita', value: custoIngTxt, colorScheme: cs, calculated: true),
             ],
@@ -4054,7 +4055,8 @@ class _MaterialInlineCostsRow extends StatelessWidget {
             children: [
               _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtde', value: '$qtyTxt$unitSuffix', colorScheme: cs),
               const SizedBox(width: 8),
-              _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: custoUnitTxt, colorScheme: cs, calculated: true),
+              // Custo por unidade de uso do item (ex.: "R$ 0,0090/g").
+              _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: (custoUnit == null || unitSuffix.isEmpty) ? custoUnitTxt : '$custoUnitTxt/${unitSuffix.trim()}', colorScheme: cs, calculated: true),
               const SizedBox(width: 8),
               _InlineInfoPill(icon: Icons.summarize_rounded, label: 'Custo na receita', value: custoMatTxt, colorScheme: cs, calculated: true),
             ],

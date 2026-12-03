@@ -1233,8 +1233,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       select = '${fk.idColumn},${fk.labelColumn}, unidade:unidadeid(unidade)';
     }
 
-    // Ingrediente -> Item: unidade de uso do item, para o rótulo da Quantidade.
-    if (widget.definition.keyName == 'ingrediente' && f.column == 'itemid' && fk.table == 'item') {
+    // Ingrediente/Material -> Item: unidade de uso do item, para o rótulo da Quantidade.
+    if ((widget.definition.keyName == 'ingrediente' || widget.definition.keyName == 'material') &&
+        f.column == 'itemid' &&
+        fk.table == 'item') {
       select = '${fk.idColumn},${fk.labelColumn}, unidade:unidadeid(unidade)';
     }
 
@@ -1702,9 +1704,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     return (unidade == null || unidade.isEmpty) ? null : unidade;
   }
 
-  /// Ingrediente: unidade de uso do item selecionado (ex.: "g", "unid").
-  String? _ingredienteUnidade() {
-    if (widget.definition.keyName != 'ingrediente') return null;
+  /// Ingrediente/Material: unidade de uso do item selecionado (ex.: "g", "unid").
+  String? _receitaItemUnidade() {
+    final key = widget.definition.keyName;
+    if (key != 'ingrediente' && key != 'material') return null;
     final id = num.tryParse(_ctrls['itemid']?.text.trim() ?? '');
     if (id == null) return null;
     for (final r in _fkOptions['itemid'] ?? const <Map<String, dynamic>>[]) {
@@ -2237,10 +2240,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                         final base = unidade == null ? f.label : '${f.label} ($unidade)';
                         return f.required ? '$base *' : base;
                       }()
-                : (widget.definition.keyName == 'ingrediente' && f.column == 'quantidadegrama')
+                : ((widget.definition.keyName == 'ingrediente' && f.column == 'quantidadegrama') ||
+                        (widget.definition.keyName == 'material' && f.column == 'quantidade'))
                     ? () {
                         // Unidade de uso do item selecionado (ex.: "Quantidade (g)").
-                        final unidade = _ingredienteUnidade();
+                        final unidade = _receitaItemUnidade();
                         final base = unidade == null ? f.label : '${f.label} ($unidade)';
                         return f.required ? '$base *' : base;
                       }()
