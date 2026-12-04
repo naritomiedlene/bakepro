@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bakepro/components/observacao_dialog.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
@@ -1471,9 +1472,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       return '$base, unidade:unidadeid(unidade)';
     }
 
-    // Ingrediente/Material -> Item: unidade de uso do item, para o rótulo da Quantidade.
+    // Ingrediente/Material -> Item: unidade de uso do item, para o rótulo da
+    // Quantidade, e a observação do item, exibida abaixo do combo.
     if ((key == 'ingrediente' || key == 'material') && f.column == 'itemid' && fk.table == 'item') {
-      return '$base, unidade:unidadeid(unidade)';
+      return '$base, obs, unidade:unidadeid(unidade)';
     }
 
     // KitEmbalagem -> Item: unidade e custo unitário da embalagem, para o
@@ -1784,20 +1786,55 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     return (unidade == null || unidade.isEmpty) ? null : unidade;
   }
 
-  /// Ingrediente/Material: unidade de uso do item selecionado (ex.: "g", "unid").
-  String? _receitaItemUnidade() {
+  /// Ingrediente/Material: item selecionado no combo (com unidade e observação).
+  Map<String, dynamic>? _receitaItemSelecionado() {
     final key = widget.definition.keyName;
     if (key != 'ingrediente' && key != 'material') return null;
     final id = num.tryParse(_ctrls['itemid']?.text.trim() ?? '');
     if (id == null) return null;
     for (final r in _fkOptions['itemid'] ?? const <Map<String, dynamic>>[]) {
       final rid = r['itemid'];
-      if (rid is num && rid == id) {
-        final unidade = (r['unidade'] as Map?)?['unidade']?.toString().trim();
-        return (unidade == null || unidade.isEmpty) ? null : unidade;
-      }
+      if (rid is num && rid == id) return r;
     }
     return null;
+  }
+
+  /// Ingrediente/Material: unidade de uso do item selecionado (ex.: "g", "unid").
+  String? _receitaItemUnidade() {
+    final unidade = (_receitaItemSelecionado()?['unidade'] as Map?)?['unidade']?.toString().trim();
+    return (unidade == null || unidade.isEmpty) ? null : unidade;
+  }
+
+  /// Ingrediente/Material: observação do item selecionado, abaixo do combo
+  /// (mesmo estilo da observação nos cards da lista de itens).
+  Widget _buildReceitaItemObservacao(BuildContext context, String obs) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.sticky_note_2_outlined, size: 16, color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              obs,
+              softWrap: true,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Linha da Quantidade da embalagem: campo + card com o custo unitário da
@@ -2786,6 +2823,16 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           'quantidade' when widget.definition.keyName == 'kitembalagem' => _buildKitEmbalagemQuantidadeRow(context, f),
           _ => _buildField(context, f),
         });
+
+        // Ingrediente/Material: observação do item escolhido, se houver.
+        if (f.column == 'itemid') {
+          final item = _receitaItemSelecionado();
+          final obs = item == null ? null : observacaoDe(item);
+          if (obs != null) {
+            children.add(const SizedBox(height: AppSpacing.sm));
+            children.add(_buildReceitaItemObservacao(context, obs));
+          }
+        }
 
         // Despesa Variável: após selecionar o Item, exibir detalhes derivados.
         if (_isDespesaVariavel && f.column == 'itemid') {
