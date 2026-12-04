@@ -5038,8 +5038,9 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
 /// Descrição completa (kit/produto) em um card abaixo do nome: quebra em várias
 /// linhas e mantém as quebras de linha digitadas.
 class _DescricaoChip extends StatelessWidget {
-  const _DescricaoChip({required this.texto});
+  const _DescricaoChip({required this.texto, this.icon = Icons.inventory_2_rounded});
   final String? texto;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -5059,7 +5060,7 @@ class _DescricaoChip extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(Icons.inventory_2_rounded, size: 16, color: cs.onSurfaceVariant),
+            child: Icon(icon, size: 16, color: cs.onSurfaceVariant),
           ),
           const SizedBox(width: 8),
           Flexible(
@@ -5942,6 +5943,13 @@ class _RowCard extends StatelessWidget {
                   ]
                   else if (isDespesaVariavel)
                     const SizedBox.shrink()
+                  else if (isItem)
+                    // Item: observação abaixo dos cards — só quando cadastrada.
+                    if (observacaoDe(row) case final obsItem?) ...[
+                      const SizedBox(height: 2),
+                      _DescricaoChip(texto: obsItem, icon: Icons.sticky_note_2_outlined),
+                    ] else
+                      const SizedBox.shrink()
                   else if (isReceita)
                     // Receita: totais (no celular; em tela larga já estão ao lado
                     // dos botões) e depois a descrição — só quando cadastrada.
