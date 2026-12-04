@@ -16,6 +16,7 @@ import 'package:bakepro/services/relatorios/item_pdf_report.dart';
 import 'package:bakepro/services/relatorios/item_uso_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
+import 'package:bakepro/services/relatorios/receita_uso_pdf_report.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
@@ -1988,6 +1989,58 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     );
   }
 
+  /// Botão PDF do card da receita: escolher entre o relatório da receita
+  /// (ingredientes e materiais) e os produtos que usam a receita.
+  Future<void> _openReceitaCardPdf(Map<String, dynamic> row) async {
+    final receitaId = (row['receitaid'] as num).toInt();
+    final produtos = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        Widget opcao(bool valor, IconData icon, String titulo, String descricao) => ListTile(
+              leading: Icon(icon, color: cs.primary),
+              title: Text(titulo),
+              subtitle: Text(descricao),
+              onTap: () => Navigator.of(ctx).pop(valor),
+            );
+        return AlertDialog(
+          icon: const Icon(Icons.picture_as_pdf_rounded),
+          title: const Text('PDF da receita'),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                opcao(false, Icons.list_alt_rounded, 'Relatório da receita', 'Ingredientes, materiais e custos da receita.'),
+                opcao(true, Icons.local_offer_rounded, 'Produtos que usam a receita',
+                    'Em quais produtos a receita é usada e a quantidade em cada um.'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+          ],
+        );
+      },
+    );
+    if (produtos == null || !mounted) return;
+    if (!produtos) return _openReceitaPdf([receitaId]);
+
+    final session = context.read<AppSessionController>();
+    final empresaRaw = row['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
+    await _showPdfPreview(
+      titulo: 'Uso da receita nos produtos',
+      arquivo: 'receita_${receitaId}_produtos',
+      build: (format) async => ReceitaUsoPdfReport.build(
+        format: format,
+        empresa: session.empresaLabel,
+        dados: await ReceitaUsoPdfReport.carregar(receitaId, empresaId: empresaId),
+      ),
+    );
+  }
+
   /// Item: PDF com as receitas em que o item é usado (ingrediente ou material
   /// de preparo) e a quantidade usada em cada uma.
   Future<void> _openItemUsoPdf(Map<String, dynamic> row) async {
@@ -3544,7 +3597,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onRefreshRequested: _reloadSilently,
                                   onCopy: widget.definition.keyName == 'receita' && canCreate ? () => _copiarReceita(row) : null,
                                   onPdf: widget.definition.keyName == 'receita' && row['receitaid'] is num
-                                      ? () => _openReceitaPdf([(row['receitaid'] as num).toInt()])
+                                      ? () => _openReceitaCardPdf(row)
                                       : widget.definition.keyName == 'item' && row['itemid'] is num
                                           ? () => _openItemUsoPdf(row)
                                           : null,
@@ -6437,7 +6490,7 @@ class _RowActions extends StatelessWidget {
       final Widget editBtn = AppActionIconButton.edit(onPressed: onEdit);
       final Widget delBtn = AppActionIconButton.delete(onPressed: onDelete);
       final copyBtn = onCopy == null ? null : AppActionIconButton.copiar(onPressed: onCopy, tooltip: 'Copiar para uma nova receita');
-      final pdfBtn = onPdf == null ? null : AppActionIconButton.pdf(onPressed: onPdf, tooltip: 'PDF desta receita');
+      final pdfBtn = onPdf == null ? null : AppActionIconButton.pdf(onPressed: onPdf, tooltip: 'PDF desta receita (relatório ou produtos que a usam)');
       final virouItemBtn = onVirouItem == null
           ? null
           : AppActionIconButton.virouItem(marcado: _GenericCadastroListPageState._receitaVirouItem(row), onPressed: onVirouItem);
