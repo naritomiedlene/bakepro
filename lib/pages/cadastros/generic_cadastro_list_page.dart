@@ -2112,6 +2112,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         prefillValues: {
           'nome': nome,
           'origem': 'P',
+          // Receita que vira item entra em outras receitas: tipo Ingredientes.
+          'tipoitemid': 1,
           if (unidadeId != null) 'unidadeid': unidadeId,
           if (unidadeId != null) 'conteudounidadeid': unidadeId,
           'qtdembalagem': '1',
