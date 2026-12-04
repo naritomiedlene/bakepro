@@ -955,6 +955,57 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   }
 
 
+  /// Linhas exibidas na lista, com os filtros da tela aplicados.
+  List<Map<String, dynamic>> get _linhasVisiveis {
+    switch (widget.definition.keyName) {
+      case 'receita':
+        return _filteredRows;
+      case 'produto':
+        return _produtoFilteredRows;
+      case 'item':
+        return _itemFilteredRows;
+      case 'kit':
+        if (_kitClassificacaoFiltroId == null) return _rows;
+        return _rows.where((r) => (r['classificacaokitid'] as num?)?.toInt() == _kitClassificacaoFiltroId).toList(growable: false);
+      case 'marca':
+        if (_marcaSearchQuery.isEmpty) return _rows;
+        return _rows.where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_marcaSearchQuery))).toList(growable: false);
+      case 'fornecedor':
+        return _fornecedorFilteredRows;
+      default:
+        return _rows;
+    }
+  }
+
+  /// Registro recém-criado que os filtros da tela escondem (ex.: busca por
+  /// outra palavra): limpa os filtros para ele aparecer em destaque.
+  void _limparFiltrosSeEscondem(Object? id) {
+    final idCol = widget.definition.idColumn;
+    if (!mounted || id == null || !_rows.any((r) => r[idCol] == id)) return;
+    if (_linhasVisiveis.any((r) => r[idCol] == id)) return;
+    debugPrint('Lista ${widget.definition.keyName}: registro novo $id fora do filtro; limpando filtros');
+    setState(() {
+      _setReceitaSearchSilently('');
+      _receitaVirouItemFiltro = null;
+      _applyReceitaFilter();
+      // A busca é zerada antes do texto: o ouvinte do campo vê que nada mudou.
+      _produtoSearchQuery = '';
+      _produtoSearchController.text = '';
+      _produtoCategoriaFiltroId = null;
+      _applyProdutoFilter();
+      _itemSearchQuery = '';
+      _itemSearchController.text = '';
+      _itemTipoFiltroId = null;
+      _itemOrigemFiltro = null;
+      _applyItemFilter();
+      _kitClassificacaoFiltroId = null;
+      _marcaSearchQuery = '';
+      _marcaSearchController.text = '';
+      _fornecedorSearchQuery = '';
+      _fornecedorSearchController.text = '';
+    });
+  }
+
   bool _isRegistroEmDestaque(Map<String, dynamic> row) =>
       _destaqueRowId != null && row[widget.definition.idColumn] == _destaqueRowId;
 
@@ -2283,6 +2334,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
     try {
       await _reloadSilently();
+      // Novo registro fora do filtro da tela: limpa os filtros para exibi-lo.
+      if (result is Map<String, dynamic>) _limparFiltrosSeEscondem(result[widget.definition.idColumn]);
 
       // For Produto, after creating we usually want to jump straight into the cascade editor.
       if (widget.definition.keyName == 'produto' && result is Map<String, dynamic>) {
@@ -2877,21 +2930,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           )
         : const SizedBox.shrink();
 
-    final visibleRows = isReceita
-        ? _filteredRows
-        : (isProduto
-              ? _produtoFilteredRows
-              : (isItem
-                    ? _itemFilteredRows
-                    : (isKit && _kitClassificacaoFiltroId != null
-                          ? _rows
-                              .where((r) => (r['classificacaokitid'] as num?)?.toInt() == _kitClassificacaoFiltroId)
-                              .toList(growable: false)
-                          : (isMarca && _marcaSearchQuery.isNotEmpty
-                                ? _rows
-                                    .where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_marcaSearchQuery)))
-                                    .toList(growable: false)
-                                : (isFornecedor ? _fornecedorFilteredRows : _rows)))));
+    final visibleRows = _linhasVisiveis;
 
     // Ordem exibida (para rolar até um registro que ainda não foi montado).
     _idsVisiveis = [for (final r in visibleRows) r[widget.definition.idColumn]];
