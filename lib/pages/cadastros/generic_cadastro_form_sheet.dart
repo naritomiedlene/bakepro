@@ -1225,26 +1225,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       filters['status'] = 'A';
     }
 
-    var select = '${fk.idColumn},${fk.labelColumn}';
-
-    // ProdutoReceita -> Receita: precisamos também da unidade da receita
-    // para exibir no label do campo "Quantidade receita".
-    if (widget.definition.keyName == 'produtoreceita' && f.column == 'receitaid' && fk.table == 'receita') {
-      select = '${fk.idColumn},${fk.labelColumn}, unidade:unidadeid(unidade)';
-    }
-
-    // Ingrediente/Material -> Item: unidade de uso do item, para o rótulo da Quantidade.
-    if ((widget.definition.keyName == 'ingrediente' || widget.definition.keyName == 'material') &&
-        f.column == 'itemid' &&
-        fk.table == 'item') {
-      select = '${fk.idColumn},${fk.labelColumn}, unidade:unidadeid(unidade)';
-    }
-
-    // KitEmbalagem -> Item: unidade e custo unitário da embalagem, para o
-    // rótulo da Quantidade e o card de custo ao lado.
-    if (widget.definition.keyName == 'kitembalagem' && f.column == 'itemid' && fk.table == 'item') {
-      select = '${fk.idColumn},${fk.labelColumn}, custounitario, unidade:unidadeid(unidade)';
-    }
+    final select = _fkOptionsSelect(f);
 
     // EmpresaDelivery -> Delivery: não exibir deliveries já cadastrados para a empresa selecionada.
     if (widget.definition.keyName == 'empresadelivery' && f.column == 'deliveryid' && fk.table == 'delivery') {
@@ -1475,6 +1456,32 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     };
   }
 
+  /// Colunas buscadas para as opções do combobox de [f] (FK). Alguns combos
+  /// trazem também a unidade/custo do registro para o rótulo de outros campos.
+  String _fkOptionsSelect(CadastroField f) {
+    final fk = f.fk!;
+    final key = widget.definition.keyName;
+    final base = '${fk.idColumn},${fk.labelColumn}';
+
+    // ProdutoReceita -> Receita: precisamos também da unidade da receita
+    // para exibir no label do campo "Quantidade receita".
+    if (key == 'produtoreceita' && f.column == 'receitaid' && fk.table == 'receita') {
+      return '$base, unidade:unidadeid(unidade)';
+    }
+
+    // Ingrediente/Material -> Item: unidade de uso do item, para o rótulo da Quantidade.
+    if ((key == 'ingrediente' || key == 'material') && f.column == 'itemid' && fk.table == 'item') {
+      return '$base, unidade:unidadeid(unidade)';
+    }
+
+    // KitEmbalagem -> Item: unidade e custo unitário da embalagem, para o
+    // rótulo da Quantidade e o card de custo ao lado.
+    if (key == 'kitembalagem' && f.column == 'itemid' && fk.table == 'item') {
+      return '$base, custounitario, unidade:unidadeid(unidade)';
+    }
+    return base;
+  }
+
   /// FKs que permitem cadastrar o registro referenciado sem sair do formulário,
   /// no formato `cadastro.coluna`. Para liberar em outro campo, inclua aqui.
   static const _inlineCreateFks = {'item.fornecedorid', 'item.marcaid', 'ingrediente.itemid'};
@@ -1519,9 +1526,19 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     );
     if (!mounted || result is! Map) return null;
 
-    final created = Map<String, dynamic>.from(result);
+    var created = Map<String, dynamic>.from(result);
     final id = created[fk.idColumn];
     if (id is! num) return null;
+
+    // O registro salvo vem só com as próprias colunas: busca de novo com as
+    // mesmas colunas das opções (ex.: unidade do item para o rótulo da Quantidade).
+    try {
+      final completo = await SupabaseService.selectSingle(fk.table, select: _fkOptionsSelect(f), filters: {fk.idColumn: id});
+      if (completo != null) created = {...created, ...completo};
+    } catch (e) {
+      debugPrint('createFkInline: recarregar ${fk.table} $id falhou: $e');
+    }
+    if (!mounted) return null;
 
     // Inclui o novo registro nas opções (em ordem alfabética), sem recarregar.
     final options = [...?_fkOptions[f.column], created]
