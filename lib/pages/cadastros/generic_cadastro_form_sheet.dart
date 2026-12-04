@@ -2928,7 +2928,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           final parsed = _parsePtBrNumber(raw);
 
           // Regra: quantidade produzida não pode ser <= 0.
-          // Produto: `qtdproduzida` (rotulado como "Qtde produzida na receita")
+          // Produto: `qtdproduzida` (rotulado como "Qtde produzida")
           // Receita: `qtdreceita`
           if ((widget.definition.keyName == 'produto' && f.column == 'qtdproduzida') ||
               (widget.definition.keyName == 'receita' && f.column == 'qtdreceita')) {

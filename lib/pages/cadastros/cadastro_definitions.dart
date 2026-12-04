@@ -610,7 +610,7 @@ class Cadastros {
         CadastroField(column: 'qtdestoqueinicial', label: 'Qtde de estoque inicial', type: CadastroFieldType.number, required: true),
         // Quantidade produzida usada no rateio/cálculos de receita.
         // NOT NULL no BD (default 0)
-        CadastroField(column: 'qtdproduzida', label: 'Qtde produzida na receita', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'qtdproduzida', label: 'Qtde produzida', type: CadastroFieldType.number, required: true),
         // NOT NULL no BD
         CadastroField(column: 'estoqueminimo', label: 'Estoque mínimo', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'valorvenda', label: 'Valor venda', type: CadastroFieldType.number),
