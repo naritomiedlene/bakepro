@@ -944,7 +944,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       for (final entry in prefill.entries) {
         final ctrl = _ctrls[entry.key];
         final v = entry.value?.toString().trim() ?? '';
-        if (ctrl != null && ctrl.text.trim().isEmpty && v.isNotEmpty) ctrl.text = v;
+        // Sugestão explícita: substitui também os padrões do novo registro
+        // (ex.: origem "Comprado", 1 embalagem).
+        if (ctrl != null && v.isNotEmpty && widget.forcedValues?.containsKey(entry.key) != true) ctrl.text = v;
       }
     }
 

@@ -2040,6 +2040,83 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     );
   }
 
+  /// Receita que virou item: abre o Novo Item preenchido com a receita
+  /// (nome, origem Produzido, unidade, rendimento como conteúdo e custo da
+  /// receita como valor), para o custo unitário sair custo ÷ rendimento.
+  /// Tipo e marca ficam para o usuário escolher; tudo pode ser alterado.
+  Future<void> _cadastrarReceitaComoItem(Map<String, dynamic> row) async {
+    final session = context.read<AppSessionController>();
+    final empresaRaw = row['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
+    final nome = (row['nome'] ?? '').toString().trim();
+    final itemDef = Cadastros.byKey('item');
+    if (itemDef == null || nome.isEmpty) return;
+
+    // Já existe item com o mesmo nome (sem diferenciar maiúsculas e acentos):
+    // avisar antes de cadastrar outro.
+    try {
+      var q = SupabaseConfig.client.from('item').select('nome');
+      if (empresaId != null) q = q.eq('empresaid', empresaId);
+      final itens = await q;
+      if (!mounted) return;
+      final chave = semAcentoMinusculo(nome);
+      final existente = itens
+          .map((r) => (r['nome'] ?? '').toString().trim())
+          .where((n) => semAcentoMinusculo(n) == chave)
+          .firstOrNull;
+      if (existente != null) {
+        final continuar = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            icon: const Icon(Icons.inventory_2_rounded),
+            title: const Text('Item já cadastrado'),
+            content: Text('Já existe um item chamado "$existente". Cadastrar outro item mesmo assim?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Cadastrar')),
+            ],
+          ),
+        );
+        if (continuar != true || !mounted) return;
+      }
+    } catch (e) {
+      debugPrint('Receita -> item: checagem de nome falhou: $e');
+    }
+    if (!mounted) return;
+
+    final rendimento = parsePtBrNumber(row['qtdreceita']);
+    final custo = parsePtBrNumber(row['custoreceita'] ?? row['_custo_total_receita']);
+    final unidadeId = row['unidadeid'];
+    _marcarRegistroEditado(row);
+    final result = await showModalBottomSheet<dynamic>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => GenericCadastroFormSheet(
+        definition: itemDef,
+        prefillValues: {
+          'nome': nome,
+          'origem': 'P',
+          if (unidadeId != null) 'unidadeid': unidadeId,
+          if (unidadeId != null) 'conteudounidadeid': unidadeId,
+          'qtdembalagem': '1',
+          'qtditemporembalagem': '1',
+          if (rendimento != null && rendimento > 0) 'conteudoitem': formatPtBrMoney(rendimento, decimalDigits: 4),
+          'fatorconversao': '1',
+          if (custo != null && custo > 0) 'valorcompra': formatPtBrMoney(custo),
+        },
+      ),
+    );
+    if (!mounted) return;
+    if (result is Map) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Item "${(result['nome'] ?? nome).toString().trim()}" cadastrado.')),
+      );
+    }
+    _aoVoltarDaEdicao();
+  }
+
   /// Botão PDF do card da receita: escolher entre o relatório da receita
   /// (ingredientes e materiais) e os produtos que usam a receita.
   Future<void> _openReceitaCardPdf(Map<String, dynamic> row) async {
@@ -3642,6 +3719,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                           : null,
                                   onVirouItem: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _alternarVirouItem(row)
+                                      : null,
+                                  onCadastrarItem: widget.definition.keyName == 'receita' && _receitaVirouItem(row)
+                                      ? () => _cadastrarReceitaComoItem(row)
                                       : null,
                                   onAbrirTela: widget.definition.keyName == 'receita' ? (rota) => _abrirTelaDaReceita(row, rota) : null,
                                   onDestacar: () => _marcarRegistroEditado(row),
@@ -5319,6 +5399,7 @@ class _RowCard extends StatelessWidget {
     this.onCopy,
     this.onPdf,
     this.onVirouItem,
+    this.onCadastrarItem,
     this.onAbrirTela,
     this.onDestacar,
     this.onVoltarDestaque,
@@ -5376,6 +5457,9 @@ class _RowCard extends StatelessWidget {
 
   /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
   final VoidCallback? onVirouItem;
+
+  /// Receita que virou item: abre o Novo Item preenchido com a receita.
+  final VoidCallback? onCadastrarItem;
 
   /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
   /// deixando a receita em destaque na volta.
@@ -5613,6 +5697,7 @@ class _RowCard extends StatelessWidget {
                             onCopy: onCopy,
                             onPdf: onPdf,
                             onVirouItem: onVirouItem,
+                            onCadastrarItem: onCadastrarItem,
                             onAbrirTela: onAbrirTela,
                             onDestacar: onDestacar,
                             onVoltarDestaque: onVoltarDestaque,
@@ -5708,7 +5793,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onCadastrarItem: onCadastrarItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -5870,7 +5955,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onCadastrarItem: onCadastrarItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -6405,6 +6490,7 @@ class _RowActions extends StatelessWidget {
     this.onCopy,
     this.onPdf,
     this.onVirouItem,
+    this.onCadastrarItem,
     this.onAbrirTela,
     this.onDestacar,
     this.onVoltarDestaque,
@@ -6430,6 +6516,9 @@ class _RowActions extends StatelessWidget {
 
   /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
   final VoidCallback? onVirouItem;
+
+  /// Receita que virou item: abre o Novo Item preenchido com a receita.
+  final VoidCallback? onCadastrarItem;
 
   /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
   /// deixando a receita em destaque na volta.
@@ -6489,7 +6578,22 @@ class _RowActions extends StatelessWidget {
         ],
         if (receitaVirouItem) ...[
           const SizedBox(height: 4),
-          const CountBadge('Virou item', dense: true, outlined: true),
+          // Ao lado do selo: cadastrar a receita como item.
+          if (onCadastrarItem == null)
+            const CountBadge('Virou item', dense: true, outlined: true)
+          else
+            // Mesma altura: o botão estica até a altura do selo.
+            IntrinsicHeight(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _CadastrarItemButton(onPressed: onCadastrarItem!),
+                  const SizedBox(width: 4),
+                  const CountBadge('Virou item', dense: true, outlined: true),
+                ],
+              ),
+            ),
         ],
       ],
     );
@@ -6726,6 +6830,48 @@ class _RowActions extends StatelessWidget {
         editBtn,
         if (canDelete) ...[const SizedBox(height: 2), delBtn],
       ],
+    );
+  }
+}
+
+/// Botão "Cadastrar item" ao lado do selo "Virou item" da receita: só o
+/// ícone, no mesmo formato e altura do selo (CountBadge contornado e
+/// compacto); o texto aparece ao passar o mouse.
+class _CadastrarItemButton extends StatelessWidget {
+  const _CadastrarItemButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cor = isDark ? const Color(0xFFF38B74) : AppBrandColors.terracotta;
+    // Mesma altura do texto do selo (labelSmall), com o mesmo respiro vertical (2).
+    final estilo = Theme.of(context).textTheme.labelSmall;
+    final alturaTexto = (estilo?.fontSize ?? 11) * (estilo?.height ?? 1.45);
+    final raio = BorderRadius.circular(AppRadius.lg);
+    return Tooltip(
+      message: 'Cadastrar item',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: raio,
+          child: Ink(
+            decoration: BoxDecoration(border: Border.all(color: AppBrandColors.terracotta), borderRadius: raio),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            // Ícone um pouco menor que a linha de texto: ao lado do selo, o botão
+            // estica até a altura dele (nunca o contrário).
+            child: Center(
+              heightFactor: 1,
+              child: SizedBox(
+                height: alturaTexto,
+                child: Icon(Icons.add_box_outlined, size: alturaTexto * 0.9, color: cor),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
