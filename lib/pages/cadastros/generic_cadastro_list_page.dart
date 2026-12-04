@@ -157,6 +157,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   // Used to debounce auto refresh when this page regains focus.
   DateTime? _lastAutoRefresh;
 
+  /// Formulários de cadastro (janelas) abertos por esta lista, contados até
+  /// o fim do fluxo (recarga e rolagem até o registro). Ao fechar a janela, o
+  /// foco volta à lista e o [didPopNext] dispara: as recargas automáticas
+  /// desses dois pontos guardavam a posição antiga e a restauravam por cima da
+  /// rolagem até o registro novo, que não aparecia. Com fluxo em andamento,
+  /// elas são ignoradas.
+  int _formulariosAbertos = 0;
+
   num? _totalDespesaVariavel;
   num? _totalDespesaFixa;
   num? _totalCategoriaRateio;
@@ -834,6 +842,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     // Main fix: when we return from Receita -> Ingredientes/Materiais pages,
     // the Receita list must reload so backend-triggered totals refresh.
     if (!mounted || _isLoading) return;
+    // Fechou um formulário aberto por esta lista: o fluxo dele recarrega.
+    if (_formulariosAbertos > 0) {
+      debugPrint('Lista ${widget.definition.keyName}: formulário fechado; recarga automática ignorada');
+      return;
+    }
 
      // Avoid excessive reloads when multiple routes are popped quickly.
      final now = DateTime.now();
@@ -2088,6 +2101,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final custo = parsePtBrNumber(row['custoreceita'] ?? row['_custo_total_receita']);
     final unidadeId = row['unidadeid'];
     _marcarRegistroEditado(row);
+    _formulariosAbertos++;
     final result = await showModalBottomSheet<dynamic>(
       context: context,
       isScrollControlled: true,
@@ -2108,13 +2122,17 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         },
       ),
     );
-    if (!mounted) return;
+    if (!mounted) {
+      _formulariosAbertos--;
+      return;
+    }
     if (result is Map) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Item "${(result['nome'] ?? nome).toString().trim()}" cadastrado.')),
       );
     }
     _aoVoltarDaEdicao();
+    _formulariosAbertos--;
   }
 
   /// Botão PDF do card da receita: escolher entre o relatório da receita
@@ -2391,6 +2409,19 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       readOnly.add('status');
     }
 
+    _formulariosAbertos++;
+    try {
+      await _criarRegistro(forced: forced, hidden: hidden, readOnly: readOnly);
+    } finally {
+      _formulariosAbertos--;
+    }
+  }
+
+  Future<void> _criarRegistro({
+    required Map<String, dynamic> forced,
+    required Set<String> hidden,
+    required Set<String> readOnly,
+  }) async {
     final result = await showModalBottomSheet<dynamic>(
       context: context,
       isScrollControlled: true,
@@ -2504,7 +2535,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
     final isDespesaVariavel = widget.definition.keyName == 'despesavariavel';
 
-    final updated = await showModalBottomSheet<bool>(
+    _formulariosAbertos++;
+    try {
+      final updated = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -2521,8 +2554,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         readOnlyColumns: const {},
       ),
     );
-    if (updated == true) {
-      await _reloadSilently();
+      if (updated == true) {
+        await _reloadSilently();
+      }
+    } finally {
+      _formulariosAbertos--;
     }
   }
 
@@ -3762,6 +3798,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         autofocus: true,
         onFocusChange: (hasFocus) {
           if (!hasFocus || !mounted || _isLoading) return;
+          // Foco voltou ao fechar um formulário desta lista: o fluxo dele
+          // recarrega e rola até o registro (ver _formulariosAbertos).
+          if (_formulariosAbertos > 0) {
+            debugPrint('Lista ${widget.definition.keyName}: foco voltou do formulário; recarga automática ignorada');
+            return;
+          }
 
           // Requirement: when the user opens the Receita cadastro list, the filter
           // must start blank so all recipes are shown. Clearing on focus also
