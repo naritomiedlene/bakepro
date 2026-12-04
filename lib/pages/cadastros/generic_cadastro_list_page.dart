@@ -2030,7 +2030,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           content: const Text(
             'O relatório vai trazer todas as receitas da lista, com cerca de meia página cada, '
             'e pode demorar alguns segundos para montar.\n\n'
-            'Para uma receita só, use o filtro por nome ou o botão PDF dentro da receita.',
+            'Para uma receita só, use o filtro por nome ou o botão PDF do card da receita.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),

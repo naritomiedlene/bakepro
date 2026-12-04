@@ -67,7 +67,7 @@ Future<void> abrirPdfProdutos(
           'O relatório vai trazer todos os produtos da lista'
           '${completa ? ', cada um em uma página ou mais' : ''}, '
           'e pode demorar alguns segundos para montar.\n\n'
-          'Para um produto só, use o filtro ou o botão PDF dentro do produto.',
+          'Para um produto só, use o filtro ou abra o produto pelo lápis do card e use o botão PDF no topo da tela.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
