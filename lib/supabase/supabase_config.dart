@@ -100,7 +100,10 @@ class SupabaseService {
       // Apply filters
       if (filters != null) {
         for (final entry in filters.entries) {
-          query = query.eq(entry.key, entry.value);
+          // Lista = qualquer um dos valores (IN); demais = igualdade.
+          query = entry.value is List
+              ? query.inFilter(entry.key, entry.value as List)
+              : query.eq(entry.key, entry.value);
         }
       }
 

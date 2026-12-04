@@ -1194,10 +1194,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       filters['empresaid'] = empresaIdForScopedQueries;
     }
 
-    // Ingrediente -> Item: somente itens do tipo "1" (ex.: insumo) devem aparecer no combo.
-    // (Pedido: "No cadastro de ingredientes, somente mostrar no combo box itens com tipoitemid=1")
+    // Ingrediente -> Item: itens do tipo "1" (ingrediente) e "3" (material de preparo).
     if (widget.definition.keyName == 'ingrediente' && f.column == 'itemid' && fk.table == 'item') {
-      filters['tipoitemid'] = 1;
+      filters['tipoitemid'] = [1, 3];
     }
 
     // Material -> Item: somente itens do tipo "3" devem aparecer no combo.
