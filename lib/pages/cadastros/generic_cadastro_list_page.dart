@@ -969,13 +969,19 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       }
       if (mostrarEditado) _mostrarRegistroDestacado();
     });
+    // O callback só roda no próximo quadro: se a tela já está parada (ex.: a
+    // recarga terminou depois do último desenho), nada o dispararia até o
+    // usuário mexer na tela. Pede o quadro explicitamente.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// Rola até o registro em destaque, só se ele não estiver todo visível.
   /// A lista só monta os cards perto da tela: se o card ainda não existe (ex.:
-  /// registro recém-criado no fim da lista), pula para a posição estimada pelo
-  /// índice e tenta de novo no quadro seguinte.
-  void _mostrarRegistroDestacado({int tentativas = 4}) {
+  /// registro recém-criado no meio da lista), pula para um pouco antes da
+  /// posição estimada pelo índice e desce uma tela por quadro até o card ser
+  /// montado. A estimativa sozinha erra com cards de alturas diferentes (no
+  /// celular parava cards depois); descendo de tela em tela nenhum card é pulado.
+  void _mostrarRegistroDestacado({int passo = 0}) {
     if (!mounted || !_listScrollController.hasClients) return;
     final ctx = _destaqueKey.currentContext;
     if (ctx != null) {
@@ -983,14 +989,24 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
       return;
     }
-    if (tentativas <= 0) return;
     final idx = _idsVisiveis.indexOf(_ultimoEditadoRowId);
-    if (idx < 0 || _idsVisiveis.isEmpty) return;
+    if (idx < 0 || _idsVisiveis.isEmpty || passo > 60) return;
     final pos = _listScrollController.position;
-    // Altura média por card estimada pelo tamanho total da lista.
-    final mediaPorCard = (pos.maxScrollExtent + pos.viewportDimension) / _idsVisiveis.length;
-    _listScrollController.jumpTo((idx * mediaPorCard).clamp(0.0, pos.maxScrollExtent));
-    WidgetsBinding.instance.addPostFrameCallback((_) => _mostrarRegistroDestacado(tentativas: tentativas - 1));
+    final double destino;
+    if (passo == 0) {
+      // Altura média por card estimada pelo tamanho total da lista; começa uma
+      // tela antes para o card ficar abaixo de onde a busca começa.
+      final mediaPorCard = (pos.maxScrollExtent + pos.viewportDimension) / _idsVisiveis.length;
+      destino = idx * mediaPorCard - pos.viewportDimension;
+    } else if (pos.pixels >= pos.maxScrollExtent) {
+      // Chegou ao fim sem achar (a estimativa passou do card): recomeça do topo.
+      destino = 0;
+    } else {
+      destino = pos.pixels + pos.viewportDimension;
+    }
+    _listScrollController.jumpTo(destino.clamp(0.0, pos.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _mostrarRegistroDestacado(passo: passo + 1));
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _resetReceitaSearchIfNeeded() {
