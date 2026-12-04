@@ -13,6 +13,7 @@ import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
 import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/services/relatorios/item_pdf_report.dart';
+import 'package:bakepro/services/relatorios/item_uso_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
@@ -1987,6 +1988,39 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     );
   }
 
+  /// Item: PDF com as receitas em que o item é usado (ingrediente ou material
+  /// de preparo) e a quantidade usada em cada uma.
+  Future<void> _openItemUsoPdf(Map<String, dynamic> row) async {
+    final session = context.read<AppSessionController>();
+    final empresa = session.empresaLabel;
+    final itemId = (row['itemid'] as num).toInt();
+    final empresaRaw = row['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
+    String? rel(Object? related, String field) {
+      final v = related is Map ? related[field]?.toString().trim() : null;
+      return (v == null || v.isEmpty || v == 'null') ? null : v;
+    }
+
+    final nome = (row['nome'] ?? '').toString().trim();
+    await _showPdfPreview(
+      titulo: 'Uso do item nas receitas',
+      arquivo: 'item_${itemId}_receitas',
+      build: (format) async {
+        final (ingredientes, materiais) = await ItemUsoPdfReport.carregar(itemId, empresaId: empresaId);
+        return ItemUsoPdfReport.build(
+          format: format,
+          empresa: empresa,
+          item: nome.isEmpty ? 'Item #$itemId' : nome,
+          tipo: rel(row['tipoitem'], 'nome'),
+          unidade: rel(row['unidade'], 'unidade'),
+          custoUnitario: parsePtBrNumber(row['custounitario']),
+          ingredientes: ingredientes,
+          materiais: materiais,
+        );
+      },
+    );
+  }
+
   /// PDF dos produtos visíveis (filtros de nome e categoria aplicados):
   /// pergunta se é a Ficha do produto ou a Ficha completa.
   Future<void> _openProdutoPdf(List<Map<String, dynamic>> rows) async {
@@ -3511,7 +3545,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onCopy: widget.definition.keyName == 'receita' && canCreate ? () => _copiarReceita(row) : null,
                                   onPdf: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _openReceitaPdf([(row['receitaid'] as num).toInt()])
-                                      : null,
+                                      : widget.definition.keyName == 'item' && row['itemid'] is num
+                                          ? () => _openItemUsoPdf(row)
+                                          : null,
                                   onVirouItem: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _alternarVirouItem(row)
                                       : null,
@@ -6477,6 +6513,11 @@ class _RowActions extends StatelessWidget {
 
     final precoBtn = onPrecoVenda == null ? null : AppActionIconButton.precoVenda(onPressed: onPrecoVenda);
 
+    // Item: PDF das receitas que usam o item.
+    final itemPdfBtn = definition.keyName == 'item' && onPdf != null
+        ? AppActionIconButton.pdf(onPressed: onPdf, tooltip: 'Receitas que usam este item (PDF)')
+        : null;
+
     // Kit e Produto: galeria com as imagens do catálogo (ver, adicionar e excluir).
     final kitId = row['kitid'];
     final imagensService = switch (definition.keyName) {
@@ -6548,7 +6589,8 @@ class _RowActions extends StatelessWidget {
 
     // Celular: o preço de venda (e as imagens do kit) descem para baixo de
     // Editar/Excluir, para não cortar o nome do produto.
-    if (horizontal && (precoBtn != null || imagensBtn != null || valorUnitarioBtn != null) && MediaQuery.sizeOf(context).width < 600) {
+    // Item: o PDF (e a observação) também descem, para não cortar o nome.
+    if (horizontal && (precoBtn != null || imagensBtn != null || valorUnitarioBtn != null || itemPdfBtn != null) && MediaQuery.sizeOf(context).width < 600) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -6561,7 +6603,7 @@ class _RowActions extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final (i, b) in [imagensBtn, valorUnitarioBtn, precoBtn].whereType<Widget>().indexed) ...[
+              for (final (i, b) in [obsBtn, itemPdfBtn, imagensBtn, valorUnitarioBtn, precoBtn].whereType<Widget>().indexed) ...[
                 if (i > 0) const SizedBox(width: 4),
                 b,
               ],
@@ -6576,6 +6618,7 @@ class _RowActions extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (obsBtn != null) ...[obsBtn, const SizedBox(width: 4)],
+          if (itemPdfBtn != null) ...[itemPdfBtn, const SizedBox(width: 4)],
           if (imagensBtn != null) ...[imagensBtn, const SizedBox(width: 4)],
           if (valorUnitarioBtn != null) ...[valorUnitarioBtn, const SizedBox(width: 4)],
           if (precoBtn != null) ...[precoBtn, const SizedBox(width: 4)],
