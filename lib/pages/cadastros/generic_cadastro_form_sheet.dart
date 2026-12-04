@@ -1547,6 +1547,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   /// ou `conteudounidadeid`).
   String? _itemUnidadeLabel(String column) {
     if (!_isItem) return null;
+    return _unidadeLabelFor(column);
+  }
+
+  /// Rótulo da unidade selecionada no combo [column] (FK para `unidade`).
+  String? _unidadeLabelFor(String column) {
     final id = num.tryParse(_ctrls[column]?.text.trim() ?? '');
     if (id == null) return null;
     for (final r in _fkOptions[column] ?? const <Map<String, dynamic>>[]) {
@@ -2292,6 +2297,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                     ? () {
                         // Unidade de uso do item selecionado (ex.: "Quantidade (g)").
                         final unidade = _receitaItemUnidade();
+                        final base = unidade == null ? f.label : '${f.label} ($unidade)';
+                        return f.required ? '$base *' : base;
+                      }()
+                : (widget.definition.keyName == 'receita' && f.column == 'qtdreceita')
+                    ? () {
+                        // Unidade escolhida no campo anterior (ex.: "Qtd receita (kg)").
+                        final unidade = _unidadeLabelFor('unidadeid');
                         final base = unidade == null ? f.label : '${f.label} ($unidade)';
                         return f.required ? '$base *' : base;
                       }()
