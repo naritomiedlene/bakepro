@@ -1477,7 +1477,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   /// FKs que permitem cadastrar o registro referenciado sem sair do formulário,
   /// no formato `cadastro.coluna`. Para liberar em outro campo, inclua aqui.
-  static const _inlineCreateFks = {'item.fornecedorid', 'item.marcaid'};
+  static const _inlineCreateFks = {'item.fornecedorid', 'item.marcaid', 'ingrediente.itemid'};
+
+  /// Valores fixos do registro criado pelo combobox (`cadastro.coluna`): o
+  /// item cadastrado a partir do ingrediente já nasce como ingrediente.
+  static const _inlineCreateForced = <String, Map<String, dynamic>>{
+    'ingrediente.itemid': {'tipoitemid': 1},
+  };
 
   CadastroDefinition? _inlineCreateDefinitionFor(CadastroField f) {
     final fk = f.fk;
@@ -1492,7 +1498,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   Future<num?> _createFkInline(CadastroField f, CadastroDefinition def, String query) async {
     final fk = f.fk!;
     final nomeOrigem = _ctrls['nome']?.text.trim() ?? '';
-    final parentLabel = nomeOrigem.isEmpty ? widget.definition.title : '${widget.definition.title}: $nomeOrigem';
+    final parentLabel = nomeOrigem.isEmpty ? _entityTitle : '$_entityTitle: $nomeOrigem';
+    final forced = _inlineCreateForced['${widget.definition.keyName}.${f.column}'];
 
     final result = await showModalBottomSheet<Object?>(
       context: context,
@@ -1505,6 +1512,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       builder: (_) => GenericCadastroFormSheet(
         definition: def,
         prefillValues: query.isEmpty ? null : {fk.labelColumn: query},
+        forcedValues: forced,
+        readOnlyColumns: forced?.keys.toSet() ?? const <String>{},
         parentLabel: parentLabel,
       ),
     );
@@ -3489,12 +3498,16 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     'classificacaokit',
   };
 
+  /// Nome da entidade no singular para o título do formulário (o título da
+  /// definição de ingrediente está no plural, pois também nomeia a lista).
+  String get _entityTitle => widget.definition.keyName == 'ingrediente' ? 'Ingrediente' : widget.definition.title;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final viewInsets = MediaQuery.viewInsetsOf(context);
     final newPrefix = _feminineKeyNames.contains(widget.definition.keyName) ? 'Nova' : 'Novo';
-    final title = _isEdit ? 'Editar ${widget.definition.title}' : '$newPrefix ${widget.definition.title}';
+    final title = _isEdit ? 'Editar $_entityTitle' : '$newPrefix $_entityTitle';
     // Aberto de dentro de outro formulário: borda e título em destaque.
     final parentLabel = widget.parentLabel;
     final isNested = parentLabel != null;
