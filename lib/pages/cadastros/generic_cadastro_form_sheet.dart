@@ -5,6 +5,7 @@ import 'package:bakepro/components/observacao_dialog.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
+import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
@@ -412,6 +413,128 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   String? _empresaLogoMime;
   bool _empresaLogoDirty = false;
 
+  // Empresa: busca do endereço pelo CEP (ViaCEP, com BrasilAPI de reserva).
+  final FocusNode _empresaEnderecoFocusNode = FocusNode(debugLabel: 'empresa_endereco');
+  final FocusNode _empresaNumeroFocusNode = FocusNode(debugLabel: 'empresa_numero');
+  bool _cepBuscando = false;
+  String? _cepErro;
+  String? _cepAviso;
+  String _cepUltimoBuscado = '';
+  int _cepRequisicao = 0;
+
+  // Campos preenchidos pelo CEP ficam travados; para mudar, troca-se o CEP.
+  // Destravam se o CEP for apagado/alterado ou se a busca falhar.
+  bool _cepTravaCidadeUf = false;
+  bool _cepTravaBairro = false;
+
+  bool _empresaCampoTravadoPeloCep(String column) {
+    if (!_isEmpresa) return false;
+    if (column == 'cidade' || column == 'ufid') return _cepTravaCidadeUf;
+    if (column == 'bairro') return _cepTravaBairro;
+    return false;
+  }
+
+  /// Edição de empresa com CEP já gravado: mantém a trava dos campos
+  /// que vieram preenchidos.
+  void _initEmpresaTravasCep() {
+    final cep = CepService.somenteDigitos(_ctrls['cep']?.text ?? '');
+    if (cep.length != 8) return;
+    _cepUltimoBuscado = cep;
+    _cepTravaCidadeUf =
+        (_ctrls['cidade']?.text.trim().isNotEmpty ?? false) && (_ctrls['ufid']?.text.trim().isNotEmpty ?? false);
+    _cepTravaBairro = _ctrls['bairro']?.text.trim().isNotEmpty ?? false;
+  }
+
+  /// Colunas opcionais de endereço da empresa: apagadas na edição gravam null.
+  static const Set<String> _empresaEnderecoOpcionais = {'cep', 'numero', 'complemento', 'bairro'};
+
+  void _onEmpresaCepChanged(String text) {
+    final digits = CepService.somenteDigitos(text);
+    if (digits.length < 8) {
+      // Usuário apagou/alterou: permite buscar de novo o mesmo CEP depois.
+      _cepUltimoBuscado = '';
+      _cepRequisicao++; // descarta resposta pendente
+      if (_cepBuscando || _cepErro != null || _cepAviso != null || _cepTravaCidadeUf || _cepTravaBairro) {
+        setState(() {
+          _cepBuscando = false;
+          _cepErro = null;
+          _cepAviso = null;
+          _cepTravaCidadeUf = false;
+          _cepTravaBairro = false;
+        });
+      }
+      return;
+    }
+    if (digits == _cepUltimoBuscado) return;
+    _buscarEmpresaCep(digits);
+  }
+
+  Future<void> _buscarEmpresaCep(String digits) async {
+    _cepUltimoBuscado = digits;
+    final req = ++_cepRequisicao;
+    setState(() {
+      _cepBuscando = true;
+      _cepErro = null;
+      _cepAviso = null;
+      _cepTravaCidadeUf = false;
+      _cepTravaBairro = false;
+    });
+
+    try {
+      final end = await CepService.buscar(digits);
+      if (!mounted || req != _cepRequisicao) return;
+
+      // Sempre substitui rua e bairro: vazio limpa o que veio de um CEP anterior.
+      _ctrls['endereco']?.text = end.logradouro;
+      _ctrls['bairro']?.text = end.bairro;
+      if (end.cidade.isNotEmpty) _ctrls['cidade']?.text = end.cidade;
+      final ufId = _ufIdPorSigla(end.uf);
+      if (ufId != null) _ctrls['ufid']?.text = ufId.toString();
+
+      setState(() {
+        _cepBuscando = false;
+        _cepTravaCidadeUf = end.cidade.isNotEmpty && ufId != null;
+        _cepTravaBairro = end.bairro.isNotEmpty;
+        _cepAviso = end.isCepGeralDaCidade
+            ? 'CEP geral da cidade: preencha o endereço e o bairro.'
+            : (ufId == null && end.uf.isNotEmpty ? 'UF ${end.uf} não encontrada: selecione manualmente.' : null);
+      });
+
+      // CEP geral: o endereço precisa ser digitado; senão, segue para o Número.
+      if (end.isCepGeralDaCidade) {
+        _empresaEnderecoFocusNode.requestFocus();
+      } else {
+        _empresaNumeroFocusNode.requestFocus();
+      }
+    } on CepNaoEncontradoException {
+      if (!mounted || req != _cepRequisicao) return;
+      setState(() {
+        _cepBuscando = false;
+        _cepErro = 'CEP não encontrado. Confira o número ou preencha o endereço manualmente.';
+      });
+    } catch (e) {
+      debugPrint('Busca de CEP falhou: $e');
+      if (!mounted || req != _cepRequisicao) return;
+      setState(() {
+        _cepBuscando = false;
+        _cepErro = 'Não foi possível consultar o CEP (sem conexão?). Preencha o endereço manualmente.';
+        // Permite tentar de novo redigitando o último dígito.
+        _cepUltimoBuscado = '';
+      });
+    }
+  }
+
+  num? _ufIdPorSigla(String sigla) {
+    if (sigla.isEmpty) return null;
+    for (final r in _fkOptions['ufid'] ?? const <Map<String, dynamic>>[]) {
+      if ((r['sigla'] ?? '').toString().toUpperCase() == sigla) {
+        final id = r['ufid'];
+        if (id is num) return id;
+      }
+    }
+    return null;
+  }
+
   bool get _isEdit => widget.initialRow != null;
 
   // Imposto e taxas da empresa (tabela `empresasetup`).
@@ -762,6 +885,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     // Empresa phone number (DDD is a separate field).
     if (_isEmpresa && f.column == 'celular') return _formatBrPhone9or8(rawText);
 
+    // CEP: só dígitos no BD; mostrado como 00000-000.
+    if (_isEmpresa && f.column == 'cep') return CepService.formatar(rawText);
+
     // Numeric fields with pt-BR decimal mask should open already formatted.
     if (f.type == CadastroFieldType.number) {
       final parsed = (initial is num) ? initial : _parsePtBrNumber(rawText);
@@ -873,6 +999,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
     if (_isEmpresa) {
       _initEmpresaLogoFromRow(widget.initialRow);
+      _initEmpresaTravasCep();
     }
 
     // Default: any cadastro that has `status` should start as Ativo ('A') when inserting.
@@ -1144,6 +1271,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     }
 
     _dvValorMensalFocusNode.dispose();
+    _empresaEnderecoFocusNode.dispose();
+    _empresaNumeroFocusNode.dispose();
     for (final c in _ctrls.values) {
       c.dispose();
     }
@@ -2090,7 +2219,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         lockedEmpresaId ||
         lockedEmpresaDeliveryEmpresa ||
         lockedEmpresaDeliveryFk ||
-        lockedEmpresaTaxasEmpresa;
+        lockedEmpresaTaxasEmpresa ||
+        _empresaCampoTravadoPeloCep(f.column);
 
     final options = _fkOptions[f.column] ?? const <Map<String, dynamic>>[];
     final isLoading = _fkLoading.contains(f.column);
@@ -2170,6 +2300,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     final isCalculatedItemQtdeComprada = _isItem && f.column == 'qtdecomprada';
     final readOnly = widget.readOnlyColumns.contains(f.column) ||
         !enabled ||
+        _empresaCampoTravadoPeloCep(f.column) ||
         isCalculatedDespesaVariavelValorMensal ||
         isCalculatedItemCustoUnitario ||
         isCalculatedItemQtdeComprada;
@@ -2190,6 +2321,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
      if ((_isEmpresa || _isFornecedor) && f.column == 'cpf') {
        keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
        inputFormatters = const [_CpfFormatter()];
+     }
+
+     final isEmpresaCep = _isEmpresa && f.column == 'cep';
+     if (isEmpresaCep) {
+       keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
+       inputFormatters = const [CepInputFormatter()];
      }
 
        // Compra: prefer calendar picker to avoid typing issues.
@@ -2317,6 +2454,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       );
     } else if (readOnly) {
       suffix = const Icon(Icons.lock_rounded);
+    } else if (isEmpresaCep && _cepBuscando) {
+      suffix = Padding(
+        padding: const EdgeInsets.all(12),
+        child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary)),
+      );
     } else if (isSenha) {
       suffix = IconButton(
         onPressed: () => setState(() => _obscureByColumn[f.column] = !obscure),
@@ -2331,7 +2473,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
     final textField = TextField(
       controller: _ctrls[f.column],
-      focusNode: (_isDespesaVariavel && f.column == 'valormensal') ? _dvValorMensalFocusNode : null,
+      focusNode: (_isDespesaVariavel && f.column == 'valormensal')
+          ? _dvValorMensalFocusNode
+          : (_isEmpresa && f.column == 'numero')
+              ? _empresaNumeroFocusNode
+              : (_isEmpresa && f.column == 'endereco')
+                  ? _empresaEnderecoFocusNode
+                  : null,
       autofocus: _autoFocusFor(f),
       readOnly: readOnly,
       obscureText: isSenha ? obscure : false,
@@ -2346,8 +2494,23 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       enableSuggestions: !isEmail,
       inputFormatters: inputFormatters,
       onTap: _clearErrorOnUserInteraction,
-      onChanged: (_) => _clearErrorOnUserInteraction(),
+      onChanged: (v) {
+        _clearErrorOnUserInteraction();
+        if (isEmpresaCep) _onEmpresaCepChanged(v);
+      },
       decoration: InputDecoration(
+        hintText: isEmpresaCep ? '00000-000' : null,
+        helperText: isEmpresaCep
+            ? (_cepBuscando
+                ? 'Buscando CEP...'
+                : (_cepAviso ??
+                    ((_cepTravaCidadeUf || _cepTravaBairro)
+                        ? 'Campos com cadeado vêm do CEP; para mudar, troque o CEP.'
+                        : 'Digite o CEP para preencher o endereço')))
+            : null,
+        helperMaxLines: 2,
+        errorText: isEmpresaCep ? _cepErro : null,
+        errorMaxLines: 2,
         labelText: (_isEmpresa && (f.column == 'cnpj' || f.column == 'cpf'))
             ? _empresaDocumentoLabel(f)
             : (_isFornecedor && (f.column == 'cnpj' || f.column == 'cpf'))
@@ -2961,7 +3124,22 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           data[f.column] = null;
           continue;
         }
+        // Empresa: CEP/número/complemento/bairro apagados na edição gravam null.
+        if (raw.isEmpty && _isEdit && _isEmpresa && _empresaEnderecoOpcionais.contains(f.column)) {
+          data[f.column] = null;
+          continue;
+        }
         if (raw.isEmpty) continue;
+
+        if (_isEmpresa && f.column == 'cep') {
+          final digits = CepService.somenteDigitos(raw);
+          if (digits.length != 8) {
+            _failSave('CEP inválido: informe os 8 dígitos.');
+            return;
+          }
+          data[f.column] = digits;
+          continue;
+        }
 
         if ((_isEmpresa || _isFornecedor) && f.column == 'cnpj') {
           data[f.column] = raw.replaceAll(RegExp(r'\D'), '');

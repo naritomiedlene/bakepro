@@ -134,8 +134,14 @@ class Cadastros {
         // - tipodocumento = 'F' => CPF obrigatório
         CadastroField(column: 'cnpj', label: 'CNPJ', type: CadastroFieldType.text),
         CadastroField(column: 'cpf', label: 'CPF', type: CadastroFieldType.text),
+        // char(8), só dígitos (check no BD). Máscara 00000-000 e busca automática
+        // do endereço (ViaCEP/BrasilAPI) no formulário.
+        CadastroField(column: 'cep', label: 'CEP', type: CadastroFieldType.text),
         // NOT NULL no BD
         CadastroField(column: 'endereco', label: 'Endereço', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'numero', label: 'Número', type: CadastroFieldType.text),
+        CadastroField(column: 'complemento', label: 'Complemento', type: CadastroFieldType.text),
+        CadastroField(column: 'bairro', label: 'Bairro', type: CadastroFieldType.text),
         // NOT NULL no BD
         CadastroField(column: 'cidade', label: 'Cidade', type: CadastroFieldType.text, required: true),
         CadastroField(
