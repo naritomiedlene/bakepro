@@ -1488,12 +1488,14 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   /// FKs que permitem cadastrar o registro referenciado sem sair do formulário,
   /// no formato `cadastro.coluna`. Para liberar em outro campo, inclua aqui.
-  static const _inlineCreateFks = {'item.fornecedorid', 'item.marcaid', 'ingrediente.itemid'};
+  static const _inlineCreateFks = {'item.fornecedorid', 'item.marcaid', 'ingrediente.itemid', 'kitembalagem.itemid'};
 
   /// Valores fixos do registro criado pelo combobox (`cadastro.coluna`): o
-  /// item cadastrado a partir do ingrediente já nasce como ingrediente.
+  /// item cadastrado a partir do ingrediente já nasce como ingrediente; o
+  /// cadastrado a partir da embalagem do kit, como embalagem.
   static const _inlineCreateForced = <String, Map<String, dynamic>>{
     'ingrediente.itemid': {'tipoitemid': 1},
+    'kitembalagem.itemid': {'tipoitemid': 2},
   };
 
   CadastroDefinition? _inlineCreateDefinitionFor(CadastroField f) {
