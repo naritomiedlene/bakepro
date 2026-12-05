@@ -1,5 +1,6 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
+import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/catalogo_imagens_sheet.dart';
@@ -287,7 +288,15 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       final lucroAtual = (valorVendaDefinido == null || baseVenda == 0) ? null : ((valorVendaDefinido / baseVenda) - 1.0) * 100.0;
       final precoVendaCalculado = (categoriaLucro == null || baseVenda == 0) ? null : baseVenda * ((categoriaLucro / 100.0) + 1.0);
 
-      return _ProdutoMetrics(produtoId: produtoId, categoriaPercentualLucro: categoriaLucro, lucroAtualPercent: lucroAtual, precoVendaCalculado: precoVendaCalculado);
+      return _ProdutoMetrics(
+        produtoId: produtoId,
+        categoriaPercentualLucro: categoriaLucro,
+        lucroAtualPercent: lucroAtual,
+        precoVendaCalculado: precoVendaCalculado,
+        custoUnitario: custoUnitario,
+        despesaFixaUn: despesaFixaUn,
+        despesaVariavelUn: despesaVariavelUn,
+      );
     } catch (e) {
       debugPrint('Kit: load produto metrics failed (produtoId=$produtoId): $e');
       return _ProdutoMetrics(produtoId: produtoId, categoriaPercentualLucro: null, lucroAtualPercent: null, precoVendaCalculado: null);
@@ -422,6 +431,40 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       ),
     );
     if (ok == true) await _load(silent: true);
+    _mostrarRegistroNoKit();
+  }
+
+  /// Etiqueta de preço do produto do kit: abre a tela "Preço de venda" (a
+  /// mesma da Precificação e da lista de Produtos). O preço é do produto, então
+  /// vale também fora deste kit. Ao salvar, recalcula o lucro do produto e
+  /// recarrega o kit (totais dos produtos e do kit no cabeçalho).
+  Future<void> _editarPrecoVendaProduto(Map<String, dynamic> row) async {
+    final pid = row['produtoid'];
+    if (pid is! num) return;
+    final produtoId = pid.toInt();
+    final produto = row['produto'] is Map ? row['produto'] as Map : null;
+    final m = _produtoMetricsCache[produtoId];
+    // Ao voltar (salvando ou cancelando), o produto fica em destaque.
+    marcarRegistroEditado(_idProduto(row));
+
+    final didSave = await context.push<bool>(
+      '${AppRoutes.listasPrecificacaoProdutos}/$produtoId/preco-venda',
+      extra: {
+        'produtoId': produtoId,
+        'nome': (produto?['nome'] ?? '').toString().trim(),
+        'percentualLucro': m?.categoriaPercentualLucro ?? 0.0,
+        'custoProdUn': m?.custoUnitario ?? 0.0,
+        'despesaFixaUn': m?.despesaFixaUn ?? 0.0,
+        'despesaVarUn': m?.despesaVariavelUn ?? 0.0,
+        'valorVendaInicial': parsePtBrNumber(produto?['valorvenda'])?.toDouble(),
+      },
+    );
+    if (!mounted) return;
+    if (didSave == true) {
+      // O lucro atual depende do preço definido: refaz as métricas do produto.
+      _produtoMetricsCache.remove(produtoId);
+      await _load(silent: true);
+    }
     _mostrarRegistroNoKit();
   }
 
@@ -936,6 +979,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
                                           ),
                                         ];
                                       }(),
+                                      onPrecoVenda: row['produtoid'] is num ? () => _editarPrecoVendaProduto(row) : null,
                                       onEdit: () => _editKitProduto(row),
                                       onDelete: () => _deleteKitProduto(row),
                                     ),
@@ -1289,11 +1333,24 @@ class _KeyValueText {
 }
 
 class _ProdutoMetrics {
-  const _ProdutoMetrics({required this.produtoId, required this.categoriaPercentualLucro, required this.lucroAtualPercent, required this.precoVendaCalculado});
+  const _ProdutoMetrics({
+    required this.produtoId,
+    required this.categoriaPercentualLucro,
+    required this.lucroAtualPercent,
+    required this.precoVendaCalculado,
+    this.custoUnitario,
+    this.despesaFixaUn,
+    this.despesaVariavelUn,
+  });
   final int produtoId;
   final double? categoriaPercentualLucro;
   final double? lucroAtualPercent;
   final double? precoVendaCalculado;
+
+  /// Valores por unidade usados no preço calculado (tela "Preço de venda").
+  final double? custoUnitario;
+  final double? despesaFixaUn;
+  final double? despesaVariavelUn;
 }
 
 /// Recuo interno do card de produto/embalagem do kit: mais baixo que o
@@ -1318,6 +1375,7 @@ class _KitChildCard extends StatelessWidget {
     this.oneLineMetrics = false,
     this.extraOneLineMetrics = const <Widget>[],
     this.titleTrailing = const <Widget>[],
+    this.onPrecoVenda,
   });
 
   final IconData icon;
@@ -1341,6 +1399,10 @@ class _KitChildCard extends StatelessWidget {
   final List<Widget> titleTrailing;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+
+  /// Produtos do kit: etiqueta de preço que edita o preço de venda do produto
+  /// (null = sem o botão, ex.: embalagens).
+  final VoidCallback? onPrecoVenda;
 
   /// Posição na lista da seção ("1 de 3"); null = não mostrar.
   final int? posicao;
@@ -1398,6 +1460,10 @@ class _KitChildCard extends StatelessWidget {
     // (ex.: Preço venda calc.) e as métricas embaixo, na largura toda do card.
     if (estreito) {
       final acoes = <Widget>[
+        if (onPrecoVenda != null) ...[
+          AppActionIconButton.precoVenda(onPressed: onPrecoVenda),
+          const SizedBox(width: 6),
+        ],
         AppActionIconButton.edit(onPressed: onEdit),
         const SizedBox(width: 6),
         AppActionIconButton.delete(onPressed: onDelete),
@@ -1503,6 +1569,10 @@ class _KitChildCard extends StatelessWidget {
                           if (posicao != null && total != null) ...[
                             PosicaoBadge(posicao: posicao, total: total),
                             const SizedBox(width: AppSpacing.sm),
+                          ],
+                          if (onPrecoVenda != null) ...[
+                            AppActionIconButton.precoVenda(onPressed: onPrecoVenda),
+                            const SizedBox(width: 6),
                           ],
                           AppActionIconButton.edit(onPressed: onEdit),
                           const SizedBox(width: 6),
