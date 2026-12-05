@@ -6,6 +6,7 @@ import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
+import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
 import 'package:bakepro/components/catalogo_imagens_sheet.dart';
 import 'package:bakepro/services/catalogo_imagem_service.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
@@ -2055,7 +2056,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
   /// Receita que virou item: abre o Novo Item preenchido com a receita
   /// (nome, origem Produzido, unidade, rendimento como conteúdo e custo da
-  /// receita como valor), para o custo unitário sair custo ÷ rendimento.
+  /// receita como valor, descrição como observação), para o custo unitário
+  /// sair custo ÷ rendimento.
   /// Tipo e marca ficam para o usuário escolher; tudo pode ser alterado.
   Future<void> _cadastrarReceitaComoItem(Map<String, dynamic> row) async {
     final session = context.read<AppSessionController>();
@@ -2100,6 +2102,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final rendimento = parsePtBrNumber(row['qtdreceita']);
     final custo = parsePtBrNumber(row['custoreceita'] ?? row['_custo_total_receita']);
     final unidadeId = row['unidadeid'];
+    // Descrição da receita vai para a observação do item (limite 500 no item).
+    var descricao = (row['descricao'] ?? '').toString().trim();
+    final obsMax = dbColumnMaxLength('item', 'obs');
+    if (obsMax != null && descricao.length > obsMax) descricao = descricao.substring(0, obsMax);
     _marcarRegistroEditado(row);
     _formulariosAbertos++;
     final result = await showModalBottomSheet<dynamic>(
@@ -2121,6 +2127,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           if (rendimento != null && rendimento > 0) 'conteudoitem': formatPtBrMoney(rendimento, decimalDigits: 4),
           'fatorconversao': '1',
           if (custo != null && custo > 0) 'valorcompra': formatPtBrMoney(custo),
+          if (descricao.isNotEmpty) 'obs': descricao,
         },
       ),
     );
