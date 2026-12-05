@@ -2055,7 +2055,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   }
 
   /// Receita que virou item: abre o Novo Item preenchido com a receita
-  /// (nome, origem Produzido, unidade, rendimento como conteúdo e custo da
+  /// (nome, origem Produzido, unidade de uso/compra/conteúdo, rendimento como conteúdo e custo da
   /// receita como valor, descrição como observação), para o custo unitário
   /// sair custo ÷ rendimento.
   /// Tipo e marca ficam para o usuário escolher; tudo pode ser alterado.
@@ -2122,6 +2122,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           'tipoitemid': 1,
           if (unidadeId != null) 'unidadeid': unidadeId,
           if (unidadeId != null) 'conteudounidadeid': unidadeId,
+          if (unidadeId != null) 'compraunidadeid': unidadeId,
           'qtdembalagem': '1',
           'qtditemporembalagem': '1',
           if (rendimento != null && rendimento > 0) 'conteudoitem': formatPtBrMoney(rendimento, decimalDigits: 4),
