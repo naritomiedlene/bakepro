@@ -24,9 +24,10 @@ class ListasPage extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: IconButton(
-                onPressed: () => context.go(AppRoutes.home),
+                // Volta para o menu "Módulos do sistema" (menu lateral).
+                onPressed: () => Scaffold.of(context).openDrawer(),
                 icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Voltar para Home',
+                tooltip: 'Voltar para o menu',
               ),
             ),
             Text('Listas', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),

@@ -157,9 +157,10 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: IconButton(
-                onPressed: () => context.go('/'),
+                // Volta para o menu "Módulos do sistema" (menu lateral).
+                onPressed: () => Scaffold.of(context).openDrawer(),
                 icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Voltar para Home',
+                tooltip: 'Voltar para o menu',
               ),
             ),
             Text('Cadastros operacionais', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),
@@ -247,9 +248,10 @@ class _CadastrosIndex extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: IconButton(
-                onPressed: () => context.go('/'),
+                // Volta para o menu "Módulos do sistema" (menu lateral).
+                onPressed: () => Scaffold.of(context).openDrawer(),
                 icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Voltar para Home',
+                tooltip: 'Voltar para o menu',
               ),
             ),
             Text('Cadastros básicos', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),
