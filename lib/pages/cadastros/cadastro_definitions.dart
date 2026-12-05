@@ -187,6 +187,20 @@ class Cadastros {
         // - tipodocumento = 'F' => CPF obrigatório
         CadastroField(column: 'cnpj', label: 'CNPJ', type: CadastroFieldType.text),
         CadastroField(column: 'cpf', label: 'CPF', type: CadastroFieldType.text),
+        // Endereço (todo opcional). CEP char(8) só dígitos, com busca automática
+        // (ViaCEP/BrasilAPI) no formulário, como na Empresa.
+        CadastroField(column: 'cep', label: 'CEP', type: CadastroFieldType.text),
+        CadastroField(column: 'endereco', label: 'Endereço', type: CadastroFieldType.text),
+        CadastroField(column: 'numero', label: 'Número', type: CadastroFieldType.text),
+        CadastroField(column: 'complemento', label: 'Complemento', type: CadastroFieldType.text),
+        CadastroField(column: 'bairro', label: 'Bairro', type: CadastroFieldType.text),
+        CadastroField(column: 'cidade', label: 'Cidade', type: CadastroFieldType.text),
+        CadastroField(
+          column: 'ufid',
+          label: 'UF',
+          type: CadastroFieldType.number,
+          fk: CadastroForeignKey(table: 'uf', idColumn: 'ufid', labelColumn: 'sigla', scopedByEmpresa: false),
+        ),
         // Site do fornecedor (opcional); a coluna no banco é `urlfornecedor`.
         CadastroField(column: 'urlfornecedor', label: 'Site', type: CadastroFieldType.text),
         // Na criação o status é forçado para 'A' e oculto; na edição é exibido.

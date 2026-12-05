@@ -413,9 +413,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   String? _empresaLogoMime;
   bool _empresaLogoDirty = false;
 
-  // Empresa: busca do endereço pelo CEP (ViaCEP, com BrasilAPI de reserva).
-  final FocusNode _empresaEnderecoFocusNode = FocusNode(debugLabel: 'empresa_endereco');
-  final FocusNode _empresaNumeroFocusNode = FocusNode(debugLabel: 'empresa_numero');
+  // Empresa/Fornecedor: busca do endereço pelo CEP (ViaCEP, com BrasilAPI de reserva).
+  bool get _temBuscaCep => _isEmpresa || _isFornecedor;
+  final FocusNode _empresaEnderecoFocusNode = FocusNode(debugLabel: 'cep_endereco');
+  final FocusNode _empresaNumeroFocusNode = FocusNode(debugLabel: 'cep_numero');
   bool _cepBuscando = false;
   String? _cepErro;
   String? _cepAviso;
@@ -428,7 +429,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   bool _cepTravaBairro = false;
 
   bool _empresaCampoTravadoPeloCep(String column) {
-    if (!_isEmpresa) return false;
+    if (!_temBuscaCep) return false;
     if (column == 'cidade' || column == 'ufid') return _cepTravaCidadeUf;
     if (column == 'bairro') return _cepTravaBairro;
     return false;
@@ -445,8 +446,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     _cepTravaBairro = _ctrls['bairro']?.text.trim().isNotEmpty ?? false;
   }
 
-  /// Colunas opcionais de endereço da empresa: apagadas na edição gravam null.
-  static const Set<String> _empresaEnderecoOpcionais = {'cep', 'numero', 'complemento', 'bairro'};
+  /// Colunas opcionais de endereço: apagadas na edição gravam null.
+  /// (No fornecedor todo o endereço é opcional; na empresa endereço/cidade são NOT NULL.)
+  Set<String> get _enderecoOpcionais => _isFornecedor
+      ? const {'cep', 'endereco', 'numero', 'complemento', 'bairro', 'cidade'}
+      : const {'cep', 'numero', 'complemento', 'bairro'};
 
   void _onEmpresaCepChanged(String text) {
     final digits = CepService.somenteDigitos(text);
@@ -886,7 +890,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     if (_isEmpresa && f.column == 'celular') return _formatBrPhone9or8(rawText);
 
     // CEP: só dígitos no BD; mostrado como 00000-000.
-    if (_isEmpresa && f.column == 'cep') return CepService.formatar(rawText);
+    if (_temBuscaCep && f.column == 'cep') return CepService.formatar(rawText);
 
     // Numeric fields with pt-BR decimal mask should open already formatted.
     if (f.type == CadastroFieldType.number) {
@@ -999,6 +1003,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
     if (_isEmpresa) {
       _initEmpresaLogoFromRow(widget.initialRow);
+    }
+    if (_temBuscaCep) {
       _initEmpresaTravasCep();
     }
 
@@ -2323,7 +2329,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
        inputFormatters = const [_CpfFormatter()];
      }
 
-     final isEmpresaCep = _isEmpresa && f.column == 'cep';
+     final isEmpresaCep = _temBuscaCep && f.column == 'cep';
      if (isEmpresaCep) {
        keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
        inputFormatters = const [CepInputFormatter()];
@@ -2475,9 +2481,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       controller: _ctrls[f.column],
       focusNode: (_isDespesaVariavel && f.column == 'valormensal')
           ? _dvValorMensalFocusNode
-          : (_isEmpresa && f.column == 'numero')
+          : (_temBuscaCep && f.column == 'numero')
               ? _empresaNumeroFocusNode
-              : (_isEmpresa && f.column == 'endereco')
+              : (_temBuscaCep && f.column == 'endereco')
                   ? _empresaEnderecoFocusNode
                   : null,
       autofocus: _autoFocusFor(f),
@@ -3124,14 +3130,14 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           data[f.column] = null;
           continue;
         }
-        // Empresa: CEP/número/complemento/bairro apagados na edição gravam null.
-        if (raw.isEmpty && _isEdit && _isEmpresa && _empresaEnderecoOpcionais.contains(f.column)) {
+        // Empresa/Fornecedor: campos opcionais de endereço apagados na edição gravam null.
+        if (raw.isEmpty && _isEdit && _temBuscaCep && _enderecoOpcionais.contains(f.column)) {
           data[f.column] = null;
           continue;
         }
         if (raw.isEmpty) continue;
 
-        if (_isEmpresa && f.column == 'cep') {
+        if (_temBuscaCep && f.column == 'cep') {
           final digits = CepService.somenteDigitos(raw);
           if (digits.length != 8) {
             _failSave('CEP inválido: informe os 8 dígitos.');
