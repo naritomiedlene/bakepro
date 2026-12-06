@@ -3226,6 +3226,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
           data[f.column] = parsed;
         } else {
+          // O maxLength do campo só barra a digitação: texto pré-preenchido
+          // (ex.: nome da receita ao cadastrar o item) pode passar do limite.
+          final limite = _textMaxLength(f, hasMask: false);
+          if (f.type == CadastroFieldType.text && limite != null && raw.length > limite) {
+            _failSave('O campo "${f.label}" aceita no máximo $limite caracteres (hoje tem ${raw.length}).');
+            return;
+          }
           data[f.column] = raw;
         }
       }
