@@ -94,15 +94,19 @@ class KitPdfReport {
       'Kit',
       'Classificação',
       'Valor total do kit',
-      'Pagamento',
-      'Valor de lista do site',
-      for (final d in deliveries) 'Valor de lista ${d.nome} (taxa ${pct(d.taxaPct)})',
+      'Forma',
+      'Lista site',
+      'Praticado site',
+      for (final d in deliveries) ...['Lista ${d.nome} (taxa ${pct(d.taxaPct)})', 'Praticado ${d.nome}'],
     ];
     final larguras = <int, pw.TableColumnWidth>{
       for (var i = 0; i < headers.length; i++) i: const pw.FlexColumnWidth(1),
-      0: const pw.FlexColumnWidth(3),
-      1: const pw.FlexColumnWidth(2),
+      0: const pw.FlexColumnWidth(2.4),
+      1: const pw.FlexColumnWidth(1.6),
+      3: const pw.FlexColumnWidth(0.8),
     };
+    // Praticado: fundo verde-claro (âmbar se abaixo do valor de lista); "-" se não informado.
+    String moneyCurto(num? v) => v == null ? '-' : formatPtBrMoney(v, decimalDigits: 2);
 
     pw.Widget texto(String t, {bool esquerda = false, bool negrito = false, PdfColor? cor}) => pw.Padding(
           padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
@@ -119,6 +123,23 @@ class KitPdfReport {
             texto(pix, esquerda: esquerda),
             pw.Container(height: 0.8, color: PdfColors.grey500),
             texto(cartao, esquerda: esquerda),
+          ],
+        );
+
+    pw.Widget praticadoCel(num? preco, num? lista) {
+      final abaixo = preco != null && lista != null && preco < lista - 0.005;
+      return pw.Container(
+        color: preco == null ? null : (abaixo ? PdfColors.amber100 : PdfColors.green50),
+        child: texto(moneyCurto(preco), negrito: preco != null, cor: abaixo ? PdfColors.amber900 : (preco == null ? null : PdfColors.green900)),
+      );
+    }
+
+    pw.Widget duplaPraticado(num? pix, num? listaPix, num? cartao, num? listaCartao) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            praticadoCel(pix, listaPix),
+            pw.Container(height: 0.8, color: PdfColors.grey500),
+            praticadoCel(cartao, listaCartao),
           ],
         );
 
@@ -151,9 +172,14 @@ class KitPdfReport {
               texto(linhas[k].classificacao ?? '-', esquerda: true),
               texto(money(linhas[k].valorTotal)),
               dupla('PIX', 'Cartão', esquerda: true),
-              dupla(money(linhas[k].valorListaSitePix), money(linhas[k].valorListaSiteCartao)),
-              for (final d in deliveriesNomes)
-                dupla(money(deliveryDe(linhas[k], d)?.valorListaPix), money(deliveryDe(linhas[k], d)?.valorListaCartao)),
+              dupla(moneyCurto(linhas[k].valorListaSitePix), moneyCurto(linhas[k].valorListaSiteCartao)),
+              duplaPraticado(linhas[k].precoPraticadoSitePix, linhas[k].valorListaSitePix, linhas[k].precoPraticadoSiteCartao,
+                  linhas[k].valorListaSiteCartao),
+              for (final d in deliveriesNomes) ...[
+                dupla(moneyCurto(deliveryDe(linhas[k], d)?.valorListaPix), moneyCurto(deliveryDe(linhas[k], d)?.valorListaCartao)),
+                duplaPraticado(deliveryDe(linhas[k], d)?.precoPraticadoPix, deliveryDe(linhas[k], d)?.valorListaPix,
+                    deliveryDe(linhas[k], d)?.precoPraticadoCartao, deliveryDe(linhas[k], d)?.valorListaCartao),
+              ],
             ],
           ),
       ],
@@ -165,7 +191,7 @@ class KitPdfReport {
       infoLinhas: [
         'Empresa: $empresa   |   Classificação: $filtroClassificacao   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
         'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}   |   '
-            'Taxa PIX: ${pct(taxaPixPct)}   |   Taxa cartão: ${pct(taxaCartaoPct)}   |   Kits: ${linhas.length}',
+            'Taxa PIX: ${pct(taxaPixPct)}   |   Taxa cartão: ${pct(taxaCartaoPct)}   |   Kits: ${linhas.length}   |   Valores em R\$',
       ],
       conteudo: [
         if (linhas.isEmpty)
@@ -176,7 +202,8 @@ class KitPdfReport {
         pw.Text(
           'Valor de lista do site = valor total / (1 - imposto/100 - taxa motoboy/100 - taxa da forma de pagamento/100). '
           'Valor de lista do delivery = valor total / (1 - taxa do delivery/100 - imposto/100 - taxa da forma de pagamento/100). '
-          'Taxa da forma de pagamento: PIX ou cartão de crédito (em branco conta como 0).',
+          'Taxa da forma de pagamento: PIX ou cartão de crédito (em branco conta como 0). '
+          'Praticado = preço digitado para o canal em cada forma de pagamento (verde; âmbar quando abaixo do valor de lista; "-" quando não informado).',
           style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
         ),
       ],
