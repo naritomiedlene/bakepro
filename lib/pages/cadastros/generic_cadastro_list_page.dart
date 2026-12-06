@@ -99,10 +99,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
   num? _empresaSetupImpostoPct;
   num? _empresaSetupTaxaMotoboyPct;
+  // Taxas de recebimento (empresasetup.taxapix / taxacartaocredito); vazio conta como 0.
+  num? _empresaSetupTaxaPixPct;
+  num? _empresaSetupTaxaCartaoPct;
   // Kit: deliveries ativos (empresadelivery.status = 'A') da empresa logada.
   List<_KitDelivery> _kitDeliveries = const [];
-  // Kit: preços praticados por kit e canal (tabela `kitpreco`; Site = chave nula).
-  Map<int, Map<int?, KitPrecoPraticado>> _kitPrecos = const {};
+  // Kit: preços praticados por kit, canal e forma de pagamento (tabela `kitpreco`;
+  // chave de [kitPrecoChave]).
+  Map<int, Map<String, KitPrecoPraticado>> _kitPrecos = const {};
   // Controlador compartilhado entre o Scrollbar e a lista (no navegador o Scrollbar
   // não encontra a lista sozinho e gera erros no console).
   final ScrollController _listScrollController = ScrollController();
@@ -1285,11 +1289,24 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       debugPrint('Kit precos: loadTotals failed kitId=$kitId: $e');
     }
     final imposto = _empresaSetupImpostoPct;
+    // Cada canal duas vezes: PIX e cartão de crédito (taxa da forma somada às do canal).
     final canais = <KitCanal>[
-      KitCanal(deliveryId: null, nome: 'Site', valorLista: calcularValorDeLista(total, [imposto, _empresaSetupTaxaMotoboyPct ?? 0])),
+      for (final f in KitFormaPagamento.values)
+        KitCanal(
+          deliveryId: null,
+          nome: 'Site',
+          forma: f,
+          valorLista: calcularValorDeLista(total, [imposto, _empresaSetupTaxaMotoboyPct ?? 0, kitTaxaFormaPct(f, _empresaSetupTaxaPixPct, _empresaSetupTaxaCartaoPct)]),
+        ),
       for (final d in _kitDeliveries)
         if (d.deliveryId != null)
-          KitCanal(deliveryId: d.deliveryId, nome: d.nome, valorLista: calcularValorDeLista(total, [d.taxaPct, imposto])),
+          for (final f in KitFormaPagamento.values)
+            KitCanal(
+              deliveryId: d.deliveryId,
+              nome: d.nome,
+              forma: f,
+              valorLista: calcularValorDeLista(total, [d.taxaPct, imposto, kitTaxaFormaPct(f, _empresaSetupTaxaPixPct, _empresaSetupTaxaCartaoPct)]),
+            ),
     ];
     if (!mounted) return;
     final ok = await showKitPrecosPraticadosSheet(
@@ -1499,7 +1516,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       Future<double?>? totalCategoriaRateioFuture;
       Future<Map<String, dynamic>?>? impostoPctFuture;
       Future<List<_KitDelivery>>? kitDeliveriesFuture;
-      Future<Map<int, Map<int?, KitPrecoPraticado>>>? kitPrecosFuture;
+      Future<Map<int, Map<String, KitPrecoPraticado>>>? kitPrecosFuture;
       Future<List<Map<String, dynamic>>>? kitClassificacoesFuture;
       if (empresaId != null) {
         if (widget.definition.keyName == 'kit') {
@@ -1540,6 +1557,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         final setup = results[idx] as Map<String, dynamic>?;
         _empresaSetupImpostoPct = parsePtBrNumber(setup?['imposto']);
         _empresaSetupTaxaMotoboyPct = parsePtBrNumber(setup?['taxamotoboy']);
+        _empresaSetupTaxaPixPct = parsePtBrNumber(setup?['taxapix']);
+        _empresaSetupTaxaCartaoPct = parsePtBrNumber(setup?['taxacartaocredito']);
       }
       if (kitDeliveriesFuture != null) {
         _kitDeliveries = await kitDeliveriesFuture;
@@ -1826,9 +1845,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
               mainAxisSize: MainAxisSize.min,
               children: [
                 opcao(true, Icons.table_chart_outlined, 'Totais dos kits',
-                    'Total de produtos, valor total embalagem, valor total do kit e valor de lista do site.'),
+                    'Total de produtos, valor total embalagem, valor total do kit e valor de lista e preço praticado do site (PIX e cartão).'),
                 opcao(false, Icons.delivery_dining_rounded, 'Preços dos kits',
-                    'Valor total do kit e valor de lista do site e de cada delivery.'),
+                    'Valor total do kit e valor de lista do site e de cada delivery (PIX e cartão).'),
               ],
             ),
           ),
@@ -1851,10 +1870,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             '#$filtroId');
     final imposto = _empresaSetupImpostoPct;
     final taxaMotoboy = _empresaSetupTaxaMotoboyPct;
+    final taxaPix = _empresaSetupTaxaPixPct;
+    final taxaCartao = _empresaSetupTaxaCartaoPct;
     final deliveries = List<_KitDelivery>.from(_kitDeliveries);
     final kits = List<Map<String, dynamic>>.from(rows);
     final empresa = session.empresaLabel;
-    final precos = Map<int, Map<int?, KitPrecoPraticado>>.from(_kitPrecos);
+    final precos = Map<int, Map<String, KitPrecoPraticado>>.from(_kitPrecos);
 
     Future<Uint8List> build(PdfPageFormat format) async {
       num? taxaAdmEmbalagem;
@@ -1874,6 +1895,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         }
         final total = totals?.totalKitComTaxa;
         taxaAdmEmbalagem ??= totals?.taxaAdmEmbalagemPct;
+        num? praticado(int? deliveryId, KitFormaPagamento f) =>
+            kitId is num ? (precos[kitId.toInt()] ?? const {})[kitPrecoChave(deliveryId, f)]?.valor : null;
         final classificacao = row['classificacao'];
         return KitPdfLinha(
           nome: (row['nome'] ?? '').toString().trim(),
@@ -1883,11 +1906,20 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           totalProdutos: totals?.totalProdutos,
           totalEmbalagem: totals?.totalEmbalagensComTaxa,
           valorTotal: total,
-          valorListaSite: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0]),
-          precoPraticadoSite: kitId is num ? (precos[kitId.toInt()] ?? const {})[null]?.valor : null,
+          valorListaSitePix: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(KitFormaPagamento.pix, taxaPix, taxaCartao)]),
+          valorListaSiteCartao: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(KitFormaPagamento.cartao, taxaPix, taxaCartao)]),
+          precoPraticadoSitePix: praticado(null, KitFormaPagamento.pix),
+          precoPraticadoSiteCartao: praticado(null, KitFormaPagamento.cartao),
           deliveries: [
             for (final d in deliveries)
-              KitPdfDelivery(nome: d.nome, taxaPct: d.taxaPct, valorLista: calcularValorDeLista(total, [d.taxaPct, imposto])),
+              KitPdfDelivery(
+                nome: d.nome,
+                taxaPct: d.taxaPct,
+                valorListaPix: calcularValorDeLista(total, [d.taxaPct, imposto, kitTaxaFormaPct(KitFormaPagamento.pix, taxaPix, taxaCartao)]),
+                valorListaCartao: calcularValorDeLista(total, [d.taxaPct, imposto, kitTaxaFormaPct(KitFormaPagamento.cartao, taxaPix, taxaCartao)]),
+                precoPraticadoPix: praticado(d.deliveryId, KitFormaPagamento.pix),
+                precoPraticadoCartao: praticado(d.deliveryId, KitFormaPagamento.cartao),
+              ),
           ],
         );
       }));
@@ -1898,6 +1930,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           filtroClassificacao: filtroNome,
           impostoPct: imposto,
           taxaMotoboyPct: taxaMotoboy,
+          taxaPixPct: taxaPix,
+          taxaCartaoPct: taxaCartao,
           taxaAdmEmbalagemPct: taxaAdmEmbalagem,
           linhas: linhas,
         );
@@ -1908,6 +1942,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         filtroClassificacao: filtroNome,
         impostoPct: imposto,
         taxaMotoboyPct: taxaMotoboy,
+        taxaPixPct: taxaPix,
+        taxaCartaoPct: taxaCartao,
         deliveries: [for (final d in deliveries) KitPdfDelivery(nome: d.nome, taxaPct: d.taxaPct)],
         linhas: linhas,
       );
@@ -2303,10 +2339,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
   }
 
-  /// Imposto e taxa motoboy (empresasetup) da empresa logada, exibidos no cabeçalho da lista de kits.
+  /// Imposto e taxas (motoboy, PIX, cartão) da empresa logada, exibidos no cabeçalho da lista de kits.
   Future<Map<String, dynamic>?> _loadEmpresaSetupKitHeader(int empresaId) async {
     try {
-      return await SupabaseService.selectSingle('empresasetup', select: 'imposto,taxamotoboy', filters: {'empresaid': empresaId});
+      return await SupabaseService.selectSingle('empresasetup', select: 'imposto,taxamotoboy,taxapix,taxacartaocredito', filters: {'empresaid': empresaId});
     } catch (e) {
       debugPrint('Load empresasetup (imposto/taxamotoboy) failed: $e');
       return null;
@@ -3100,6 +3136,20 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                       foregroundColor: cs.onTertiaryContainer,
                       fontWeight: FontWeight.w700,
                     ),
+                    InfoPill(
+                      label: 'Taxa PIX',
+                      value: "${_empresaSetupTaxaPixPct == null ? '—' : formatPtBrMoney(_empresaSetupTaxaPixPct!, decimalDigits: 2)}%",
+                      backgroundColor: cs.tertiaryContainer,
+                      foregroundColor: cs.onTertiaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    InfoPill(
+                      label: 'Taxa cartão',
+                      value: "${_empresaSetupTaxaCartaoPct == null ? '—' : formatPtBrMoney(_empresaSetupTaxaCartaoPct!, decimalDigits: 2)}%",
+                      backgroundColor: cs.tertiaryContainer,
+                      foregroundColor: cs.onTertiaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ],
                 )
               : Align(
@@ -3752,6 +3802,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   row: row,
                                   kitImpostoPct: _empresaSetupImpostoPct,
                                   kitTaxaMotoboyPct: _empresaSetupTaxaMotoboyPct,
+                                  kitTaxaPixPct: _empresaSetupTaxaPixPct,
+                                  kitTaxaCartaoPct: _empresaSetupTaxaCartaoPct,
                                   kitDeliveries: _kitDeliveries,
                                   kitPrecos: row['kitid'] is num ? (_kitPrecos[(row['kitid'] as num).toInt()] ?? const {}) : const {},
                                   onEdit: () => _openEdit(row),
@@ -4811,19 +4863,30 @@ class _ReceitaInlineCostsRow extends StatelessWidget {
 }
 
 class _KitInlineInfoRow extends StatefulWidget {
-  const _KitInlineInfoRow({required this.row, this.impostoPct, this.taxaMotoboyPct, this.deliveries = const [], this.precos = const {}});
+  const _KitInlineInfoRow({
+    required this.row,
+    this.impostoPct,
+    this.taxaMotoboyPct,
+    this.taxaPixPct,
+    this.taxaCartaoPct,
+    this.deliveries = const [],
+    this.precos = const {},
+  });
 
   final Map<String, dynamic> row;
 
-  /// Valores exibidos no topo da lista de kits (cards Imposto e Taxa motoboy).
+  /// Valores exibidos no topo da lista de kits (cards Imposto, Taxa motoboy, PIX e cartão).
   final num? impostoPct;
   final num? taxaMotoboyPct;
+  final num? taxaPixPct;
+  final num? taxaCartaoPct;
 
   /// Deliveries ativos da empresa logada: uma linha por delivery em cada kit.
   final List<_KitDelivery> deliveries;
 
-  /// Preços praticados por canal (Site = chave nula), ao lado do valor de lista.
-  final Map<int?, KitPrecoPraticado> precos;
+  /// Preços praticados por canal e forma de pagamento (chave de [kitPrecoChave]),
+  /// ao lado do valor de lista.
+  final Map<String, KitPrecoPraticado> precos;
 
   @override
   State<_KitInlineInfoRow> createState() => _KitInlineInfoRowState();
@@ -4911,120 +4974,242 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
           final prod = totals?.totalKitComTaxa;
           // O I.R. não é mais exibido por kit (só entra no cálculo do valor de lista do site).
           if (prod == null) return const SizedBox.shrink();
-          // Valor de lista do site = valor total do kit / (1 - imposto/100 - taxa motoboy/100),
-          // usando os percentuais exibidos no topo da lista.
+          // Valor de lista = valor total do kit / (1 - soma das taxas do canal/100),
+          // usando os percentuais exibidos no topo da lista. Cada canal tem dois
+          // valores: PIX e cartão de crédito (a taxa da forma entra na soma).
+          // Sem imposto cadastrado não há valor de lista.
           final imposto = widget.impostoPct;
-          final divisor = imposto == null ? null : 1 - imposto / 100 - (widget.taxaMotoboyPct ?? 0) / 100;
-          final valorListaSite = (divisor != null && divisor > 0) ? prod / divisor : null;
+          num? valorLista(List<num?> taxasCanal, KitFormaPagamento f) =>
+              imposto == null ? null : calcularValorDeLista(prod, [imposto, ...taxasCanal, kitTaxaFormaPct(f, widget.taxaPixPct, widget.taxaCartaoPct)]);
 
-          Widget line(List<Widget> pills) => Container(
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
-                // Celular: os cards quebram linha (tamanho normal) em vez de
-                // encolher até ficarem ilegíveis.
-                child: MediaQuery.sizeOf(context).width < 600
-                    ? Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: AppSpacing.sm,
-                        runSpacing: 6,
-                        children: [for (final w in pills) if (w is! SizedBox) w],
-                      )
-                    : Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(mainAxisSize: MainAxisSize.min, children: pills),
-                        ),
-                      ),
-              );
+          // Canais (Site + deliveries ativos), cada um com sua cor: faixa à esquerda
+          // na grade (tela larga) e nos blocos (celular).
+          final canais = <_KitCanalLinha>[
+            _KitCanalLinha(
+              deliveryId: null,
+              nome: 'Site',
+              icon: Icons.storefront_rounded,
+              cor: cs.primary,
+              taxaPct: widget.taxaMotoboyPct ?? 0,
+              taxaRotulo: 'motoboy',
+              taxasCanal: [widget.taxaMotoboyPct ?? 0],
+            ),
+            for (var i = 0; i < widget.deliveries.length; i++)
+              _KitCanalLinha(
+                deliveryId: widget.deliveries[i].deliveryId,
+                nome: widget.deliveries[i].nome,
+                icon: Icons.delivery_dining_rounded,
+                cor: _kitCoresCanal[i % _kitCoresCanal.length],
+                taxaPct: widget.deliveries[i].taxaPct,
+                taxaRotulo: 'delivery',
+                taxasCanal: [widget.deliveries[i].taxaPct],
+              ),
+          ];
 
-          // Preço praticado (digitado) ao lado do valor de lista do canal:
-          // verde-jade como o preço definido do produto; âmbar se ficar abaixo
-          // do valor de lista (arredondamento não conta); "—" se não informado.
-          Widget precoPraticado(int? deliveryId, num? valorLista) {
-            final preco = widget.precos[deliveryId];
-            final abaixo = preco != null && valorLista != null && precoDefinidoAbaixoDoCalculado(preco.valor, valorLista);
-            return _InlineInfoPill(
-              icon: Icons.sell_rounded,
-              // Celular: rótulo curto, para o valor e a data caberem no card.
-              label: MediaQuery.sizeOf(context).width < 600 ? 'Praticado' : 'Preço praticado - R\$',
-              // Valor e data da última atualização no mesmo card (ex.: "R$ 70,00 · 01/12/2026").
-              value: preco == null
-                  ? '—'
-                  : (preco.atualizadoEm == null
-                      ? formatPtBrCurrency(preco.valor)
-                      : '${formatPtBrCurrency(preco.valor)} · ${preco.atualizadoEm!.day.toString().padLeft(2, '0')}/'
-                          '${preco.atualizadoEm!.month.toString().padLeft(2, '0')}/${preco.atualizadoEm!.year}'),
-              colorScheme: cs,
-              backgroundColor: preco == null
-                  ? null
-                  : (abaixo ? AppStatusColors.lucroAtencaoBackground : AppStatusColors.precoVendaBackground),
-              foregroundColor: preco == null ? null : AppStatusColors.onCalculatedValue,
+          final textTheme = Theme.of(context).textTheme;
+          String data(DateTime dt) => '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+          String lista(num? v) => v == null ? '—' : formatPtBrCurrency(v);
+          String pct(num? v) => v == null ? '—' : '${formatPtBrMoney(v, decimalDigits: 2)}%';
+          final valorStyle = textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface);
+
+          // Preço praticado (digitado): chip verde-jade como o preço definido do
+          // produto; âmbar se ficar abaixo do valor de lista (arredondamento não
+          // conta); "—" se não informado. A data da última atualização vai junto.
+          Widget praticado(_KitCanalLinha c, KitFormaPagamento f, num? valorDeLista, {bool comRotulo = false}) {
+            final preco = widget.precos[kitPrecoChave(c.deliveryId, f)];
+            if (preco == null) {
+              return Text(comRotulo ? 'Praticado —' : '—', style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant));
+            }
+            final abaixo = valorDeLista != null && precoDefinidoAbaixoDoCalculado(preco.valor, valorDeLista);
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: abaixo ? AppStatusColors.lucroAtencaoBackground : AppStatusColors.precoVendaBackground,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              // Valor em cima; data da última atualização embaixo, em letra menor.
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${comRotulo ? 'Praticado ' : ''}${formatPtBrCurrency(preco.valor)}',
+                    style: textTheme.bodySmall?.copyWith(color: AppStatusColors.onCalculatedValue, fontWeight: FontWeight.w600),
+                  ),
+                  if (preco.atualizadoEm != null)
+                    Text(
+                      data(preco.atualizadoEm!),
+                      style: textTheme.labelSmall?.copyWith(color: AppStatusColors.onCalculatedValue.withValues(alpha: 0.8), fontSize: 10),
+                    ),
+                ],
+              ),
             );
           }
 
-          // Uma linha por delivery: valor total do kit / (1 - taxa delivery/100 - imposto/100).
-          final deliveryLines = <Widget>[
-            for (final d in widget.deliveries)
-              Builder(builder: (context) {
-                final taxa = d.taxaPct;
-                final div = (imposto == null || taxa == null) ? null : 1 - taxa / 100 - imposto / 100;
-                final valorLista = (div != null && div > 0) ? prod / div : null;
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: line([
-                    _InlineInfoPill(icon: Icons.delivery_dining_rounded, label: 'Nome', value: d.nome, colorScheme: cs),
-                    const SizedBox(width: AppSpacing.sm),
-                    _InlineInfoPill(
-                      label: 'Taxa de delivery - %',
-                      value: taxa == null ? '—' : formatPtBrMoney(taxa, decimalDigits: 2),
-                      colorScheme: cs,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    _InlineInfoPill(
-                      icon: Icons.storefront_rounded,
-                      // Celular: sem o nome (já está no card "Nome" ao lado), para caber o valor.
-                      label: MediaQuery.sizeOf(context).width < 600 ? 'Valor de lista - R\$' : 'Valor de lista para ${d.nome} - R\$',
-                      value: valorLista == null ? '—' : formatPtBrCurrency(valorLista),
-                      colorScheme: cs,
-                      total: true,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    precoPraticado(d.deliveryId, valorLista),
-                  ]),
+          final totalKit = Align(
+            alignment: Alignment.centerLeft,
+            child: _InlineInfoPill(
+              icon: Icons.shopping_bag_rounded,
+              label: 'Valor total do kit - R\$',
+              value: formatPtBrCurrency(prod),
+              colorScheme: cs,
+              total: true,
+            ),
+          );
+
+          // Tela larga: grade com uma linha por canal e as colunas
+          // Taxa | Lista PIX | Praticado PIX | Lista cartão | Praticado cartão.
+          Widget grade() {
+            final borda = BorderSide(color: cs.outline.withValues(alpha: 0.18), width: 0.6);
+            Widget cab(String t, {bool esquerda = false}) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Text(
+                    t,
+                    textAlign: esquerda ? TextAlign.left : TextAlign.right,
+                    style: textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600),
+                  ),
                 );
-              }),
-          ];
+            Widget cel(Widget w) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                  child: Align(alignment: Alignment.centerRight, child: w),
+                );
+            return Container(
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Table(
+                columnWidths: const {
+                  0: FlexColumnWidth(1.9),
+                  1: FlexColumnWidth(1.5),
+                  2: FlexColumnWidth(1.4),
+                  3: FlexColumnWidth(2),
+                  4: FlexColumnWidth(1.4),
+                  5: FlexColumnWidth(2),
+                },
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                children: [
+                  TableRow(
+                    decoration: BoxDecoration(border: Border(bottom: borda)),
+                    children: [
+                      cab('Canal', esquerda: true),
+                      cab('Taxa delivery'),
+                      cab('Lista PIX'),
+                      cab('Praticado PIX'),
+                      cab('Lista cartão'),
+                      cab('Praticado cartão'),
+                    ],
+                  ),
+                  for (var i = 0; i < canais.length; i++)
+                    TableRow(
+                      decoration: BoxDecoration(border: i == canais.length - 1 ? null : Border(bottom: borda)),
+                      children: [
+                        // Faixa colorida do canal + ícone e nome.
+                        TableCell(
+                          verticalAlignment: TableCellVerticalAlignment.fill,
+                          child: Container(
+                            decoration: BoxDecoration(border: Border(left: BorderSide(color: canais[i].cor, width: 4))),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              children: [
+                                Icon(canais[i].icon, size: 16, color: canais[i].cor),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    canais[i].nome,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        cel(Text(pct(canais[i].taxaPct), style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+                        for (final f in KitFormaPagamento.values) ...[
+                          cel(Text(lista(valorLista(canais[i].taxasCanal, f)), style: valorStyle)),
+                          cel(praticado(canais[i], f, valorLista(canais[i].taxasCanal, f))),
+                        ],
+                      ],
+                    ),
+                ],
+              ),
+            );
+          }
+
+          // Celular: um bloco por canal (faixa colorida, nome e taxa) com as
+          // linhas PIX e cartão, cada uma com o valor de lista e o praticado.
+          Widget blocos() => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final c in canais)
+                    Container(
+                      margin: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                        border: Border(left: BorderSide(color: c.cor, width: 4)),
+                      ),
+                      // stretch: as linhas PIX/cartão ocupam a largura toda (praticado à direita).
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(c.icon, size: 16, color: c.cor),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  c.nome,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text('· taxa ${c.taxaRotulo} ${pct(c.taxaPct)}', style: textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                            ],
+                          ),
+                          for (final f in KitFormaPagamento.values)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: AppSpacing.sm,
+                                runSpacing: 4,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(f.icon, size: 14, color: cs.onSurfaceVariant),
+                                      const SizedBox(width: 4),
+                                      Text(f == KitFormaPagamento.pix ? 'PIX ' : 'Cartão ', style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                                      Text(lista(valorLista(c.taxasCanal, f)), style: valorStyle),
+                                    ],
+                                  ),
+                                  praticado(c, f, valorLista(c.taxasCanal, f), comRotulo: true),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              line([
-                    _InlineInfoPill(
-                      icon: Icons.shopping_bag_rounded,
-                      label: 'Valor total do kit - R\$',
-                      value: formatPtBrCurrency(prod),
-                      colorScheme: cs,
-                      total: true,
-                    ),
-                    if (valorListaSite != null) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      _InlineInfoPill(
-                        icon: Icons.storefront_rounded,
-                        label: 'Valor de lista do site - R\$',
-                        value: formatPtBrCurrency(valorListaSite),
-                        colorScheme: cs,
-                        total: true,
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      precoPraticado(null, valorListaSite),
-                    ],
-              ]),
-              ...deliveryLines,
+              totalKit,
+              // Sem imposto cadastrado não há valor de lista: mostra só o total.
+              if (imposto != null) ...[
+                const SizedBox(height: 6),
+                LayoutBuilder(builder: (context, box) => box.maxWidth < 560 ? blocos() : grade()),
+              ],
             ],
           );
         },
@@ -5346,6 +5531,37 @@ class _ProdutoMetric extends StatelessWidget {
 }
 
 /// Delivery ativo da empresa (empresadelivery + delivery.nome) usado na lista de kits.
+/// Cores dos deliveries na lista de kits (faixa à esquerda de cada canal);
+/// o Site usa a cor primária do tema. Repete se houver mais deliveries.
+const List<Color> _kitCoresCanal = [
+  Color(0xFF7F77DD), // violeta
+  Color(0xFF1D9E75), // verde-água
+  Color(0xFF378ADD), // azul
+  Color(0xFFD4537E), // rosa
+  Color(0xFFBA7517), // âmbar
+];
+
+/// Canal exibido no card do kit (Site ou delivery), com a cor da faixa e as
+/// taxas que entram no valor de lista (além do imposto e da taxa da forma).
+class _KitCanalLinha {
+  const _KitCanalLinha({
+    required this.deliveryId,
+    required this.nome,
+    required this.icon,
+    required this.cor,
+    required this.taxaPct,
+    required this.taxaRotulo,
+    required this.taxasCanal,
+  });
+  final int? deliveryId;
+  final String nome;
+  final IconData icon;
+  final Color cor;
+  final num? taxaPct;
+  final String taxaRotulo;
+  final List<num?> taxasCanal;
+}
+
 class _KitDelivery {
   const _KitDelivery({this.deliveryId, required this.nome, this.taxaPct});
   final int? deliveryId;
@@ -5459,6 +5675,8 @@ class _RowCard extends StatelessWidget {
     this.onPrecoVenda,
     this.kitImpostoPct,
     this.kitTaxaMotoboyPct,
+    this.kitTaxaPixPct,
+    this.kitTaxaCartaoPct,
     this.kitDeliveries = const [],
     this.kitPrecos = const {},
     this.highlighted = false,
@@ -5494,10 +5712,12 @@ class _RowCard extends StatelessWidget {
   /// Kit: imposto e taxa motoboy exibidos no topo da lista (empresa logada).
   final num? kitImpostoPct;
   final num? kitTaxaMotoboyPct;
+  final num? kitTaxaPixPct;
+  final num? kitTaxaCartaoPct;
   final List<_KitDelivery> kitDeliveries;
 
-  /// Kit: preços praticados deste kit por canal (Site = chave nula).
-  final Map<int?, KitPrecoPraticado> kitPrecos;
+  /// Kit: preços praticados deste kit por canal e forma de pagamento (chave de [kitPrecoChave]).
+  final Map<String, KitPrecoPraticado> kitPrecos;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback? onRefreshRequested;
@@ -5990,7 +6210,15 @@ class _RowCard extends StatelessWidget {
                       ],
                     )
                   else if (isKit)
-                    _KitInlineInfoRow(row: row, impostoPct: kitImpostoPct, taxaMotoboyPct: kitTaxaMotoboyPct, deliveries: kitDeliveries, precos: kitPrecos)
+                    _KitInlineInfoRow(
+                      row: row,
+                      impostoPct: kitImpostoPct,
+                      taxaMotoboyPct: kitTaxaMotoboyPct,
+                      taxaPixPct: kitTaxaPixPct,
+                      taxaCartaoPct: kitTaxaCartaoPct,
+                      deliveries: kitDeliveries,
+                      precos: kitPrecos,
+                    )
                   else if (isEmpresaTaxas)
                     // I.R., Taxa adm e Taxa motoboy em cards (valores digitados: card padrão).
                     Wrap(
@@ -6000,6 +6228,8 @@ class _RowCard extends StatelessWidget {
                         InfoPill(icon: Icons.account_balance_rounded, label: 'I.R.', value: '${_formatPtBrCurrencyWithThousands(row['imposto']) ?? '—'}%'),
                         InfoPill(icon: Icons.percent_rounded, label: 'Taxa adm', value: '${_formatPtBrCurrencyWithThousands(row['taxaadm']) ?? '—'}%'),
                         InfoPill(icon: Icons.two_wheeler_rounded, label: 'Taxa motoboy', value: '${_formatPtBrCurrencyWithThousands(row['taxamotoboy']) ?? '—'}%'),
+                        InfoPill(icon: Icons.pix_rounded, label: 'Taxa PIX', value: '${_formatPtBrCurrencyWithThousands(row['taxapix']) ?? '—'}%'),
+                        InfoPill(icon: Icons.credit_card_rounded, label: 'Cartão crédito', value: '${_formatPtBrCurrencyWithThousands(row['taxacartaocredito']) ?? '—'}%'),
                       ],
                     )
                   else if (subtitleText != null && subtitleText.isNotEmpty)
@@ -6151,10 +6381,14 @@ class _RowCard extends StatelessWidget {
       final imposto = _formatPtBrCurrencyWithThousands(row['imposto']);
       final taxaAdm = _formatPtBrCurrencyWithThousands(row['taxaadm']);
       final taxaMotoboy = _formatPtBrCurrencyWithThousands(row['taxamotoboy']);
+      final taxaPix = _formatPtBrCurrencyWithThousands(row['taxapix']);
+      final taxaCartao = _formatPtBrCurrencyWithThousands(row['taxacartaocredito']);
       final bits = <String>[
         if (imposto != null) 'I.R.: $imposto%',
         if (taxaAdm != null) 'Taxa adm: $taxaAdm%',
         if (taxaMotoboy != null) 'Taxa motoboy: $taxaMotoboy',
+        if (taxaPix != null) 'Taxa PIX: $taxaPix%',
+        if (taxaCartao != null) 'Cartão crédito: $taxaCartao%',
       ];
       return bits.isEmpty ? null : bits.join(' • ');
     }

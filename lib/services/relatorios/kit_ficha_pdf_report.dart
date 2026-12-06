@@ -49,6 +49,12 @@ class KitFichaPdfReport {
     num? taxaAdmPct,
     num? impostoPct,
     num? taxaMotoboyPct,
+    num? taxaPixPct,
+    num? taxaCartaoPct,
+    /// Preços praticados do site (PIX e cartão); null = não informado.
+    num? precoPraticadoSitePix,
+    num? precoPraticadoSiteCartao,
+    /// Deliveries ativos, com os preços praticados (os valores de lista são calculados aqui).
     List<KitPdfDelivery> deliveries = const [],
   }) {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
@@ -72,7 +78,9 @@ class KitFichaPdfReport {
     final totalEmbalagens = soma(embalagens.map((e) => e.total));
     final totalEmbalagensComTaxa = totalEmbalagens == null ? null : totalEmbalagens * (1 + ((taxaAdmPct ?? 0) / 100));
     final totalKit = (totalProdutos == null && totalEmbalagens == null) ? null : (totalProdutos ?? 0) + (totalEmbalagensComTaxa ?? 0);
-    final valorListaSite = calcularValorDeLista(totalKit, [impostoPct, taxaMotoboyPct ?? 0]);
+    // Valores de lista: PIX e cartão (taxa da forma em branco conta como 0).
+    num? listaSite(num? taxaForma) => calcularValorDeLista(totalKit, [impostoPct, taxaMotoboyPct ?? 0, taxaForma ?? 0]);
+    num? listaDelivery(KitPdfDelivery d, num? taxaForma) => calcularValorDeLista(totalKit, [d.taxaPct, impostoPct, taxaForma ?? 0]);
 
     pw.Widget bloco(String label, String valor, {bool destaque = false}) => pw.Expanded(
           child: pw.Container(
@@ -143,16 +151,37 @@ class KitFichaPdfReport {
         ),
       // Preços a publicar: mesmos valores da lista de kits.
       RelatorioPdfBase.tituloGrupo('Preços a serem publicados',
-          info: 'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}'),
+          info: 'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}   |   '
+              'Taxa PIX: ${pct(taxaPixPct)}   |   Taxa cartão: ${pct(taxaCartaoPct)}'),
       RelatorioPdfBase.tabela(
-        headers: const ['Canal', 'Taxa', 'Valor de lista'],
+        headers: const ['Canal', 'Taxa', 'Lista PIX', 'Praticado PIX', 'Lista cartão', 'Praticado cartão'],
         data: [
-          ['Valor total do kit', '-', money(totalKit)],
-          ['Site (imposto + taxa motoboy)', pct(taxaMotoboyPct), money(valorListaSite)],
-          for (final d in deliveries) [d.nome, pct(d.taxaPct), money(calcularValorDeLista(totalKit, [d.taxaPct, impostoPct]))],
+          ['Valor total do kit', '-', money(totalKit), '', '', ''],
+          [
+            'Site (imposto + taxa motoboy)',
+            pct(taxaMotoboyPct),
+            money(listaSite(taxaPixPct)),
+            money(precoPraticadoSitePix),
+            money(listaSite(taxaCartaoPct)),
+            money(precoPraticadoSiteCartao),
+          ],
+          for (final d in deliveries)
+            [
+              d.nome,
+              pct(d.taxaPct),
+              money(listaDelivery(d, taxaPixPct)),
+              money(d.precoPraticadoPix),
+              money(listaDelivery(d, taxaCartaoPct)),
+              money(d.precoPraticadoCartao),
+            ],
         ],
-        larguras: {0: const pw.FlexColumnWidth(3)},
+        larguras: {0: const pw.FlexColumnWidth(2.6)},
         linhasDestaque: const {0},
+      ),
+      pw.SizedBox(height: 4),
+      pw.Text(
+        'Praticado = preço digitado para o canal em cada forma de pagamento ("-" quando não informado).',
+        style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
       ),
     ];
 

@@ -5,6 +5,7 @@ import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/catalogo_imagens_sheet.dart';
 import 'package:bakepro/services/catalogo_imagem_service.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
@@ -665,6 +666,9 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       String? classificacao;
       num? imposto;
       num? taxaMotoboy;
+      num? taxaPix;
+      num? taxaCartao;
+      final praticados = <String, KitPrecoPraticado>{};
       var deliveries = <KitPdfDelivery>[];
       try {
         if (classificacaoId is num) {
@@ -672,9 +676,29 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
           classificacao = c?['nome']?.toString().trim();
         }
         if (empresaId != null) {
-          final setup = await SupabaseService.selectSingle('empresasetup', select: 'imposto,taxamotoboy', filters: {'empresaid': empresaId});
+          final setup = await SupabaseService.selectSingle(
+            'empresasetup',
+            select: 'imposto,taxamotoboy,taxapix,taxacartaocredito',
+            filters: {'empresaid': empresaId},
+          );
           imposto = parsePtBrNumber(setup?['imposto']);
           taxaMotoboy = parsePtBrNumber(setup?['taxamotoboy']);
+          taxaPix = parsePtBrNumber(setup?['taxapix']);
+          taxaCartao = parsePtBrNumber(setup?['taxacartaocredito']);
+          // Preços praticados deste kit (por canal e forma de pagamento).
+          final kitId = widget.kitId;
+          if (kitId != null) {
+            final precoRows = await SupabaseService.select(
+              'kitpreco',
+              select: kitPrecoSelect,
+              filters: {'empresaid': empresaId, 'kitid': kitId},
+              limit: 200,
+            );
+            for (final r in precoRows) {
+              final p = KitPrecoPraticado.fromRow(r);
+              if (p != null) praticados[p.chave] = p;
+            }
+          }
           final rows = await SupabaseService.select(
             'empresadelivery',
             select: 'deliveryid,taxadelivery, delivery:deliveryid(nome)',
@@ -686,6 +710,9 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
               KitPdfDelivery(
                 nome: ((r['delivery'] is Map ? (r['delivery'] as Map)['nome'] : null) ?? 'Delivery #${r['deliveryid']}').toString().trim(),
                 taxaPct: parsePtBrNumber(r['taxadelivery']),
+                precoPraticadoPix: r['deliveryid'] is num ? praticados[kitPrecoChave((r['deliveryid'] as num).toInt(), KitFormaPagamento.pix)]?.valor : null,
+                precoPraticadoCartao:
+                    r['deliveryid'] is num ? praticados[kitPrecoChave((r['deliveryid'] as num).toInt(), KitFormaPagamento.cartao)]?.valor : null,
               ),
           ];
         }
@@ -704,6 +731,10 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
         taxaAdmPct: taxaAdm,
         impostoPct: imposto,
         taxaMotoboyPct: taxaMotoboy,
+        taxaPixPct: taxaPix,
+        taxaCartaoPct: taxaCartao,
+        precoPraticadoSitePix: praticados[kitPrecoChave(null, KitFormaPagamento.pix)]?.valor,
+        precoPraticadoSiteCartao: praticados[kitPrecoChave(null, KitFormaPagamento.cartao)]?.valor,
         deliveries: deliveries,
       );
     }

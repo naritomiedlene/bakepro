@@ -100,34 +100,37 @@ class _KitValorUnitarioSheetState extends State<_KitValorUnitarioSheet> {
             ),
       ]..sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
 
-      // Preços praticados deste kit por canal (Site = deliveryid nulo).
+      // Preços praticados deste kit por canal (Site = deliveryid nulo) e forma de pagamento.
       final precoRows = await SupabaseService.select(
         'kitpreco',
-        select: 'kitprecoid,kitid,deliveryid,valorpraticado,dataatualizacao',
+        select: kitPrecoSelect,
         filters: {'empresaid': widget.empresaId, 'kitid': widget.kitId},
         limit: 200,
       );
-      final praticados = <int?, KitPrecoPraticado>{};
+      final praticados = <String, KitPrecoPraticado>{};
       for (final r in precoRows) {
         final p = KitPrecoPraticado.fromRow(r);
-        if (p != null) praticados[p.deliveryId] = p;
+        if (p != null) praticados[p.chave] = p;
       }
 
       final canais = <_Canal>[
         _Canal(nome: 'Kit (sem taxas)', icon: Icons.card_giftcard_rounded, valorTotal: widget.totalKit),
-        _Canal(
-          nome: 'Site',
-          icon: Icons.storefront_rounded,
-          taxaInfo: _infoPraticado(praticados[null]),
-          valorTotal: praticados[null]?.valor,
-        ),
-        for (final d in deliveries)
+        // Site e cada delivery: uma linha por forma de pagamento (PIX e cartão).
+        for (final f in KitFormaPagamento.values)
           _Canal(
-            nome: d.nome,
-            icon: Icons.delivery_dining_rounded,
-            taxaInfo: _infoPraticado(praticados[d.id]),
-            valorTotal: praticados[d.id]?.valor,
+            nome: 'Site · ${f.nome}',
+            icon: Icons.storefront_rounded,
+            taxaInfo: _infoPraticado(praticados[kitPrecoChave(null, f)]),
+            valorTotal: praticados[kitPrecoChave(null, f)]?.valor,
           ),
+        for (final d in deliveries)
+          for (final f in KitFormaPagamento.values)
+            _Canal(
+              nome: '${d.nome} · ${f.nome}',
+              icon: Icons.delivery_dining_rounded,
+              taxaInfo: _infoPraticado(praticados[kitPrecoChave(d.id, f)]),
+              valorTotal: praticados[kitPrecoChave(d.id, f)]?.valor,
+            ),
       ];
       if (!mounted) return;
       setState(() {

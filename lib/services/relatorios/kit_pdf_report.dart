@@ -4,12 +4,23 @@ import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-/// Delivery ativo da empresa, com o valor de lista calculado para um kit.
+/// Delivery ativo da empresa, com os valores de lista calculados para um kit
+/// (PIX e cartão de crédito) e os preços praticados.
 class KitPdfDelivery {
-  const KitPdfDelivery({required this.nome, this.taxaPct, this.valorLista});
+  const KitPdfDelivery({
+    required this.nome,
+    this.taxaPct,
+    this.valorListaPix,
+    this.valorListaCartao,
+    this.precoPraticadoPix,
+    this.precoPraticadoCartao,
+  });
   final String nome;
   final num? taxaPct;
-  final num? valorLista;
+  final num? valorListaPix;
+  final num? valorListaCartao;
+  final num? precoPraticadoPix;
+  final num? precoPraticadoCartao;
 }
 
 /// Uma linha (kit) do relatório.
@@ -22,8 +33,10 @@ class KitPdfLinha {
     this.totalProdutos,
     this.totalEmbalagem,
     this.valorTotal,
-    this.valorListaSite,
-    this.precoPraticadoSite,
+    this.valorListaSitePix,
+    this.valorListaSiteCartao,
+    this.precoPraticadoSitePix,
+    this.precoPraticadoSiteCartao,
     this.deliveries = const [],
   });
   final String nome;
@@ -36,9 +49,12 @@ class KitPdfLinha {
   /// Embalagens acrescidas da taxa adm ("Valor total embalagem").
   final num? totalEmbalagem;
   final num? valorTotal;
-  final num? valorListaSite;
-  /// Preço praticado (digitado) no site; null = não informado.
-  final num? precoPraticadoSite;
+  /// Valor de lista do site no PIX e no cartão de crédito.
+  final num? valorListaSitePix;
+  final num? valorListaSiteCartao;
+  /// Preços praticados (digitados) no site; null = não informado.
+  final num? precoPraticadoSitePix;
+  final num? precoPraticadoSiteCartao;
   final List<KitPdfDelivery> deliveries;
 }
 
@@ -59,6 +75,8 @@ class KitPdfReport {
     required String filtroClassificacao,
     required num? impostoPct,
     required num? taxaMotoboyPct,
+    required num? taxaPixPct,
+    required num? taxaCartaoPct,
     /// Deliveries ativos (nome + taxa), um por coluna.
     required List<KitPdfDelivery> deliveries,
     required List<KitPdfLinha> linhas,
@@ -66,37 +84,102 @@ class KitPdfReport {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
     String pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v, decimalDigits: 2)}%';
     final deliveriesNomes = [for (final d in deliveries) d.nome];
+    KitPdfDelivery? deliveryDe(KitPdfLinha l, String nome) => l.deliveries.where((x) => x.nome == nome).firstOrNull;
 
-    return RelatorioPdfBase.gerarTabela(
+    // Uma linha por kit: Kit, Classificação e Valor total aparecem uma vez só
+    // (centralizados na altura); as demais colunas se dividem em PIX e Cartão.
+    const fonte = 9.0;
+    const borda = PdfColors.grey400;
+    final headers = [
+      'Kit',
+      'Classificação',
+      'Valor total do kit',
+      'Pagamento',
+      'Valor de lista do site',
+      for (final d in deliveries) 'Valor de lista ${d.nome} (taxa ${pct(d.taxaPct)})',
+    ];
+    final larguras = <int, pw.TableColumnWidth>{
+      for (var i = 0; i < headers.length; i++) i: const pw.FlexColumnWidth(1),
+      0: const pw.FlexColumnWidth(3),
+      1: const pw.FlexColumnWidth(2),
+    };
+
+    pw.Widget texto(String t, {bool esquerda = false, bool negrito = false, PdfColor? cor}) => pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          child: pw.Align(
+            alignment: esquerda ? pw.Alignment.centerLeft : pw.Alignment.centerRight,
+            child: pw.Text(t, style: pw.TextStyle(fontSize: fonte, fontWeight: negrito ? pw.FontWeight.bold : null, color: cor)),
+          ),
+        );
+
+    // Célula dividida: PIX em cima, Cartão embaixo, com um traço fino entre eles.
+    pw.Widget dupla(String pix, String cartao, {bool esquerda = false}) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            texto(pix, esquerda: esquerda),
+            pw.Container(height: 0.8, color: PdfColors.grey500),
+            texto(cartao, esquerda: esquerda),
+          ],
+        );
+
+    final tabela = pw.Table(
+      border: const pw.TableBorder(
+        left: pw.BorderSide(color: borda, width: 0.5),
+        right: pw.BorderSide(color: borda, width: 0.5),
+        top: pw.BorderSide(color: borda, width: 0.5),
+        bottom: pw.BorderSide(color: borda, width: 0.5),
+        horizontalInside: pw.BorderSide(color: borda, width: 0.5),
+        verticalInside: pw.BorderSide(color: borda, width: 0.5),
+      ),
+      columnWidths: larguras,
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+      children: [
+        pw.TableRow(
+          repeat: true,
+          decoration: const pw.BoxDecoration(color: PdfColors.brown700),
+          children: [
+            for (var i = 0; i < headers.length; i++)
+              texto(headers[i], esquerda: i <= 1 || i == 3, negrito: true, cor: PdfColors.white),
+          ],
+        ),
+        for (var k = 0; k < linhas.length; k++)
+          pw.TableRow(
+            // Zebra por kit (as duas formas de pagamento no mesmo fundo).
+            decoration: k.isOdd ? const pw.BoxDecoration(color: PdfColors.grey100) : null,
+            children: [
+              texto(linhas[k].inativo ? '${linhas[k].nome} (inativo)' : linhas[k].nome, esquerda: true),
+              texto(linhas[k].classificacao ?? '-', esquerda: true),
+              texto(money(linhas[k].valorTotal)),
+              dupla('PIX', 'Cartão', esquerda: true),
+              dupla(money(linhas[k].valorListaSitePix), money(linhas[k].valorListaSiteCartao)),
+              for (final d in deliveriesNomes)
+                dupla(money(deliveryDe(linhas[k], d)?.valorListaPix), money(deliveryDe(linhas[k], d)?.valorListaCartao)),
+            ],
+          ),
+      ],
+    );
+
+    return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: 'Preços dos kits',
       infoLinhas: [
         'Empresa: $empresa   |   Classificação: $filtroClassificacao   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
-        'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}   |   Kits: ${linhas.length}',
+        'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}   |   '
+            'Taxa PIX: ${pct(taxaPixPct)}   |   Taxa cartão: ${pct(taxaCartaoPct)}   |   Kits: ${linhas.length}',
       ],
-      headers: [
-        'Kit',
-        'Classificação',
-        'Valor total do kit',
-        'Valor de lista do site',
-        for (final d in deliveries) 'Valor de lista ${d.nome} (taxa ${pct(d.taxaPct)})',
+      conteudo: [
+        if (linhas.isEmpty)
+          pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text('Nenhum kit encontrado para o filtro selecionado.'))
+        else
+          tabela,
+        pw.SizedBox(height: 10),
+        pw.Text(
+          'Valor de lista do site = valor total / (1 - imposto/100 - taxa motoboy/100 - taxa da forma de pagamento/100). '
+          'Valor de lista do delivery = valor total / (1 - taxa do delivery/100 - imposto/100 - taxa da forma de pagamento/100). '
+          'Taxa da forma de pagamento: PIX ou cartão de crédito (em branco conta como 0).',
+          style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+        ),
       ],
-      data: [
-        for (final l in linhas)
-          [
-            l.inativo ? '${l.nome} (inativo)' : l.nome,
-            l.classificacao ?? '-',
-            money(l.valorTotal),
-            money(l.valorListaSite),
-            for (final d in deliveriesNomes)
-              money(l.deliveries.where((x) => x.nome == d).map((x) => x.valorLista).firstOrNull),
-          ],
-      ],
-      colunasEsquerda: const {0, 1},
-      larguras: {0: const pw.FlexColumnWidth(3), 1: const pw.FlexColumnWidth(2)},
-      mensagemVazio: 'Nenhum kit encontrado para o filtro selecionado.',
-      notaFinal: 'Valor de lista do site = valor total / (1 - imposto/100 - taxa motoboy/100). '
-          'Valor de lista do delivery = valor total / (1 - taxa do delivery/100 - imposto/100).',
     );
   }
 
@@ -108,6 +191,8 @@ class KitPdfReport {
     required String filtroClassificacao,
     required num? impostoPct,
     required num? taxaMotoboyPct,
+    required num? taxaPixPct,
+    required num? taxaCartaoPct,
     required num? taxaAdmEmbalagemPct,
     required List<KitPdfLinha> linhas,
   }) {
@@ -120,6 +205,7 @@ class KitPdfReport {
       infoLinhas: [
         'Empresa: $empresa   |   Classificação: $filtroClassificacao   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
         'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}   |   '
+            'Taxa PIX: ${pct(taxaPixPct)}   |   Taxa cartão: ${pct(taxaCartaoPct)}   |   '
             'Taxa adm embalagem: ${pct(taxaAdmEmbalagemPct)}   |   Kits: ${linhas.length}',
       ],
       headers: const [
@@ -129,8 +215,10 @@ class KitPdfReport {
         'Total de produtos',
         'Valor total embalagem',
         'Valor total do kit',
-        'Valor de lista do site',
-        'Preço praticado',
+        'Lista site PIX',
+        'Praticado PIX',
+        'Lista site cartão',
+        'Praticado cartão',
       ],
       data: [
         for (final l in linhas)
@@ -141,8 +229,10 @@ class KitPdfReport {
             money(l.totalProdutos),
             money(l.totalEmbalagem),
             money(l.valorTotal),
-            money(l.valorListaSite),
-            money(l.precoPraticadoSite),
+            money(l.valorListaSitePix),
+            money(l.precoPraticadoSitePix),
+            money(l.valorListaSiteCartao),
+            money(l.precoPraticadoSiteCartao),
           ],
       ],
       colunasEsquerda: const {0, 1},
@@ -150,8 +240,8 @@ class KitPdfReport {
       mensagemVazio: 'Nenhum kit encontrado para o filtro selecionado.',
       notaFinal: 'Valor total embalagem = embalagens x (1 + taxa adm embalagem/100). '
           'Valor total do kit = total de produtos + valor total embalagem. '
-          'Valor de lista do site = valor total do kit / (1 - imposto/100 - taxa motoboy/100). '
-          'Preço praticado = preço digitado para o site ("-" quando não informado).',
+          'Lista site = valor total do kit / (1 - imposto/100 - taxa motoboy/100 - taxa PIX ou cartão/100). '
+          'Praticado = preço digitado para o site em cada forma de pagamento ("-" quando não informado).',
     );
   }
 }

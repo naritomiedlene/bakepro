@@ -4,47 +4,93 @@ import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Preço praticado de um kit em um canal (tabela `kitpreco`).
+/// Forma de pagamento do preço do kit (coluna `kitpreco.formapagamento`).
+/// Cada canal tem um valor de lista e um preço praticado por forma.
+enum KitFormaPagamento {
+  pix('P', 'PIX', 'PIX'),
+  cartao('C', 'Cartão de crédito', 'cartão');
+
+  const KitFormaPagamento(this.codigo, this.nome, this.curto);
+
+  /// Valor gravado em `kitpreco.formapagamento`.
+  final String codigo;
+  final String nome;
+
+  /// Nome curto para rótulos (ex.: "Valor de lista cartão").
+  final String curto;
+
+  IconData get icon => this == pix ? Icons.pix_rounded : Icons.credit_card_rounded;
+
+  static KitFormaPagamento? fromCodigo(Object? v) {
+    final c = v?.toString().trim().toUpperCase();
+    for (final f in values) {
+      if (f.codigo == c) return f;
+    }
+    return null;
+  }
+}
+
+/// Taxa (%) da forma de pagamento, de `empresasetup.taxapix` / `taxacartaocredito`.
+/// Campos opcionais: vazio conta como 0.
+num kitTaxaFormaPct(KitFormaPagamento forma, num? taxaPixPct, num? taxaCartaoPct) =>
+    (forma == KitFormaPagamento.pix ? taxaPixPct : taxaCartaoPct) ?? 0;
+
+/// Chave do preço praticado de um canal (Site = [deliveryId] nulo) numa forma de pagamento.
+String kitPrecoChave(int? deliveryId, KitFormaPagamento forma) => '${deliveryId ?? 'site'}|${forma.codigo}';
+
+/// Preço praticado de um kit em um canal e forma de pagamento (tabela `kitpreco`).
 /// [deliveryId] nulo = Site.
 class KitPrecoPraticado {
-  const KitPrecoPraticado({this.id, this.deliveryId, required this.valor, this.atualizadoEm});
+  const KitPrecoPraticado({this.id, this.deliveryId, required this.forma, required this.valor, this.atualizadoEm});
   final int? id;
   final int? deliveryId;
+  final KitFormaPagamento forma;
   final num valor;
   final DateTime? atualizadoEm;
 
+  String get chave => kitPrecoChave(deliveryId, forma);
+
   static KitPrecoPraticado? fromRow(Map row) {
     final valor = parsePtBrNumber(row['valorpraticado']);
-    if (valor == null) return null;
+    final forma = KitFormaPagamento.fromCodigo(row['formapagamento']);
+    if (valor == null || forma == null) return null;
     final id = row['kitprecoid'];
     final did = row['deliveryid'];
     return KitPrecoPraticado(
       id: id is num ? id.toInt() : null,
       deliveryId: did is num ? did.toInt() : null,
+      forma: forma,
       valor: valor,
       atualizadoEm: DateTime.tryParse(row['dataatualizacao']?.toString() ?? ''),
     );
   }
 }
 
-/// Canal de venda do kit (Site ou um delivery ativo) com o valor de lista calculado.
+/// Colunas de `kitpreco` lidas pelas telas de kit.
+const String kitPrecoSelect = 'kitprecoid,kitid,deliveryid,formapagamento,valorpraticado,dataatualizacao';
+
+/// Canal de venda do kit (Site ou um delivery ativo) numa forma de pagamento,
+/// com o valor de lista calculado.
 class KitCanal {
-  const KitCanal({required this.deliveryId, required this.nome, this.valorLista});
+  const KitCanal({required this.deliveryId, required this.nome, required this.forma, this.valorLista});
 
   /// Nulo = Site.
   final int? deliveryId;
   final String nome;
+  final KitFormaPagamento forma;
   final num? valorLista;
+
+  String get chave => kitPrecoChave(deliveryId, forma);
 }
 
-/// Preços praticados do kit, por canal: carrega da tabela `kitpreco`.
-/// Retorna um mapa kitid -> (deliveryid -> preço). O Site usa a chave nula.
-Future<Map<int, Map<int?, KitPrecoPraticado>>> carregarPrecosPraticados(int empresaId) async {
-  final mapa = <int, Map<int?, KitPrecoPraticado>>{};
+/// Preços praticados do kit, por canal e forma de pagamento: carrega da tabela `kitpreco`.
+/// Retorna um mapa kitid -> (chave [kitPrecoChave] -> preço).
+Future<Map<int, Map<String, KitPrecoPraticado>>> carregarPrecosPraticados(int empresaId) async {
+  final mapa = <int, Map<String, KitPrecoPraticado>>{};
   try {
     final rows = await SupabaseService.select(
       'kitpreco',
-      select: 'kitprecoid,kitid,deliveryid,valorpraticado,dataatualizacao',
+      select: kitPrecoSelect,
       filters: {'empresaid': empresaId},
       limit: 5000,
     );
@@ -52,7 +98,7 @@ Future<Map<int, Map<int?, KitPrecoPraticado>>> carregarPrecosPraticados(int empr
       final kitId = r['kitid'];
       final preco = KitPrecoPraticado.fromRow(r);
       if (kitId is! num || preco == null) continue;
-      (mapa[kitId.toInt()] ??= {})[preco.deliveryId] = preco;
+      (mapa[kitId.toInt()] ??= {})[preco.chave] = preco;
     }
   } catch (e) {
     debugPrint('Load kitpreco failed: $e');
@@ -61,7 +107,7 @@ Future<Map<int, Map<int?, KitPrecoPraticado>>> carregarPrecosPraticados(int empr
 }
 
 /// Tela "Preços praticados" do kit: um campo por canal (Site e deliveries
-/// ativos), ao lado do valor de lista calculado. Só muda por digitação; em
+/// ativos) e forma de pagamento (PIX e cartão), ao lado do valor de lista calculado. Só muda por digitação; em
 /// branco grava o valor de lista atual. Retorna true se gravou.
 Future<bool?> showKitPrecosPraticadosSheet(
   BuildContext context, {
@@ -69,7 +115,7 @@ Future<bool?> showKitPrecosPraticadosSheet(
   required int empresaId,
   required String nomeKit,
   required List<KitCanal> canais,
-  required Map<int?, KitPrecoPraticado> atuais,
+  required Map<String, KitPrecoPraticado> atuais,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -100,7 +146,7 @@ class _KitPrecosPraticadosSheet extends StatefulWidget {
   final int empresaId;
   final String nomeKit;
   final List<KitCanal> canais;
-  final Map<int?, KitPrecoPraticado> atuais;
+  final Map<String, KitPrecoPraticado> atuais;
 
   @override
   State<_KitPrecosPraticadosSheet> createState() => _KitPrecosPraticadosSheetState();
@@ -116,7 +162,7 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
     _ctrls = [
       for (final c in widget.canais)
         TextEditingController(
-          text: widget.atuais[c.deliveryId] == null ? '' : formatPtBrMoney(widget.atuais[c.deliveryId]!.valor),
+          text: widget.atuais[c.chave] == null ? '' : formatPtBrMoney(widget.atuais[c.chave]!.valor),
         ),
     ];
   }
@@ -150,7 +196,7 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
       final v = parsePtBrNumber(raw);
       if (v == null || v.isNaN || v.isInfinite || v <= 0) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Informe um valor válido para ${widget.canais[i].nome}.')),
+          SnackBar(content: Text('Informe um valor válido para ${widget.canais[i].nome} (${widget.canais[i].forma.nome}).')),
         );
         return;
       }
@@ -161,12 +207,26 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
     try {
       // Coluna "timestamp" (sem fuso): gravar a data/hora local pura.
       final agora = DateTime.now().toIso8601String();
+      // Relê os preços gravados deste kit: se uma gravação anterior parou no
+      // meio (ou outro usuário salvou), atualiza o registro existente em vez de
+      // inserir de novo (o que violaria a chave única kit + canal + forma).
+      final gravados = <String, KitPrecoPraticado>{...widget.atuais};
+      final rows = await SupabaseService.select(
+        'kitpreco',
+        select: kitPrecoSelect,
+        filters: {'empresaid': widget.empresaId, 'kitid': widget.kitId},
+        limit: 200,
+      );
+      for (final r in rows) {
+        final p = KitPrecoPraticado.fromRow(r);
+        if (p != null) gravados[p.chave] = p;
+      }
       for (var i = 0; i < widget.canais.length; i++) {
         final canal = widget.canais[i];
         final valor = valores[i];
         // Sem valor digitado e sem valor de lista calculado: nada a gravar.
         if (valor == null) continue;
-        final atual = widget.atuais[canal.deliveryId];
+        final atual = gravados[canal.chave];
         // Mesmo valor de antes: mantém a data da última atualização.
         if (atual != null && (atual.valor - valor).abs() < 0.005) continue;
         if (atual?.id != null) {
@@ -176,6 +236,7 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
             'empresaid': widget.empresaId,
             'kitid': widget.kitId,
             'deliveryid': canal.deliveryId,
+            'formapagamento': canal.forma.codigo,
             'valorpraticado': valor,
             'dataatualizacao': agora,
           });
@@ -237,7 +298,8 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
                     child: Column(
                       children: [
                         for (var i = 0; i < widget.canais.length; i++) ...[
-                          if (i > 0) const SizedBox(height: AppSpacing.md),
+                          // Espaço maior entre canais; menor entre PIX e cartão do mesmo canal.
+                          if (i > 0) SizedBox(height: _novoCanal(i) ? AppSpacing.lg : AppSpacing.md),
                           _linhaCanal(context, i),
                         ],
                       ],
@@ -279,11 +341,14 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
     );
   }
 
+  /// O canal da posição [i] é diferente do anterior (mostra o nome do canal).
+  bool _novoCanal(int i) => i == 0 || widget.canais[i - 1].deliveryId != widget.canais[i].deliveryId;
+
   Widget _linhaCanal(BuildContext context, int i) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final canal = widget.canais[i];
-    final atual = widget.atuais[canal.deliveryId];
+    final atual = widget.atuais[canal.chave];
     final lista = canal.valorLista == null ? '—' : formatPtBrCurrency(canal.valorLista!);
 
     final campo = TextField(
@@ -295,7 +360,7 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
       onSubmitted: (_) => i == widget.canais.length - 1 && !_saving ? _salvar() : null,
       decoration: InputDecoration(
         // Rótulo curto (cabe no celular); o "R$" fica dentro do campo.
-        labelText: 'Preço praticado',
+        labelText: 'Praticado ${canal.forma.curto}',
         prefixText: 'R\$ ',
         hintText: 'Em branco: $lista',
         hintStyle: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant.withValues(alpha: 0.6), fontStyle: FontStyle.italic),
@@ -318,7 +383,8 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Valor de lista - R\$',
+                // Celular: rótulo curto, para caber numa linha só no card.
+                MediaQuery.sizeOf(context).width < 600 ? 'Lista ${canal.forma.curto} - R\$' : 'Valor de lista ${canal.forma.curto} - R\$',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.labelSmall?.copyWith(color: AppStatusColors.onCalculatedValue.withValues(alpha: 0.85)),
               ),
@@ -339,11 +405,21 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_novoCanal(i)) ...[
+          Row(
+            children: [
+              Icon(canal.deliveryId == null ? Icons.storefront_rounded : Icons.delivery_dining_rounded, size: 18, color: cs.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Text(canal.nome, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
         Row(
           children: [
-            Icon(canal.deliveryId == null ? Icons.storefront_rounded : Icons.delivery_dining_rounded, size: 18, color: cs.primary),
+            Icon(canal.forma.icon, size: 16, color: cs.onSurfaceVariant),
             const SizedBox(width: AppSpacing.xs),
-            Text(canal.nome, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            Text(canal.forma.nome, style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant)),
           ],
         ),
         const SizedBox(height: 6),

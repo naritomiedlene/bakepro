@@ -543,7 +543,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   // Imposto e taxas da empresa (tabela `empresasetup`).
   bool get _isEmpresaTaxas => widget.definition.keyName == 'empresataxas';
-  static const Set<String> _empresaTaxasValueColumns = {'imposto', 'taxaadm', 'taxamotoboy'};
+  static const Set<String> _empresaTaxasValueColumns = {'imposto', 'taxaadm', 'taxamotoboy', 'taxapix', 'taxacartaocredito'};
 
   bool get _isUsuario => widget.definition.keyName == 'usuario';
 
@@ -2218,7 +2218,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         _isEdit && widget.definition.keyName == 'empresadelivery' && (f.column == 'empresaid' || f.column == 'deliveryid');
 
     // Imposto e taxas: tipo E fica com a empresa logada; na edição a empresa não pode mudar
-    // (somente imposto, taxaadm e taxamotoboy são editáveis).
+    // (somente imposto e as taxas são editáveis).
     final lockedEmpresaTaxasEmpresa = _isEmpresaTaxas && f.column == 'empresaid' && (_isEdit || !session.isSuperAdmin);
 
     final readOnly = widget.readOnlyColumns.contains(f.column) ||
@@ -3188,9 +3188,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
             }
           }
 
-          // Imposto e taxas: percentuais (imposto/taxa adm) devem ficar entre 0 e 100.
+          // Imposto e taxas: percentuais (imposto/taxa adm/PIX/cartão) devem ficar entre 0 e 100.
           // Imposto = 100% inviabiliza o cálculo do "Valor de lista do site".
-          if (_isEmpresaTaxas && (f.column == 'imposto' || f.column == 'taxaadm')) {
+          if (_isEmpresaTaxas &&
+              (f.column == 'imposto' || f.column == 'taxaadm' || f.column == 'taxapix' || f.column == 'taxacartaocredito')) {
             if (parsed == null) {
               _failSave('Valor inválido: ${f.label}');
               return;
@@ -3245,7 +3246,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       // Imposto e taxas da empresa: regras de inclusão/edição.
       if (_isEmpresaTaxas) {
         if (_isEdit) {
-          // Na edição só imposto, taxaadm e taxamotoboy podem ser alterados.
+          // Na edição só imposto e as taxas podem ser alterados.
           data.removeWhere((k, _) => !_empresaTaxasValueColumns.contains(k));
           for (final col in _empresaTaxasValueColumns) {
             data.putIfAbsent(col, () => null);

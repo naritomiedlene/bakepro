@@ -417,7 +417,7 @@ class Cadastros {
       // Admin geral (A) gerencia várias empresas; o filtro por empresa para tipo E é aplicado na lista.
       scopedByEmpresa: false,
       visibleInMenu: true,
-      displayColumns: ['empresaid', 'imposto', 'taxaadm', 'taxamotoboy'],
+      displayColumns: ['empresaid', 'imposto', 'taxaadm', 'taxamotoboy', 'taxapix', 'taxacartaocredito'],
       fields: [
         CadastroField(
           column: 'empresaid',
@@ -429,6 +429,9 @@ class Cadastros {
         CadastroField(column: 'imposto', label: 'Imposto de renda (%)', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'taxaadm', label: 'Taxa administrativa (%)', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'taxamotoboy', label: 'Taxa motoboy', type: CadastroFieldType.number),
+        // Taxas de recebimento (opcionais): PIX e cartão de crédito, em %.
+        CadastroField(column: 'taxapix', label: 'Taxa PIX (%)', type: CadastroFieldType.number),
+        CadastroField(column: 'taxacartaocredito', label: 'Taxa cartão de crédito (%)', type: CadastroFieldType.number),
       ],
     ),
     CadastroDefinition(
