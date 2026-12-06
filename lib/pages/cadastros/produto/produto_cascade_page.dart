@@ -140,7 +140,12 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
         readOnlyColumns: const {'produtoid'},
       ),
     );
-    if (ok != null) await _load(silent: true);
+    if (ok == null || ok == false) return;
+    // Receita recém-adicionada fica em destaque (como na edição) e a tela rola
+    // até ela, já que a lista é ordenada pelo nome da receita.
+    if (ok is Map && ok['produtoreceitaid'] != null) marcarRegistroEditado(ok['produtoreceitaid']);
+    await _load(silent: true);
+    mostrarRegistroEditado();
   }
 
   Future<void> _editProdutoReceita(Map<String, dynamic> prRow) async {
@@ -296,6 +301,9 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
                   : _error != null
                   ? _ErrorPanel(message: _error!, onRetry: _load)
                   : ListView(
+                      // Monta todos os cards (poucos por produto): o card em
+                      // destaque precisa existir para a tela rolar até ele.
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
                       children: [
                         _ProdutoHeaderCard(
                           produto: _produto ?? const {},
@@ -454,14 +462,18 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
       overflow: TextOverflow.ellipsis,
       style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleMedium),
     );
-    final etiquetas = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (pillsReceita.isNotEmpty) Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pillsReceita),
-        if (pillsReceita.isNotEmpty) const SizedBox(height: 6),
-        Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: pillsProduto),
-      ],
-    );
+    // Tela larga: as quatro etiquetas numa linha só (card mais baixo); nas
+    // demais, uma linha para a receita e outra para o produto.
+    Widget etiquetas({required bool umaLinha}) => umaLinha
+        ? Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.xs, children: [...pillsReceita, ...pillsProduto])
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pillsReceita.isNotEmpty) Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.xs, children: pillsReceita),
+              if (pillsReceita.isNotEmpty) const SizedBox(height: AppSpacing.xs),
+              Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.xs, children: pillsProduto),
+            ],
+          );
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
@@ -469,7 +481,7 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.xl),
         child: Padding(
-          padding: AppSpacing.paddingLg,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm + AppSpacing.xs),
           child: LayoutBuilder(
             builder: (context, constraints) {
               // Tela estreita (celular): nome e botões em cima e os cards embaixo,
@@ -486,8 +498,8 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
                         acoesWidget,
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    etiquetas,
+                    const SizedBox(height: AppSpacing.xs),
+                    etiquetas(umaLinha: false),
                   ],
                 );
               }
@@ -500,7 +512,7 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
                       border: Border.all(color: cs.primary.withValues(alpha: 0.18)),
                     ),
                     child: Padding(
-                      padding: AppSpacing.paddingMd,
+                      padding: AppSpacing.paddingSm,
                       child: Icon(Icons.receipt_long_rounded, color: cs.primary),
                     ),
                   ),
@@ -510,8 +522,8 @@ class _ProdutoReceitaCardState extends State<ProdutoReceitaCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         nome,
-                        const SizedBox(height: 6),
-                        etiquetas,
+                        const SizedBox(height: AppSpacing.xs),
+                        etiquetas(umaLinha: constraints.maxWidth >= 900),
                       ],
                     ),
                   ),
