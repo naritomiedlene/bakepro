@@ -160,6 +160,57 @@ class ReceitaPdfReport {
   /// Até quantas linhas uma tabela é mantida inteira na mesma página.
   static const int limiteLinhasJuntas = 20;
 
+  /// Tabela longa: quantas linhas acompanham o título da seção na mesma página.
+  static const int _linhasIniciais = 6;
+
+  /// Receita com até esta soma de ingredientes + materiais fica inteira na mesma página.
+  static const int _receitaInteiraAte = 16;
+
+  /// Descrição acima deste tamanho não é presa ao restante (evita bloco maior que a página).
+  static const int _descricaoLongaAcima = 300;
+
+  /// Seção "Ingredientes"/"Materiais" em duas partes, para o relatório de receitas
+  /// controlar a quebra de página: [primeiro] = título da seção + tabela inteira
+  /// (curta) ou as primeiras linhas (longa); [resto] = demais linhas da tabela
+  /// longa (repete o cabeçalho e pode quebrar entre páginas).
+  static ({pw.Widget primeiro, pw.Widget? resto}) _secaoPartes(
+      String titulo, List<ReceitaPdfItem> itens, num total, String vazio) {
+    String money(num? v, {int casas = 2}) => v == null ? '-' : formatPtBrCurrency(v, decimalDigits: casas);
+    pw.Widget tabela(List<List<String>> linhas, {required bool comTotal}) => RelatorioPdfBase.tabela(
+          headers: const ['Item', 'Unid', 'Qtde', 'Custo unit.', 'Custo na receita'],
+          data: linhas,
+          colunasEsquerda: const {0, 1},
+          larguras: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(0.8)},
+          linhasDestaque: comTotal ? {linhas.length - 1} : const {},
+        );
+    pw.Widget comTitulo(pw.Widget corpo) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 8, bottom: 3),
+              child: pw.Text('$titulo (${itens.length})', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+            ),
+            corpo,
+          ],
+        );
+
+    if (itens.isEmpty) {
+      return (primeiro: comTitulo(pw.Text(vazio, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))), resto: null);
+    }
+    final linhas = [
+      for (final i in itens)
+        [i.nome, i.unidade ?? '-', qtdeTexto(i.quantidade), money(i.custoUnitario, casas: 4), money(i.custoNaReceita)],
+      ['Total', '', '', '', money(total)],
+    ];
+    if (itens.length <= limiteLinhasJuntas) {
+      return (primeiro: comTitulo(tabela(linhas, comTotal: true)), resto: null);
+    }
+    return (
+      primeiro: comTitulo(tabela(linhas.sublist(0, _linhasIniciais), comTotal: false)),
+      resto: tabela(linhas.sublist(_linhasIniciais), comTotal: true),
+    );
+  }
+
   static Future<Uint8List> build({
     required PdfPageFormat format,
     required String empresa,
@@ -169,7 +220,6 @@ class ReceitaPdfReport {
   }) {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
     String qtde(num? v) => qtdeTexto(v);
-    final secao = secaoItens;
 
     pw.Widget resumo(ReceitaPdfDados r) {
       pw.Widget bloco(String label, String valor, {bool destaque = false}) => pw.Expanded(
@@ -214,6 +264,40 @@ class ReceitaPdfReport {
       ].join(' ');
     }
 
+    // Quebra de página: o título da receita nunca fica sozinho no fim da página.
+    // - Receita pequena: inteira na mesma página (vai toda para a próxima se não couber).
+    // - Receita grande: título + descrição + custos + início dos ingredientes juntos;
+    //   o restante pode quebrar, e cada seção mantém seu título com a tabela.
+    pw.Widget junto(List<pw.Widget> filhos) =>
+        pw.Inseparable(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: filhos));
+
+    List<pw.Widget> receitaBlocos(ReceitaPdfDados r) {
+      final titulo = RelatorioPdfBase.tituloGrupo(tituloReceita(r));
+      final descricao = r.descricao == null
+          ? null
+          : pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 2),
+              child: pw.Text(r.descricao!, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
+            );
+      final ing = _secaoPartes('Ingredientes', r.ingredientes, r.custoIngredientes, 'Nenhum ingrediente cadastrado.');
+      final mat = _secaoPartes('Materiais', r.materiais, r.custoMateriais, 'Nenhum material cadastrado.');
+      final descricaoLonga = (r.descricao?.length ?? 0) > _descricaoLongaAcima;
+
+      if (!descricaoLonga && r.ingredientes.length + r.materiais.length <= _receitaInteiraAte) {
+        return [junto([titulo, if (descricao != null) descricao, resumo(r), ing.primeiro, mat.primeiro])];
+      }
+      return [
+        if (descricaoLonga) ...[
+          junto([titulo, descricao!]),
+          junto([resumo(r), ing.primeiro]),
+        ] else
+          junto([titulo, if (descricao != null) descricao, resumo(r), ing.primeiro]),
+        if (ing.resto != null) ing.resto!,
+        junto([mat.primeiro]),
+        if (mat.resto != null) mat.resto!,
+      ];
+    }
+
     return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: receitas.length == 1 ? 'Receita' : 'Receitas',
@@ -233,15 +317,7 @@ class ReceitaPdfReport {
         else
           for (final (i, r) in receitas.indexed) ...[
             if (i > 0) pw.SizedBox(height: 14),
-            RelatorioPdfBase.tituloGrupo(tituloReceita(r)),
-            if (r.descricao != null)
-              pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 2),
-                child: pw.Text(r.descricao!, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
-              ),
-            resumo(r),
-            secao('Ingredientes', r.ingredientes, r.custoIngredientes, 'Nenhum ingrediente cadastrado.'),
-            secao('Materiais', r.materiais, r.custoMateriais, 'Nenhum material cadastrado.'),
+            ...receitaBlocos(r),
           ],
       ],
     );
