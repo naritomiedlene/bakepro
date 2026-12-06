@@ -27,12 +27,16 @@ class ReceitaUsoDados {
     this.unidade,
     this.qtdReceita,
     this.custoReceita,
+    this.virouItem = false,
     this.produtos = const [],
   });
   final String receita;
   final String? unidade;
   final num? qtdReceita;
   final num? custoReceita;
+
+  /// Receita marcada como "Virou item" (`receita.virouitem`).
+  final bool virouItem;
   final List<ReceitaUsoProduto> produtos;
 
   /// Custo da receita por unidade de rendimento (custo ÷ rendimento).
@@ -51,7 +55,7 @@ class ReceitaUsoPdfReport {
   static Future<ReceitaUsoDados> carregar(int receitaId, {int? empresaId}) async {
     final client = SupabaseConfig.client;
     final results = await Future.wait<Object?>([
-      client.from('receita').select('nome,custoreceita,qtdreceita,unidade:unidadeid(unidade)').eq('receitaid', receitaId).maybeSingle(),
+      client.from('receita').select('nome,custoreceita,qtdreceita,virouitem,unidade:unidadeid(unidade)').eq('receitaid', receitaId).maybeSingle(),
       client
           .from('produtoreceita')
           .select('produtoid,quantidadereceita,produto:produtoid(codigo,nome,status,empresaid,categoria:categoriaid(nome))')
@@ -87,6 +91,7 @@ class ReceitaUsoPdfReport {
       unidade: _rel(rec?['unidade'], 'unidade'),
       qtdReceita: parsePtBrNumber(rec?['qtdreceita']),
       custoReceita: parsePtBrNumber(rec?['custoreceita']),
+      virouItem: rec?['virouitem'] == true,
       produtos: produtos,
     );
   }
@@ -128,7 +133,7 @@ class ReceitaUsoPdfReport {
         'Receita: ${dados.receita}',
         'Rendimento: $rendimento   |   Custo da receita: ${money(dados.custoReceita)}'
             '${custoUn == null ? '' : '   |   Custo por ${dados.unidade ?? 'unidade'}: ${money(custoUn, casas: 4)}'}',
-        'Usada em ${produtos.length} produto(s)',
+        'Usada em ${produtos.length} produto(s)${dados.virouItem ? '   |   Virou item' : ''}',
       ],
       conteudo: [
         if (produtos.isEmpty)
