@@ -2907,6 +2907,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       } else if (widget.definition.keyName == 'produto' && id is num) {
         // Imagens do catálogo: os arquivos no Storage não somem com a cascata do banco.
         await CatalogoImagemService.produto.excluirTodas(id.toInt());
+        // Vínculos produto→receita: a FK `fk_produtoreceita_produto` não tem
+        // ON DELETE CASCADE, então apagamos os vínculos antes (as receitas ficam).
+        // O FkDeleteGuard ignora `produtoreceita` contando com esta exclusão.
+        await SupabaseService.delete('produtoreceita', filters: {'produtoid': id});
         await SupabaseService.delete(widget.definition.table, filters: {widget.definition.idColumn: id});
       } else {
         await SupabaseService.delete(widget.definition.table, filters: {widget.definition.idColumn: id});
@@ -3031,6 +3035,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final isEmpresa = widget.definition.keyName == 'empresa';
     final isEmpresaDelivery = widget.definition.keyName == 'empresadelivery';
     final isKit = widget.definition.keyName == 'kit';
+    // Observação exibida logo abaixo do título (regra de composição de cada nível).
+    final String? observacaoComposicao = isReceita
+        ? 'Receitas podem ser compostas somente de Ingredientes e Materiais de Preparo.'
+        : isProduto
+            ? 'Produtos podem ser compostos somente de Receitas.'
+            : isKit
+                ? 'Kits podem ser compostos somente de Produtos.'
+                : null;
 
     // Permission: only Super Admin (tipo 'A') can create/delete Empresa.
     final canCreate = !(isEmpresa && !session.isSuperAdmin);
@@ -3703,15 +3715,28 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                 ),
             ] else ...[
               _ListHeader(
-                title: Text(
-                  title,
-                  // Título da tela em destaque (laranja, negrito).
-                  style: AppDestaque.tituloTela(
-                    context,
-                    isIngrediente ? Theme.of(context).textTheme.headlineMedium : Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      // Título da tela em destaque (laranja, negrito).
+                      style: AppDestaque.tituloTela(
+                        context,
+                        isIngrediente ? Theme.of(context).textTheme.headlineMedium : Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    // Observação sobre a composição de Receita/Produto/Kit.
+                    if (observacaoComposicao != null) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        observacaoComposicao,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.3),
+                      ),
+                    ],
+                  ],
                 ),
                 actions: StackedListActions(
                     isLoading: _isLoading,
