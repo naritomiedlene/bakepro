@@ -47,6 +47,31 @@ class ConfiguracaoService {
     }
   }
 
+  /// Lê uma configuração de texto (null = não gravada).
+  static Future<String?> lerTexto(int? empresaId, String chave, {bool forcar = false}) async {
+    if (empresaId == null) return null;
+    try {
+      return (await _carregar(empresaId, forcar: forcar))[chave];
+    } catch (e) {
+      debugPrint('ConfiguracaoService: falha ao ler $chave (empresa=$empresaId): $e');
+      return null;
+    }
+  }
+
+  /// Grava uma configuração de texto da empresa.
+  static Future<void> gravarTexto(int empresaId, String chave, String valor) async {
+    await SupabaseConfig.client.from('configuracao').upsert(
+      {
+        'empresaid': empresaId,
+        'chave': chave,
+        'valor': valor,
+        'dataatualizacao': DateTime.now().toIso8601String(),
+      },
+      onConflict: 'empresaid,chave',
+    );
+    (_cache[empresaId] ??= {})[chave] = valor;
+  }
+
   /// Grava uma configuração booleana da empresa.
   static Future<void> gravarBool(int empresaId, String chave, bool valor) async {
     await SupabaseConfig.client.from('configuracao').upsert(

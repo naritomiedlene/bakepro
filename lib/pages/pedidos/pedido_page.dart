@@ -1,0 +1,1421 @@
+import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/count_badge.dart';
+import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
+import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
+import 'package:bakepro/services/area_entrega_service.dart';
+import 'package:bakepro/services/cep_service.dart';
+import 'package:bakepro/services/pedido_service.dart';
+import 'package:bakepro/services/state/app_session_controller.dart';
+import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:bakepro/theme.dart';
+import 'package:bakepro/utils/number_parsing.dart';
+import 'package:bakepro/utils/text_normalization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+/// Nome do cliente genérico usado nos pedidos de aplicativo (Delivery).
+const String kNomeClienteAplicativo = 'Cliente de aplicativo';
+
+/// Um kit do pedido (linha de `pedidokit`).
+class _ItemPedido {
+  _ItemPedido({this.id, this.kitId, String quantidade = '1', String preco = '', this.precoManual = false})
+      : quantidade = TextEditingController(text: quantidade),
+        preco = TextEditingController(text: preco);
+
+  /// pedidokitid (null = novo).
+  final int? id;
+  int? kitId;
+  final TextEditingController quantidade;
+  final TextEditingController preco;
+
+  /// Preço digitado/gravado: não é trocado pelo preço sugerido da tabela.
+  bool precoManual;
+
+  num get qtd => parsePtBrNumber(quantidade.text) ?? 0;
+  num get valor => parsePtBrNumber(preco.text) ?? 0;
+  num get subtotal => qtd * valor;
+
+  void dispose() {
+    quantidade.dispose();
+    preco.dispose();
+  }
+}
+
+/// Aplicativo de delivery da empresa (`empresadelivery` + `delivery`).
+class _AppDelivery {
+  const _AppDelivery({required this.id, required this.deliveryId, required this.nome, required this.taxa, required this.ativo});
+  final int id;
+  final int deliveryId;
+  final String nome;
+  final num taxa;
+  final bool ativo;
+}
+
+/// Tela do pedido (novo ou edição): tipo, cliente, entrega, kits e total.
+///
+/// [pedidoId] null = novo pedido.
+class PedidoPage extends StatefulWidget {
+  const PedidoPage({super.key, required this.pedidoId});
+
+  final int? pedidoId;
+
+  @override
+  State<PedidoPage> createState() => _PedidoPageState();
+}
+
+class _PedidoPageState extends State<PedidoPage> {
+  int? _pedidoId;
+  int? _empresaId;
+
+  bool _loading = true;
+  String? _loadError;
+  bool _salvando = false;
+  String? _erro;
+
+  /// Aviso de "salvo" na barra de baixo (some ao alterar algo).
+  String? _sucesso;
+
+  // Dados do pedido.
+  String _tipo = PedidoCodigos.tipoBalcao;
+  String _status = PedidoCodigos.statusAguardandoPagamento;
+  String _formaEntrega = PedidoCodigos.entregaRetirada;
+  String? _formaPagamento;
+  int? _clienteId;
+  int? _enderecoId;
+  int? _empresaDeliveryId;
+  num? _taxaGravada;
+  int? _empresaDeliveryGravado;
+  DateTime? _dataEntrega;
+  DateTime? _dataPedido;
+  DateTime? _dataEnvio;
+  final _frete = TextEditingController();
+  final _codigoExterno = TextEditingController();
+  final _observacao = TextEditingController();
+  final List<_ItemPedido> _itens = [];
+  final Set<int> _itensExcluidos = {};
+
+  // Listas de apoio.
+  List<Map<String, dynamic>> _clientes = const [];
+  List<Map<String, dynamic>> _enderecos = const [];
+  bool _carregandoEnderecos = false;
+  Map<int, String> _kitNomes = const {};
+  Set<int> _kitsAtivos = const {};
+  Map<int, Map<String, KitPrecoPraticado>> _precos = const {};
+  List<_AppDelivery> _apps = const [];
+  AreaEntrega _area = const AreaEntrega([]);
+
+  String _salvo = '';
+  bool _ajustandoPreco = false;
+
+  bool get _isNovo => _pedidoId == null;
+  bool get _isDelivery => _tipo == PedidoCodigos.tipoDelivery;
+
+  @override
+  void initState() {
+    super.initState();
+    _pedidoId = widget.pedidoId;
+    for (final c in [_frete, _codigoExterno, _observacao]) {
+      c.addListener(_onCampoMudou);
+    }
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_frete, _codigoExterno, _observacao]) {
+      c.dispose();
+    }
+    for (final i in _itens) {
+      i.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onCampoMudou() {
+    if (mounted) setState(() => _erro = null);
+  }
+
+  /// Retrato do que está na tela, para saber se há alteração não salva.
+  String _snapshot() => [
+        _tipo,
+        _status,
+        _formaEntrega,
+        _formaPagamento,
+        _clienteId,
+        _enderecoId,
+        _empresaDeliveryId,
+        _dataEntrega?.toIso8601String(),
+        _frete.text,
+        _codigoExterno.text,
+        _observacao.text,
+        for (final i in _itens) '${i.id}|${i.kitId}|${i.quantidade.text}|${i.preco.text}',
+        _itensExcluidos.length,
+      ].join('§');
+
+  bool get _alterado => _snapshot() != _salvo;
+
+  // ------------------------------------------------------------------ Load
+
+  Future<void> _load() async {
+    final session = context.read<AppSessionController>();
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      Map<String, dynamic>? pedido;
+      List<Map<String, dynamic>> kitsPedido = const [];
+      final id = _pedidoId;
+      if (id != null) {
+        pedido = await SupabaseService.selectSingle('pedido', filters: {'pedidoid': id});
+        if (pedido == null) throw Exception('Pedido $id não encontrado');
+        kitsPedido = await SupabaseService.select('pedidokit', filters: {'pedidoid': id}, orderBy: 'pedidokitid', ascending: true);
+      }
+      final empresaId = (pedido?['empresaid'] as num?)?.toInt() ?? session.empresaId;
+      if (empresaId == null) throw Exception('Empresa não identificada');
+      _empresaId = empresaId;
+
+      final results = await Future.wait([
+        SupabaseService.select('cliente', select: 'clienteid,nome,dddcel,cel', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 5000),
+        SupabaseService.select('kit', select: 'kitid,nome,status', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 1000),
+        SupabaseConfig.client
+            .from('empresadelivery')
+            .select('empresadeliveryid,deliveryid,taxadelivery,status,delivery:deliveryid(nome,status)')
+            .eq('empresaid', empresaId),
+      ]);
+      final precos = await carregarPrecosPraticados(empresaId);
+      final area = await AreaEntrega.carregar(empresaId, forcar: true);
+
+      final kits = List<Map<String, dynamic>>.from(results[1] as List);
+      final apps = <_AppDelivery>[];
+      for (final r in List<Map<String, dynamic>>.from(results[2] as List)) {
+        final d = r['delivery'] as Map?;
+        final eid = (r['empresadeliveryid'] as num?)?.toInt();
+        final did = (r['deliveryid'] as num?)?.toInt();
+        if (eid == null || did == null) continue;
+        apps.add(_AppDelivery(
+          id: eid,
+          deliveryId: did,
+          nome: (d?['nome'] ?? 'Delivery').toString().trim(),
+          taxa: parsePtBrNumber(r['taxadelivery']) ?? 0,
+          ativo: r['status']?.toString().toUpperCase() == 'A' && d?['status']?.toString().toUpperCase() == 'A',
+        ));
+      }
+      apps.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+
+      if (!mounted) return;
+      _clientes = List<Map<String, dynamic>>.from(results[0] as List);
+      _kitNomes = {for (final k in kits) (k['kitid'] as num).toInt(): (k['nome'] ?? '').toString()};
+      _kitsAtivos = {for (final k in kits) if (k['status']?.toString().toUpperCase() == 'A') (k['kitid'] as num).toInt()};
+      _precos = precos;
+      _apps = apps;
+      _area = area;
+
+      if (pedido != null) {
+        _tipo = pedido['tipopedido']?.toString() ?? PedidoCodigos.tipoBalcao;
+        _status = pedido['status']?.toString() ?? PedidoCodigos.statusAguardandoPagamento;
+        _formaEntrega = pedido['formaentrega']?.toString() ?? PedidoCodigos.entregaRetirada;
+        _formaPagamento = pedido['formapagamento']?.toString();
+        _clienteId = (pedido['clienteid'] as num?)?.toInt();
+        _enderecoId = (pedido['clienteenderecoid'] as num?)?.toInt();
+        _empresaDeliveryId = (pedido['empresadeliveryid'] as num?)?.toInt();
+        _empresaDeliveryGravado = _empresaDeliveryId;
+        _taxaGravada = parsePtBrNumber(pedido['taxadelivery']);
+        _dataEntrega = lerDataHora(pedido['dataentrega']);
+        _dataPedido = lerDataHora(pedido['datapedido']);
+        _dataEnvio = lerDataHora(pedido['dataenvio']);
+        final frete = parsePtBrNumber(pedido['valorfrete']);
+        _frete.text = frete == null ? '' : formatPtBrMoney(frete);
+        _codigoExterno.text = pedido['codigoexterno']?.toString() ?? '';
+        _observacao.text = pedido['observacao']?.toString() ?? '';
+        for (final i in _itens) {
+          i.dispose();
+        }
+        _itens
+          ..clear()
+          ..addAll(kitsPedido.map((k) => _ItemPedido(
+                id: (k['pedidokitid'] as num?)?.toInt(),
+                kitId: (k['kitid'] as num?)?.toInt(),
+                quantidade: _formatarQtd(parsePtBrNumber(k['quantidade']) ?? 1),
+                preco: formatPtBrMoney(parsePtBrNumber(k['precounitario']) ?? 0),
+                precoManual: true,
+              )));
+        _itensExcluidos.clear();
+      }
+      if (_clienteId != null) await _carregarEnderecos();
+      if (!mounted) return;
+      _salvo = _snapshot();
+      setState(() => _loading = false);
+    } catch (e) {
+      debugPrint('Pedido: falha ao carregar: $e');
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = 'Não foi possível carregar o pedido.';
+      });
+    }
+  }
+
+  Future<void> _carregarEnderecos() async {
+    final clienteId = _clienteId;
+    if (clienteId == null) {
+      setState(() => _enderecos = const []);
+      return;
+    }
+    setState(() => _carregandoEnderecos = true);
+    try {
+      final rows = await SupabaseConfig.client
+          .from('clienteendereco')
+          .select('*, tipoendereco:tipoenderecoid(nome), uf:ufid(sigla)')
+          .eq('clienteid', clienteId)
+          .order('clienteenderecoid');
+      if (!mounted) return;
+      setState(() => _enderecos = List<Map<String, dynamic>>.from(rows));
+    } catch (e) {
+      debugPrint('Pedido: falha ao carregar endereços: $e');
+    } finally {
+      if (mounted) setState(() => _carregandoEnderecos = false);
+    }
+  }
+
+  /// Percentual sem casas decimais desnecessárias (35% / 12,5%).
+  static String _pct(num v) => '${formatPtBrMoney(v).replaceFirst(RegExp(r',?0+$'), '')}%';
+
+  static String _formatarQtd(num v) => v == v.roundToDouble() ? v.toInt().toString() : formatPtBrMoney(v);
+
+  // ----------------------------------------------------------- Regras
+
+  _AppDelivery? get _app => _apps.where((a) => a.id == _empresaDeliveryId).firstOrNull;
+
+  /// Preço sugerido do kit pela tabela de preços praticados: canal (Site para
+  /// Balcão; o aplicativo para Delivery) + forma de pagamento.
+  num? _precoSugerido(int? kitId) {
+    if (kitId == null) return null;
+    final forma = KitFormaPagamento.fromCodigo(_formaPagamento);
+    if (forma == null) return null;
+    final int? deliveryId;
+    if (_isDelivery) {
+      final app = _app;
+      if (app == null) return null;
+      deliveryId = app.deliveryId;
+    } else {
+      deliveryId = null;
+    }
+    return _precos[kitId]?[kitPrecoChave(deliveryId, forma)]?.valor;
+  }
+
+  /// Atualiza o preço dos kits que não foram digitados à mão.
+  void _aplicarPrecosSugeridos() {
+    _ajustandoPreco = true;
+    for (final i in _itens) {
+      if (i.precoManual) continue;
+      final p = _precoSugerido(i.kitId);
+      i.preco.text = p == null ? '' : formatPtBrMoney(p);
+    }
+    _ajustandoPreco = false;
+  }
+
+  void _setTipo(String tipo) {
+    setState(() {
+      _tipo = tipo;
+      _erro = null;
+      if (tipo == PedidoCodigos.tipoDelivery) {
+        _formaEntrega = PedidoCodigos.entregaDelivery;
+        _enderecoId = null;
+        final ativos = _apps.where((a) => a.ativo).toList();
+        if (_empresaDeliveryId == null && ativos.length == 1) _empresaDeliveryId = ativos.first.id;
+        // Pedido de app: usa o cliente genérico se ainda não escolheu cliente.
+        if (_clienteId == null) {
+          final generico = _clienteAplicativo;
+          if (generico != null) _clienteId = (generico['clienteid'] as num).toInt();
+        }
+      } else {
+        if (_formaEntrega == PedidoCodigos.entregaDelivery) _formaEntrega = PedidoCodigos.entregaRetirada;
+        _empresaDeliveryId = null;
+      }
+      _aplicarPrecosSugeridos();
+    });
+    if (_clienteId != null) _carregarEnderecos();
+  }
+
+  Map<String, dynamic>? get _clienteAplicativo => _clientes
+      .where((c) => semAcentoMinusculo(c['nome']?.toString() ?? '') == semAcentoMinusculo(kNomeClienteAplicativo))
+      .firstOrNull;
+
+  Future<void> _criarClienteAplicativo() async {
+    final empresaId = _empresaId;
+    if (empresaId == null) return;
+    try {
+      // Cliente genérico: sem documento; celular é obrigatório na tabela.
+      final inserted = await SupabaseService.insert('cliente', {
+        'empresaid': empresaId,
+        'nome': kNomeClienteAplicativo,
+        'tipo': 'F',
+        'dddcel': '00',
+        'cel': '00000000',
+      });
+      final id = inserted.isEmpty ? null : (inserted.first['clienteid'] as num?)?.toInt();
+      if (id == null) throw Exception('insert sem clienteid');
+      await _recarregarClientes();
+      if (!mounted) return;
+      setState(() => _clienteId = id);
+    } catch (e) {
+      debugPrint('Pedido: criar cliente de aplicativo falhou: $e');
+      if (mounted) setState(() => _erro = 'Não foi possível criar o "$kNomeClienteAplicativo".');
+    }
+  }
+
+  Future<void> _recarregarClientes() async {
+    final empresaId = _empresaId;
+    if (empresaId == null) return;
+    final rows = await SupabaseService.select('cliente',
+        select: 'clienteid,nome,dddcel,cel', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 5000);
+    if (mounted) setState(() => _clientes = rows);
+  }
+
+  /// "Cadastrar cliente": abre o cadastro e volta com o cliente criado.
+  Future<int?> _novoCliente(String nome) async {
+    final res = await context.push<Object?>('/cadastros/cliente/novo', extra: {'nome': nome});
+    await _recarregarClientes();
+    if (res is int && _clientes.any((c) => (c['clienteid'] as num?)?.toInt() == res)) return res;
+    return null;
+  }
+
+  void _setCliente(int? id) {
+    setState(() {
+      _clienteId = id;
+      _enderecoId = null;
+      _erro = null;
+    });
+    _carregarEnderecos().then((_) {
+      if (!mounted) return;
+      // Um único endereço ativo: já seleciona.
+      final ativos = _enderecosAtivos;
+      if (PedidoCodigos.usaEndereco(_formaEntrega) && ativos.length == 1) {
+        setState(() => _enderecoId = (ativos.first['clienteenderecoid'] as num).toInt());
+      }
+    });
+  }
+
+  List<Map<String, dynamic>> get _enderecosAtivos =>
+      _enderecos.where((e) => e['status']?.toString().toUpperCase() != 'I' || (e['clienteenderecoid'] as num?)?.toInt() == _enderecoId).toList();
+
+  Future<void> _novoEndereco() async {
+    final clienteId = _clienteId;
+    final empresaId = _empresaId;
+    if (clienteId == null || empresaId == null) return;
+    final antes = _enderecos.map((e) => (e['clienteenderecoid'] as num).toInt()).toSet();
+    final nome = (_clientes.where((c) => (c['clienteid'] as num?)?.toInt() == clienteId).firstOrNull?['nome'] ?? '').toString();
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => ClienteEnderecoSheet(clienteId: clienteId, empresaId: empresaId, clienteNome: nome),
+    );
+    if (ok != true || !mounted) return;
+    await _carregarEnderecos();
+    final novo = _enderecos.map((e) => (e['clienteenderecoid'] as num).toInt()).where((id) => !antes.contains(id)).fold<int?>(null, (a, b) => a == null || b > a ? b : a);
+    if (novo != null && mounted) setState(() => _enderecoId = novo);
+  }
+
+  void _adicionarKit() {
+    // O preço do kit depende da forma de pagamento (e do app, no delivery).
+    if (_formaPagamento == null) {
+      setState(() => _erro = 'Escolha PIX ou Cartão antes de adicionar kits.');
+      return;
+    }
+    if (_isDelivery && _empresaDeliveryId == null) {
+      setState(() => _erro = 'Escolha o aplicativo antes de adicionar kits.');
+      return;
+    }
+    // Não abre outra linha enquanto houver uma sem kit escolhido.
+    if (_itens.any((i) => i.kitId == null)) {
+      setState(() => _erro = 'Escolha o kit da linha em branco antes de adicionar outro.');
+      return;
+    }
+    setState(() {
+      _itens.add(_ItemPedido());
+      _erro = null;
+    });
+  }
+
+  void _removerKit(_ItemPedido item) {
+    setState(() {
+      _itens.remove(item);
+      if (item.id != null) _itensExcluidos.add(item.id!);
+      _erro = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => item.dispose());
+  }
+
+  void _setKit(_ItemPedido item, int kitId) {
+    setState(() {
+      item.kitId = kitId;
+      item.precoManual = false;
+      _ajustandoPreco = true;
+      final p = _precoSugerido(kitId);
+      item.preco.text = p == null ? '' : formatPtBrMoney(p);
+      _ajustandoPreco = false;
+      _erro = null;
+    });
+  }
+
+  Future<void> _escolherDataEntrega() async {
+    final agora = DateTime.now();
+    final base = _dataEntrega ?? agora;
+    final dia = await showDatePicker(
+      context: context,
+      initialDate: base,
+      firstDate: DateTime(agora.year - 1),
+      lastDate: DateTime(agora.year + 2, 12, 31),
+      helpText: 'Data da entrega/retirada',
+    );
+    if (dia == null || !mounted) return;
+    final hora = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_dataEntrega ?? DateTime(agora.year, agora.month, agora.day, 14)),
+      helpText: 'Hora da entrega/retirada',
+    );
+    if (hora == null || !mounted) return;
+    setState(() {
+      _dataEntrega = DateTime(dia.year, dia.month, dia.day, hora.hour, hora.minute);
+      _erro = null;
+    });
+  }
+
+  // ----------------------------------------------------------- Totais
+
+  num get _totalKits => _itens.fold<num>(0, (s, i) => s + i.subtotal);
+  num get _valorFrete => !_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega) ? (parsePtBrNumber(_frete.text) ?? 0) : 0;
+
+  /// Pedido do balcão com entregador de aplicativo.
+  bool get _entregadorApp => !_isDelivery && _formaEntrega == PedidoCodigos.entregaApp;
+  num get _total => _totalKits + _valorFrete;
+
+  /// Taxa do app: a gravada no pedido, se o app não mudou; senão a atual.
+  num? get _taxaApp {
+    if (!_isDelivery) return null;
+    if (_empresaDeliveryId != null && _empresaDeliveryId == _empresaDeliveryGravado && _taxaGravada != null) return _taxaGravada;
+    return _app?.taxa;
+  }
+
+  // ------------------------------------------------------------ Salvar
+
+  void _falhar(String msg) {
+    if (mounted) setState(() => _erro = msg);
+  }
+
+  Future<void> _salvar() async {
+    if (_salvando) return;
+    FocusScope.of(context).unfocus();
+    final session = context.read<AppSessionController>();
+    final empresaId = _empresaId;
+    final usuarioId = session.profile?.usuarioId;
+    if (empresaId == null || usuarioId == null) return _falhar('Não foi possível identificar a empresa/usuário logado.');
+
+    if (_clienteId == null) return _falhar('Escolha o cliente.');
+    if (_formaPagamento == null) return _falhar('Escolha a forma de pagamento.');
+    if (_isDelivery) {
+      if (_empresaDeliveryId == null) return _falhar('Escolha o aplicativo de delivery.');
+    } else if (PedidoCodigos.usaEndereco(_formaEntrega)) {
+      if (_entregadorApp && _empresaDeliveryId == null) return _falhar('Escolha o aplicativo do entregador.');
+      if (_enderecoId == null) return _falhar('Escolha o endereço de entrega.');
+      final frete = _frete.text.trim();
+      if (frete.isNotEmpty && (parsePtBrNumber(frete) == null || parsePtBrNumber(frete)! < 0)) {
+        return _falhar('Frete inválido.');
+      }
+    }
+    if (_itens.isEmpty) return _falhar('Inclua pelo menos um kit.');
+    for (final (n, i) in _itens.indexed) {
+      if (i.kitId == null) return _falhar('Escolha o kit da linha ${n + 1}.');
+      final q = parsePtBrNumber(i.quantidade.text);
+      if (q == null || q <= 0 || q != q.roundToDouble()) return _falhar('Quantidade inválida na linha ${n + 1} (use número inteiro maior que zero).');
+      final p = parsePtBrNumber(i.preco.text);
+      if (p == null || p < 0) return _falhar('Informe o preço do kit na linha ${n + 1}.');
+    }
+
+    setState(() {
+      _salvando = true;
+      _erro = null;
+    });
+    try {
+      final entregaPropria = !_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega);
+      final comApp = _isDelivery || _entregadorApp;
+      final codigo = normalizeCollapsedSpaces(_codigoExterno.text);
+      final obs = _observacao.text.trim();
+      // Despachado pela primeira vez: registra a hora do despacho.
+      var dataEnvio = _dataEnvio;
+      if (_status == PedidoCodigos.statusDespachado && dataEnvio == null) dataEnvio = DateTime.now();
+
+      final data = <String, dynamic>{
+        'empresaid': empresaId,
+        'clienteid': _clienteId,
+        'tipopedido': _tipo,
+        'status': _status,
+        'formaentrega': _isDelivery ? PedidoCodigos.entregaDelivery : _formaEntrega,
+        'formapagamento': _formaPagamento,
+        'clienteenderecoid': entregaPropria ? _enderecoId : null,
+        'valorfrete': entregaPropria && _frete.text.trim().isNotEmpty ? parsePtBrNumber(_frete.text) : null,
+        'empresadeliveryid': comApp ? _empresaDeliveryId : null,
+        'codigoexterno': comApp && codigo.isNotEmpty ? codigo : null,
+        'taxadelivery': _isDelivery ? _taxaApp : null,
+        'dataentrega': _dataEntrega == null ? null : gravarDataHora(_dataEntrega!),
+        'dataenvio': dataEnvio == null ? null : gravarDataHora(dataEnvio),
+        'observacao': obs.isEmpty ? null : obs,
+      };
+
+      if (_isNovo) {
+        data['datapedido'] = gravarDataHora(DateTime.now());
+        data['usuarioid'] = usuarioId;
+        final inserted = await SupabaseService.insert('pedido', data);
+        final novoId = inserted.isEmpty ? null : (inserted.first['pedidoid'] as num?)?.toInt();
+        if (novoId == null) throw Exception('insert sem pedidoid');
+        _pedidoId = novoId;
+      } else {
+        await SupabaseService.update('pedido', data, filters: {'pedidoid': _pedidoId});
+      }
+      final pedidoId = _pedidoId!;
+
+      for (final id in _itensExcluidos) {
+        await SupabaseService.delete('pedidokit', filters: {'pedidokitid': id});
+      }
+      for (final i in _itens) {
+        final linha = {
+          'empresaid': empresaId,
+          'pedidoid': pedidoId,
+          'kitid': i.kitId,
+          'quantidade': i.qtd,
+          'precounitario': i.valor,
+        };
+        if (i.id == null) {
+          await SupabaseService.insert('pedidokit', linha);
+        } else {
+          await SupabaseService.update('pedidokit', linha, filters: {'pedidokitid': i.id});
+        }
+      }
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      setState(() => _sucesso = 'Pedido nº $pedidoId salvo.');
+      pedidosAlterados.value++;
+    } catch (e) {
+      debugPrint('Pedido: salvar falhou: $e');
+      _falhar('Não foi possível salvar o pedido. Tente novamente.');
+    } finally {
+      if (mounted) setState(() => _salvando = false);
+    }
+  }
+
+  Future<void> _voltar() async {
+    if (_alterado) {
+      final sair = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Descartar alterações?'),
+          content: const Text('O pedido foi alterado e ainda não foi salvo.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Continuar editando')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Descartar')),
+          ],
+        ),
+      );
+      if (sair != true) return;
+    }
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/pedidos');
+    }
+  }
+
+  // ---------------------------------------------------------------- UI
+
+  bool _estreito(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
+
+  Widget _linha(BuildContext context, List<Widget> campos, {List<int>? flex}) {
+    if (_estreito(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < campos.length; i++) ...[if (i > 0) const SizedBox(height: AppSpacing.md), campos[i]],
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < campos.length; i++) ...[
+          if (i > 0) const SizedBox(width: AppSpacing.md),
+          Expanded(flex: flex?[i] ?? 1, child: campos[i]),
+        ],
+      ],
+    );
+  }
+
+  Widget _card(BuildContext context, {required IconData icon, required String titulo, Widget? acao, required List<Widget> children}) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.16)),
+      ),
+      child: Padding(
+        padding: AppSpacing.paddingMd,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: cs.primary),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: Text(titulo, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+                if (acao != null) acao,
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cardPedido(BuildContext context) {
+    final curto = _estreito(context);
+    // Tipo e pagamento na mesma linha: botões compactos; no celular sem ícone.
+    final estilo = SegmentedButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      textStyle: Theme.of(context).textTheme.labelMedium,
+    );
+    Widget? icone(IconData i) => curto ? null : Icon(i, size: 16);
+    final tipo = SegmentedButton<String>(
+      style: estilo,
+      segments: [
+        ButtonSegment(value: PedidoCodigos.tipoBalcao, label: Text(curto ? 'Balcão' : 'Balcão/WhatsApp'), icon: icone(Icons.chat_rounded)),
+        ButtonSegment(value: PedidoCodigos.tipoDelivery, label: const Text('Delivery'), icon: icone(Icons.delivery_dining_rounded)),
+      ],
+      selected: {_tipo},
+      showSelectedIcon: false,
+      onSelectionChanged: _salvando ? null : (s) => _setTipo(s.first),
+    );
+    final pagamento = SegmentedButton<String>(
+      style: estilo,
+      segments: [
+        ButtonSegment(value: PedidoCodigos.pagamentoPix, label: const Text('PIX'), icon: icone(Icons.pix_rounded)),
+        ButtonSegment(value: PedidoCodigos.pagamentoCartao, label: const Text('Cartão'), icon: icone(Icons.credit_card_rounded)),
+      ],
+      selected: {if (_formaPagamento != null) _formaPagamento!},
+      emptySelectionAllowed: true,
+      showSelectedIcon: false,
+      onSelectionChanged: _salvando
+          ? null
+          : (s) => setState(() {
+                if (s.isEmpty) return;
+                _formaPagamento = s.first;
+                _erro = null;
+                _aplicarPrecosSugeridos();
+              }),
+    );
+    final status = SearchableSelectField<String>(
+      options: [for (final s in PedidoCodigos.statusFluxo) SearchableOption(value: s, label: PedidoCodigos.statusLabel(s))],
+      value: _status,
+      onChanged: (v) => setState(() {
+        _status = v;
+        _erro = null;
+      }),
+      decoration: const InputDecoration(labelText: 'Status *'),
+    );
+    final dataEntrega = InkWell(
+      onTap: _salvando ? null : _escolherDataEntrega,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: _formaEntrega == PedidoCodigos.entregaRetirada && !_isDelivery ? 'Data/hora da retirada' : 'Data/hora da entrega',
+          suffixIcon: _dataEntrega == null
+              ? const Icon(Icons.event_rounded)
+              : IconButton(
+                  tooltip: 'Limpar',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => setState(() => _dataEntrega = null),
+                ),
+        ),
+        child: Text(_dataEntrega == null ? 'Não definida' : formatarDataHoraBr(_dataEntrega)),
+      ),
+    );
+
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return _card(
+      context,
+      icon: Icons.receipt_long_rounded,
+      titulo: 'Pedido',
+      children: [
+        Row(
+          children: [
+            Expanded(flex: curto ? 6 : 3, child: tipo),
+            SizedBox(width: curto ? AppSpacing.sm : AppSpacing.md),
+            Expanded(flex: curto ? 5 : 2, child: pagamento),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _linha(context, [status, dataEntrega]),
+        if (_dataPedido != null || _dataEnvio != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            [
+              if (_dataPedido != null) 'Registrado em ${formatarDataHoraBr(_dataPedido)}',
+              if (_dataEnvio != null) 'Despachado em ${formatarDataHoraBr(_dataEnvio)}',
+            ].join(' • '),
+            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _cardCliente(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    String rotulo(Map<String, dynamic> c) {
+      final nome = (c['nome'] ?? '').toString().trim();
+      final ddd = (c['dddcel'] ?? '').toString().trim();
+      final cel = (c['cel'] ?? '').toString().trim();
+      final generico = semAcentoMinusculo(nome) == semAcentoMinusculo(kNomeClienteAplicativo);
+      return generico || cel.isEmpty ? nome : '$nome • ($ddd) $cel';
+    }
+
+    final semGenerico = _isDelivery && _clienteAplicativo == null;
+    return _card(
+      context,
+      icon: Icons.person_rounded,
+      titulo: 'Cliente',
+      children: [
+        SearchableSelectField<int>(
+          options: [
+            for (final c in _clientes)
+              if (c['clienteid'] is num) SearchableOption(value: (c['clienteid'] as num).toInt(), label: rotulo(c)),
+          ],
+          value: _clienteId,
+          onChanged: _salvando ? null : _setCliente,
+          decoration: const InputDecoration(labelText: 'Cliente *'),
+          hint: 'Selecione o cliente',
+          // Busca sempre visível: o texto digitado vira o nome em "Cadastrar cliente".
+          searchThreshold: 0,
+          createLabel: 'Cadastrar cliente',
+          onCreate: _novoCliente,
+        ),
+        if (_isDelivery) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Pedido de aplicativo: use o "$kNomeClienteAplicativo" e anote o nome do cliente na observação, se quiser.',
+            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          if (semGenerico) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _salvando ? null : _criarClienteAplicativo,
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                label: const Text('Criar "$kNomeClienteAplicativo"'),
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _cardEntrega(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+
+    if (_isDelivery) {
+      final opcoes = _apps.where((a) => a.ativo || a.id == _empresaDeliveryId).toList();
+      final app = _app;
+      return _card(
+        context,
+        icon: Icons.delivery_dining_rounded,
+        titulo: 'Entrega pelo aplicativo',
+        children: [
+          if (opcoes.isEmpty)
+            Text(
+              'Nenhum aplicativo de delivery ativo para a empresa. Cadastre em "Delivery da Empresa".',
+              style: t.bodyMedium?.copyWith(color: cs.error),
+            )
+          else
+            _linha(context, [
+              SearchableSelectField<int>(
+                options: [for (final a in opcoes) SearchableOption(value: a.id, label: a.nome)],
+                value: _empresaDeliveryId,
+                onChanged: _salvando
+                    ? null
+                    : (v) => setState(() {
+                          _empresaDeliveryId = v;
+                          _erro = null;
+                          _aplicarPrecosSugeridos();
+                        }),
+                decoration: const InputDecoration(labelText: 'Aplicativo *'),
+                hint: 'Selecione',
+              ),
+              TextField(
+                controller: _codigoExterno,
+                maxLength: 30,
+                decoration: const InputDecoration(labelText: 'Nº do pedido no app', counterText: ''),
+              ),
+            ]),
+          if (app != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'A entrega é feita pelo entregador do ${app.nome}. Taxa do app: ${_pct(_taxaApp ?? app.taxa)}.',
+              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ],
+      );
+    }
+
+    final curto = _estreito(context);
+    final forma = SegmentedButton<String>(
+      style: SegmentedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+        textStyle: t.labelMedium,
+      ),
+      segments: [
+        ButtonSegment(
+          value: PedidoCodigos.entregaRetirada,
+          label: const Text('Retirada'),
+          icon: curto ? null : const Icon(Icons.storefront_rounded, size: 16),
+        ),
+        ButtonSegment(
+          value: PedidoCodigos.entregaPropria,
+          label: Text(curto ? 'Própria' : 'Entrega própria'),
+          icon: curto ? null : const Icon(Icons.local_shipping_rounded, size: 16),
+        ),
+        ButtonSegment(
+          value: PedidoCodigos.entregaApp,
+          label: Text(curto ? 'Por app' : 'Entregador de app'),
+          icon: curto ? null : const Icon(Icons.two_wheeler_rounded, size: 16),
+        ),
+      ],
+      selected: {_formaEntrega},
+      showSelectedIcon: false,
+      onSelectionChanged: _salvando
+          ? null
+          : (s) => setState(() {
+                _formaEntrega = s.first;
+                _erro = null;
+                if (_formaEntrega == PedidoCodigos.entregaApp) {
+                  final ativos = _apps.where((a) => a.ativo).toList();
+                  if (_empresaDeliveryId == null && ativos.length == 1) _empresaDeliveryId = ativos.first.id;
+                } else {
+                  _empresaDeliveryId = null;
+                }
+                if (PedidoCodigos.usaEndereco(_formaEntrega) && _enderecoId == null && _enderecosAtivos.length == 1) {
+                  _enderecoId = (_enderecosAtivos.first['clienteenderecoid'] as num).toInt();
+                }
+              }),
+    );
+
+    final children = <Widget>[
+      SizedBox(width: double.infinity, child: forma),
+      const SizedBox(height: AppSpacing.xs),
+      Row(
+        children: [
+          Icon(Icons.info_outline_rounded, size: 14, color: cs.onSurfaceVariant),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              'Pedido feito no iFood/Keeta? Escolha Delivery no alto.',
+              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
+    ];
+    if (_formaEntrega == PedidoCodigos.entregaRetirada) {
+      children.addAll([
+        const SizedBox(height: AppSpacing.sm),
+        Text('O cliente retira o pedido na confeitaria.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      ]);
+    } else {
+      if (_formaEntrega == PedidoCodigos.entregaApp) {
+        final opcoes = _apps.where((a) => a.ativo || a.id == _empresaDeliveryId).toList();
+        children.addAll([
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Pedido do balcão levado por um entregador de aplicativo (ex.: entrega avulsa do iFood) até o endereço do cliente.',
+            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (opcoes.isEmpty)
+            Text('Nenhum aplicativo de delivery ativo para a empresa. Cadastre em "Delivery da Empresa".', style: t.bodyMedium?.copyWith(color: cs.error))
+          else
+            _linha(context, [
+              SearchableSelectField<int>(
+                options: [for (final a in opcoes) SearchableOption(value: a.id, label: a.nome)],
+                value: _empresaDeliveryId,
+                onChanged: _salvando
+                    ? null
+                    : (v) => setState(() {
+                          _empresaDeliveryId = v;
+                          _erro = null;
+                        }),
+                decoration: const InputDecoration(labelText: 'Aplicativo do entregador *'),
+                hint: 'Selecione',
+              ),
+              TextField(
+                controller: _codigoExterno,
+                maxLength: 30,
+                decoration: const InputDecoration(labelText: 'Nº da entrega no app', counterText: ''),
+              ),
+            ]),
+        ]);
+      }
+      final ativos = _enderecosAtivos;
+      final endereco = ativos.where((e) => (e['clienteenderecoid'] as num?)?.toInt() == _enderecoId).firstOrNull;
+      final novoEndereco = OutlinedButton.icon(
+        onPressed: _clienteId == null || _salvando ? null : _novoEndereco,
+        icon: const Icon(Icons.add_location_alt_rounded),
+        label: const Text('Novo endereço'),
+      );
+      children.add(const SizedBox(height: AppSpacing.md));
+      if (_clienteId == null) {
+        children.add(Text('Escolha o cliente para ver os endereços de entrega.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)));
+      } else if (_carregandoEnderecos) {
+        children.add(const LinearProgressIndicator());
+      } else if (ativos.isEmpty) {
+        children.addAll([
+          Text('Este cliente não tem endereço de entrega cadastrado.', style: t.bodyMedium?.copyWith(color: cs.error)),
+          const SizedBox(height: AppSpacing.sm),
+          Align(alignment: Alignment.centerLeft, child: novoEndereco),
+        ]);
+      } else {
+        children.addAll([
+          _linha(context, [
+            SearchableSelectField<int>(
+              options: [
+                for (final e in ativos) SearchableOption(value: (e['clienteenderecoid'] as num).toInt(), label: _rotuloEndereco(e)),
+              ],
+              value: _enderecoId,
+              onChanged: _salvando
+                  ? null
+                  : (v) => setState(() {
+                        _enderecoId = v;
+                        _erro = null;
+                      }),
+              decoration: const InputDecoration(labelText: 'Endereço de entrega *'),
+              hint: 'Selecione o endereço',
+            ),
+            TextField(
+              controller: _frete,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+              decoration: const InputDecoration(labelText: 'Frete cobrado (R\$)', hintText: '0,00'),
+            ),
+          ], flex: const [3, 1]),
+          if (endereco != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _detalheEndereco(context, endereco),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          Align(alignment: Alignment.centerLeft, child: novoEndereco),
+        ]);
+      }
+    }
+
+    return _card(context, icon: Icons.local_shipping_rounded, titulo: 'Entrega', children: children);
+  }
+
+  static String _rotuloEndereco(Map<String, dynamic> e) {
+    final tipo = ((e['tipoendereco'] as Map?)?['nome'] ?? '').toString().trim();
+    final rua = [e['logradouro'], e['numero']].map((v) => v?.toString().trim() ?? '').where((s) => s.isNotEmpty).join(', ');
+    final bairro = e['bairro']?.toString().trim() ?? '';
+    return [if (tipo.isNotEmpty) tipo, rua, if (bairro.isNotEmpty) bairro].join(' • ');
+  }
+
+  Widget _detalheEndereco(BuildContext context, Map<String, dynamic> e) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final lat = double.tryParse(e['latitude']?.toString() ?? '');
+    final lon = double.tryParse(e['longitude']?.toString() ?? '');
+    final situacao = _area.situacao(cidade: e['cidade']?.toString(), uf: (e['uf'] as Map?)?['sigla']?.toString(), lat: lat, lon: lon);
+    final distancia = _area.temRaio ? _area.distanciaKm(lat, lon) : null;
+    final compl = e['complemento']?.toString().trim() ?? '';
+    final contato = e['nomecontato']?.toString().trim() ?? '';
+    final cidade = [
+      e['cidade']?.toString().trim() ?? '',
+      (e['uf'] as Map?)?['sigla']?.toString().trim() ?? '',
+    ].where((s) => s.isNotEmpty).join('/');
+    final cep = CepService.formatar(e['cep']?.toString() ?? '');
+
+    // Entregador de app não depende da nossa área de entrega: sem aviso de raio/cidade.
+    final (String, Color)? aviso = _entregadorApp ? null : switch (situacao) {
+      SituacaoEntrega.foraDaCidade => ('Fora da área de entrega (atendemos: ${_area.descricao}).', cs.error),
+      SituacaoEntrega.foraDoRaio => (distancia == null ? 'Fora do raio de entrega.' : _area.mensagemForaDoRaio(distancia), cs.error),
+      SituacaoEntrega.distanciaNaoVerificada => (
+          'Distância não verificada (endereço sem localização no mapa).',
+          Theme.of(context).brightness == Brightness.dark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
+        ),
+      _ => null,
+    };
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: (aviso?.$2 ?? cs.outline).withValues(alpha: aviso == null ? 0.16 : 0.6)),
+      ),
+      child: Padding(
+        padding: AppSpacing.paddingSm,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (compl.isNotEmpty) Text('Complemento: $compl', style: t.bodySmall),
+            Text([cidade, if (cep.isNotEmpty) 'CEP $cep'].where((s) => s.isNotEmpty).join(' • '), style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            if (contato.isNotEmpty) Text('Contato: $contato', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            if (distancia != null && aviso == null)
+              Text('${AreaEntrega.formatarKm(distancia)} da confeitaria', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            if (aviso != null) ...[
+              const SizedBox(height: 4),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.wrong_location_rounded, size: 16, color: aviso.$2),
+                  const SizedBox(width: 4),
+                  Expanded(child: Text(aviso.$1, style: t.bodySmall?.copyWith(color: aviso.$2, fontWeight: FontWeight.w600))),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cardKits(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final semTabela = _formaPagamento == null || (_isDelivery && _empresaDeliveryId == null);
+
+    return _card(
+      context,
+      icon: Icons.card_giftcard_rounded,
+      titulo: 'Kits',
+      acao: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_itens.isNotEmpty) ...[CountBadge('${_itens.length}', dense: true), const SizedBox(width: AppSpacing.sm)],
+          FilledButton.icon(
+            onPressed: _salvando ? null : _adicionarKit,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Adicionar'),
+          ),
+        ],
+      ),
+      children: [
+        if (semTabela)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Text(
+              _formaPagamento == null
+                  ? 'Escolha PIX ou Cartão no alto para adicionar kits.'
+                  : 'Escolha o aplicativo para adicionar kits.',
+              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+        if (_itens.isEmpty)
+          Text('Nenhum kit no pedido. Use "Adicionar".', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
+        else
+          for (final (n, item) in _itens.indexed) _linhaKit(context, n, item),
+      ],
+    );
+  }
+
+  Widget _linhaKit(BuildContext context, int n, _ItemPedido item) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final sugerido = _precoSugerido(item.kitId);
+    final diferente = item.kitId != null && sugerido != null && (item.valor - sugerido).abs() > 0.004;
+
+    final kit = SearchableSelectField<int>(
+      options: [
+        for (final e in _kitNomes.entries)
+          if (_kitsAtivos.contains(e.key) || e.key == item.kitId) SearchableOption(value: e.key, label: e.value),
+      ],
+      value: item.kitId,
+      onChanged: _salvando ? null : (v) => _setKit(item, v),
+      decoration: const InputDecoration(labelText: 'Kit *'),
+      hint: 'Selecione o kit',
+    );
+    final qtd = TextField(
+      controller: item.quantidade,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      decoration: const InputDecoration(labelText: 'Qtde *'),
+      onChanged: (_) => setState(() => _erro = null),
+    );
+    final preco = TextField(
+      controller: item.preco,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+      decoration: InputDecoration(
+        labelText: 'Preço unit. (R\$) *',
+        helperText: diferente ? 'Tabela: ${formatPtBrMoney(sugerido)}' : null,
+        suffixIcon: diferente
+            ? IconButton(
+                tooltip: 'Usar preço da tabela',
+                icon: const Icon(Icons.restart_alt_rounded),
+                onPressed: () => setState(() {
+                  _ajustandoPreco = true;
+                  item.preco.text = formatPtBrMoney(sugerido);
+                  _ajustandoPreco = false;
+                  item.precoManual = false;
+                }),
+              )
+            : null,
+      ),
+      onChanged: (_) => setState(() {
+        if (!_ajustandoPreco) item.precoManual = true;
+        _erro = null;
+      }),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: cs.outline.withValues(alpha: 0.16)),
+        ),
+        child: Padding(
+          padding: AppSpacing.paddingSm,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _estreito(context)
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        kit,
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(width: 88, child: qtd),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: preco),
+                          ],
+                        ),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 4, child: kit),
+                        const SizedBox(width: AppSpacing.sm),
+                        SizedBox(width: 90, child: qtd),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(flex: 2, child: preco),
+                      ],
+                    ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Subtotal: ${formatPtBrCurrency(item.subtotal)}',
+                      style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  AppActionIconButton.delete(onPressed: _salvando ? null : () => _removerKit(item)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cardTotais(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final taxa = _taxaApp;
+    Widget linha(String label, String valor, {bool forte = false, Color? cor}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: (forte ? t.titleSmall : t.bodyMedium)?.copyWith(color: cor))),
+              Text(valor, style: (forte ? t.titleSmall : t.bodyMedium)?.copyWith(fontWeight: forte ? FontWeight.w800 : FontWeight.w600, color: cor)),
+            ],
+          ),
+        );
+
+    return _card(
+      context,
+      icon: Icons.calculate_rounded,
+      titulo: 'Total',
+      children: [
+        linha('Kits', formatPtBrCurrency(_totalKits)),
+        if (!_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega)) linha('Frete', formatPtBrCurrency(_valorFrete)),
+        const Divider(),
+        linha('Total do pedido', formatPtBrCurrency(_total), forte: true),
+        if (taxa != null && taxa > 0) ...[
+          linha('Taxa do app (${_pct(taxa)})', '- ${formatPtBrCurrency(_total * taxa / 100)}', cor: cs.error),
+          linha('Valor líquido estimado', formatPtBrCurrency(_total * (1 - taxa / 100)), forte: true),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          controller: _observacao,
+          maxLength: 500,
+          minLines: 2,
+          maxLines: 4,
+          decoration: const InputDecoration(labelText: 'Observação', hintText: 'Ex.: recado no cartão, instruções de entrega'),
+        ),
+      ],
+    );
+  }
+
+  Widget _barraSalvar(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final podeSalvar = !_salvando && (_isNovo || _alterado);
+    final sucesso = _alterado ? null : _sucesso;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (sucesso != null && _erro == null) ...[
+          Row(
+            children: [
+              Icon(Icons.check_circle_rounded, size: 18, color: cs.tertiary),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(child: Text(sucesso, style: t.bodyMedium?.copyWith(color: cs.tertiary, fontWeight: FontWeight.w600))),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
+        if (_erro != null) ...[
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: cs.errorContainer.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: cs.error.withValues(alpha: 0.25)),
+            ),
+            child: Padding(
+              padding: AppSpacing.paddingMd,
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline_rounded, color: cs.onErrorContainer),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(child: Text(_erro!, style: t.bodyMedium?.copyWith(color: cs.onErrorContainer))),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Total: ${formatPtBrCurrency(_total)}',
+                style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            FilledButton.icon(
+              onPressed: podeSalvar ? _salvar : null,
+              icon: _salvando
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                  : const Icon(Icons.save_rounded),
+              label: Text(_salvando ? 'Salvando…' : (_isNovo ? 'Salvar pedido' : 'Salvar')),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final titulo = _isNovo ? 'Novo pedido' : 'Pedido nº $_pedidoId';
+
+    return SafeArea(
+        child: Padding(
+          padding: AppSpacing.paddingLg,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  IconButton(onPressed: _voltar, icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar'),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      titulo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _loadError != null
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(_loadError!),
+                                const SizedBox(height: AppSpacing.sm),
+                                OutlinedButton(onPressed: _load, child: const Text('Tentar novamente')),
+                              ],
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _cardPedido(context),
+                                const SizedBox(height: AppSpacing.md),
+                                _cardCliente(context),
+                                const SizedBox(height: AppSpacing.md),
+                                _cardEntrega(context),
+                                const SizedBox(height: AppSpacing.md),
+                                _cardKits(context),
+                                const SizedBox(height: AppSpacing.md),
+                                _cardTotais(context),
+                                const SizedBox(height: AppSpacing.md),
+                              ],
+                            ),
+                          ),
+              ),
+              if (!_loading && _loadError == null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                _barraSalvar(context),
+              ],
+            ],
+          ),
+        ),
+    );
+  }
+}

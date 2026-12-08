@@ -113,6 +113,7 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
       'rateiodespesa',
       'despesavariavel',
       'categoria',
+      'tipoendereco',
       'delivery',
       'empresataxas',
     ];
@@ -123,6 +124,7 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
       'produto',
       'kit',
       'classificacaokit',
+      'cliente',
     ];
 
     final allVisibleCadastros = Cadastros.all
@@ -221,6 +223,7 @@ class _CadastrosIndex extends StatelessWidget {
       'rateiodespesa',
       'despesavariavel',
       'categoria',
+      'tipoendereco',
       'delivery',
       // 'empresadelivery' fica somente em Cadastros operacionais.
       'empresataxas',

@@ -136,12 +136,14 @@ class Cadastros {
         CadastroField(column: 'cpf', label: 'CPF', type: CadastroFieldType.text),
         // char(8), só dígitos (check no BD). Máscara 00000-000 e busca automática
         // do endereço (ViaCEP/BrasilAPI) no formulário.
-        CadastroField(column: 'cep', label: 'CEP', type: CadastroFieldType.text),
+        // CEP, número e bairro obrigatórios: o endereço da empresa é o ponto de
+        // partida do raio de entrega (localizado no mapa ao salvar).
+        CadastroField(column: 'cep', label: 'CEP', type: CadastroFieldType.text, required: true),
         // NOT NULL no BD
         CadastroField(column: 'endereco', label: 'Endereço', type: CadastroFieldType.text, required: true),
-        CadastroField(column: 'numero', label: 'Número', type: CadastroFieldType.text),
+        CadastroField(column: 'numero', label: 'Número', type: CadastroFieldType.text, required: true),
         CadastroField(column: 'complemento', label: 'Complemento', type: CadastroFieldType.text),
-        CadastroField(column: 'bairro', label: 'Bairro', type: CadastroFieldType.text),
+        CadastroField(column: 'bairro', label: 'Bairro', type: CadastroFieldType.text, required: true),
         // NOT NULL no BD
         CadastroField(column: 'cidade', label: 'Cidade', type: CadastroFieldType.text, required: true),
         CadastroField(
@@ -685,6 +687,113 @@ class Cadastros {
       ],
     ),
 
+    // Tipos de endereço de entrega do cliente (Residencial, Comercial, ...),
+    // sempre da empresa logada.
+    CadastroDefinition(
+      keyName: 'tipoendereco',
+      title: 'Tipo de Endereço',
+      table: 'tipoendereco',
+      idColumn: 'tipoenderecoid',
+      scopedByEmpresa: true,
+      displayColumns: ['nome', 'status'],
+      fields: [
+        CadastroField(column: 'nome', label: 'Nome', type: CadastroFieldType.text, required: true),
+        CadastroField(
+          column: 'status',
+          label: 'Status',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'A', label: 'Ativo'),
+            CadastroOption(value: 'I', label: 'Inativo'),
+          ],
+        ),
+      ],
+    ),
+
+    // Clientes da empresa. Inclusão e edição na tela própria (ClienteCascadePage),
+    // com os endereços de entrega (clienteendereco). CPF/CNPJ e celular ficam
+    // só com dígitos no banco. O CEP fica só no endereço de entrega.
+    CadastroDefinition(
+      keyName: 'cliente',
+      title: 'Cliente',
+      table: 'cliente',
+      idColumn: 'clienteid',
+      scopedByEmpresa: true,
+      displayColumns: ['nome', 'tipo', 'cpf', 'cnpj', 'cel'],
+      fields: [
+        CadastroField(column: 'nome', label: 'Nome', type: CadastroFieldType.text, required: true),
+        CadastroField(
+          column: 'tipo',
+          label: 'Tipo de pessoa',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'F', label: 'Física'),
+            CadastroOption(value: 'J', label: 'Jurídica'),
+          ],
+        ),
+        CadastroField(column: 'cpf', label: 'CPF', type: CadastroFieldType.text),
+        CadastroField(column: 'cnpj', label: 'CNPJ', type: CadastroFieldType.text),
+        CadastroField(column: 'email', label: 'Email', type: CadastroFieldType.text),
+        CadastroField(column: 'dddcel', label: 'DDD', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'cel', label: 'Celular', type: CadastroFieldType.text, required: true),
+      ],
+    ),
+
+    // Endereços de entrega do cliente (casa, trabalho, parentes...). Editados
+    // dentro da tela do cliente; latitude/longitude vêm do mapa ao salvar.
+    CadastroDefinition(
+      keyName: 'clienteendereco',
+      title: 'Endereço do Cliente',
+      table: 'clienteendereco',
+      idColumn: 'clienteenderecoid',
+      scopedByEmpresa: true,
+      visibleInMenu: false,
+      displayColumns: ['logradouro', 'numero', 'bairro', 'cidade', 'status'],
+      fields: [
+        CadastroField(
+          column: 'clienteid',
+          label: 'Cliente',
+          type: CadastroFieldType.number,
+          required: true,
+          fk: CadastroForeignKey(table: 'cliente', idColumn: 'clienteid', labelColumn: 'nome', scopedByEmpresa: true),
+        ),
+        CadastroField(
+          column: 'tipoenderecoid',
+          label: 'Tipo de endereço',
+          type: CadastroFieldType.number,
+          required: true,
+          fk: CadastroForeignKey(table: 'tipoendereco', idColumn: 'tipoenderecoid', labelColumn: 'nome', scopedByEmpresa: true),
+        ),
+        CadastroField(column: 'cep', label: 'CEP', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'logradouro', label: 'Logradouro', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'numero', label: 'Número', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'complemento', label: 'Complemento', type: CadastroFieldType.text),
+        CadastroField(column: 'bairro', label: 'Bairro', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'cidade', label: 'Cidade', type: CadastroFieldType.text, required: true),
+        CadastroField(
+          column: 'ufid',
+          label: 'UF',
+          type: CadastroFieldType.number,
+          required: true,
+          fk: CadastroForeignKey(table: 'uf', idColumn: 'ufid', labelColumn: 'sigla', scopedByEmpresa: false),
+        ),
+        CadastroField(column: 'nomecontato', label: 'Nome do contato', type: CadastroFieldType.text),
+        CadastroField(
+          column: 'status',
+          label: 'Status',
+          type: CadastroFieldType.option,
+          options: [
+            CadastroOption(value: 'A', label: 'Ativo'),
+            CadastroOption(value: 'I', label: 'Inativo'),
+          ],
+        ),
+        CadastroField(column: 'latitude', label: 'Latitude', type: CadastroFieldType.text),
+        CadastroField(column: 'longitude', label: 'Longitude', type: CadastroFieldType.text),
+      ],
+    ),
+
     CadastroDefinition(
       keyName: 'kitproduto',
       title: 'Kit Produto',
@@ -844,6 +953,8 @@ class Cadastros {
     'produto': Icons.local_offer_rounded,
     'kit': Icons.card_giftcard_rounded,
     'classificacaokit': Icons.label_rounded,
+    'tipoendereco': Icons.home_work_rounded,
+    'cliente': Icons.person_pin_circle_rounded,
     'produtoreceita': Icons.link_rounded,
     'receita': Icons.receipt_long_rounded,
     'material': Icons.all_inbox_rounded,

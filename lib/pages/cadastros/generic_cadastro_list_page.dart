@@ -29,6 +29,7 @@ import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
+import 'package:bakepro/utils/documento_br.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/foundation.dart';
@@ -1407,8 +1408,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         filters['empresaid'] = empresaId;
       }
 
-      // Classificação de Kit: sempre somente da empresa logada (inclusive para o tipo A).
-      if (widget.definition.keyName == 'classificacaokit') {
+      // Classificação de Kit e Tipo de Endereço: sempre somente da empresa logada (inclusive para o tipo A).
+      if (widget.definition.keyName == 'classificacaokit' || widget.definition.keyName == 'tipoendereco') {
         filters['empresaid'] = empresaId ?? -1;
       }
 
@@ -2468,6 +2469,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     required Set<String> hidden,
     required Set<String> readOnly,
   }) async {
+    // Cliente: inclusão na tela própria (dados + endereços de entrega).
+    if (widget.definition.keyName == 'cliente') {
+      await context.push('/cadastros/cliente/novo');
+      if (mounted) await _reloadSilently();
+      return;
+    }
     final result = await showModalBottomSheet<dynamic>(
       context: context,
       isScrollControlled: true,
@@ -2574,6 +2581,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       if (id is num) {
         // Recarrega a lista ao voltar da tela de edição (descrição, classificação, itens...).
         await context.push('/cadastros/kit/$id');
+        if (mounted) await _reloadSilently();
+        return;
+      }
+    }
+
+    if (widget.definition.keyName == 'cliente') {
+      final id = row[widget.definition.idColumn];
+      if (id is num) {
+        // Dados e endereços de entrega na tela própria do cliente.
+        await context.push('/cadastros/cliente/$id');
         if (mounted) await _reloadSilently();
         return;
       }
@@ -2856,6 +2873,29 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         'Atenção: ao excluir o kit, todos os produtos e embalagens configurados para ele também serão excluídos.',
         'Esta ação não poderá ser desfeita.',
       ].join('\n');
+    } else if (widget.definition.keyName == 'cliente') {
+      // Cliente com pedido não pode ser excluído (FK pedido -> cliente).
+      try {
+        final pedidos = await SupabaseService.select('pedido', select: 'pedidoid', filters: {'clienteid': id}, limit: 1);
+        if (pedidos.isNotEmpty) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Não é possível excluir este cliente porque ele tem pedidos registrados.')),
+          );
+          return;
+        }
+      } catch (e) {
+        debugPrint('Failed to check pedidos before deleting cliente: $e');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('O registro não pode ser excluído, pois está associado a outras informações.')),
+        );
+        return;
+      }
+      message = [
+        'Atenção: ao excluir o cliente, todos os endereços de entrega dele também serão excluídos.',
+        'Esta ação não poderá ser desfeita.',
+      ].join('\n');
     } else {
       message = 'Esta ação não poderá ser desfeita.';
     }
@@ -2911,6 +2951,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         // ON DELETE CASCADE, então apagamos os vínculos antes (as receitas ficam).
         // O FkDeleteGuard ignora `produtoreceita` contando com esta exclusão.
         await SupabaseService.delete('produtoreceita', filters: {'produtoid': id});
+        await SupabaseService.delete(widget.definition.table, filters: {widget.definition.idColumn: id});
+      } else if (widget.definition.keyName == 'cliente') {
+        // Endereços primeiro: a FK clienteendereco -> cliente não tem ON DELETE CASCADE.
+        await SupabaseService.delete('clienteendereco', filters: {'clienteid': id});
         await SupabaseService.delete(widget.definition.table, filters: {widget.definition.idColumn: id});
       } else {
         await SupabaseService.delete(widget.definition.table, filters: {widget.definition.idColumn: id});
@@ -6402,6 +6446,17 @@ class _RowCard extends StatelessWidget {
   }
 
   String? _subtitleText(CadastroDefinition def, Map<String, dynamic> row) {
+    if (def.keyName == 'cliente') {
+      // "Física • CPF 123.456.789-09 • (11) 99999-9999"
+      final juridica = row['tipo']?.toString().toUpperCase() == 'J';
+      final doc = juridica ? DocumentoBr.formatarCnpj(row['cnpj']?.toString()) : DocumentoBr.formatarCpf(row['cpf']?.toString());
+      final cel = DocumentoBr.formatarDddCelular(row['dddcel']?.toString(), row['cel']?.toString());
+      return [
+        juridica ? 'Jurídica' : 'Física',
+        if (doc.isNotEmpty) '${juridica ? 'CNPJ' : 'CPF'} $doc',
+        if (cel.isNotEmpty) cel,
+      ].join(' • ');
+    }
     if (def.keyName == 'empresataxas') {
       final imposto = _formatPtBrCurrencyWithThousands(row['imposto']);
       final taxaAdm = _formatPtBrCurrencyWithThousands(row['taxaadm']);

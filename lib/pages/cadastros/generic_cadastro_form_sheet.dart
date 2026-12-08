@@ -1,3 +1,4 @@
+import 'package:bakepro/services/area_entrega_service.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -3418,8 +3419,15 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         }
       }
 
-      // Classificação de Kit: nome único por empresa (sem diferenciar maiúsculas/minúsculas).
-      if (widget.definition.keyName == 'classificacaokit') {
+      // Classificação de Kit e Tipo de Endereço: nome único por empresa
+      // (sem diferenciar maiúsculas/minúsculas).
+      final nomeUnicoMsg = const {
+        'classificacaokit': 'Já existe uma classificação de kit com este nome para esta empresa.',
+        'tipoendereco': 'Já existe um tipo de endereço com este nome para esta empresa.',
+      }[widget.definition.keyName];
+      if (nomeUnicoMsg != null) {
+        final table = widget.definition.table;
+        final idColumn = widget.definition.idColumn;
         final normalized = normalizeCollapsedSpaces(data['nome']?.toString() ?? '');
         if (normalized.isEmpty) {
           _failSave('Informe um nome válido.');
@@ -3431,19 +3439,41 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           return;
         }
         final existentes = await SupabaseService.select(
-          'classificacaokit',
-          select: 'classificacaokitid,nome',
+          table,
+          select: '$idColumn,nome',
           filters: {'empresaid': empresaId},
           limit: 1000,
         );
-        final rawId = widget.initialRow?[widget.definition.idColumn];
+        final rawId = widget.initialRow?[idColumn];
         final currentId = rawId?.toString();
         final duplicado = existentes.any((r) =>
             normalizeCollapsedSpaces(r['nome']?.toString() ?? '').toLowerCase() == normalized.toLowerCase() &&
-            r['classificacaokitid']?.toString() != currentId);
+            r[idColumn]?.toString() != currentId);
         if (duplicado) {
-          _failSave('Já existe uma classificação de kit com este nome para esta empresa.');
+          _failSave(nomeUnicoMsg);
           return;
+        }
+
+        // Tipo de Endereço: bloqueia quando o nome digitado está contido em um
+        // tipo já cadastrado (ou o contém), ex.: "resid" x "Residencial".
+        if (widget.definition.keyName == 'tipoendereco') {
+          final novo = normalized.toLowerCase();
+          final parecidos = existentes
+              .where((r) => r[idColumn]?.toString() != currentId)
+              .map((r) => normalizeCollapsedSpaces(r['nome']?.toString() ?? ''))
+              .where((nome) {
+                final atual = nome.toLowerCase();
+                return atual.isNotEmpty && (atual.contains(novo) || novo.contains(atual));
+              })
+              .toList(growable: false);
+          if (parecidos.isNotEmpty) {
+            _failSave(
+              '"$normalized" é parecido com '
+              '${parecidos.length == 1 ? 'o tipo já cadastrado' : 'os tipos já cadastrados'} '
+              '${parecidos.map((n) => '"$n"').join(', ')}. Use outro nome.',
+            );
+            return;
+          }
         }
       }
 
@@ -3541,6 +3571,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           }
         }
 
+        // Endereço da empresa = local da confeitaria (raio de entrega).
+        if (_isEmpresa && id is int) AreaEntrega.atualizarConfeitariaEmSegundoPlano(id);
+
         // Pós-salvamento: Despesa Variável -> atualizar total agregado da empresa.
         if (_isDespesaVariavel) {
           final resolvedEmpresaId = _resolveEmpresaIdForAfterSave(data, session);
@@ -3574,6 +3607,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
             debugPrint('Failed to reload profile after inserting empresa: $e');
           }
         }
+
+        final novaEmpresaId = (first?['empresaid'] as num?)?.toInt();
+        if (_isEmpresa && novaEmpresaId != null) AreaEntrega.atualizarConfeitariaEmSegundoPlano(novaEmpresaId);
 
         // Pós-salvamento: Despesa Variável -> atualizar total agregado da empresa.
         if (_isDespesaVariavel) {

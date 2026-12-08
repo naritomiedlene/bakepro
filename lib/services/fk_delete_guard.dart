@@ -45,6 +45,8 @@ class FkDeleteGuard {
     'compra': {'compraitem'},
     // Produto cascade page maintains child links.
     'produto': {'produtoreceita'},
+    // Cliente: a exclusão apaga também os endereços (generic list _delete).
+    'cliente': {'clienteendereco'},
   };
 
   static List<FkReference> _buildInboundReferences({required String table}) {

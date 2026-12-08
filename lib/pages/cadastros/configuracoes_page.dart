@@ -1,4 +1,9 @@
+import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
+import 'package:flutter/services.dart';
+import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:bakepro/utils/text_normalization.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +24,21 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   bool _carregando = true;
   final Map<String, bool> _valores = {};
   final Set<String> _salvando = {};
+  List<CidadeAtendida> _cidades = const [];
+  bool _salvandoCidades = false;
+
+  // Raio de entrega e local da confeitaria.
+  final _raio = TextEditingController();
+  double? _raioSalvo;
+  double? _origemLat;
+  double? _origemLon;
+  bool _salvandoRaio = false;
+  bool _localizandoOrigem = false;
+  // Avisos da área de entrega: aparecem dentro da seção, junto do controle
+  // (o aviso flutuante no rodapé cobria os botões desta seção).
+  _Aviso? _avisoCidades;
+  _Aviso? _avisoRaio;
+  _Aviso? _avisoOrigem;
 
   static const _chaves = [
     ConfiguracaoService.fornecedorCnpjObrigatorio,
@@ -31,6 +51,18 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     _carregar();
   }
 
+  @override
+  void dispose() {
+    _raio.dispose();
+    super.dispose();
+  }
+
+  static String _kmTexto(double? km) {
+    if (km == null) return '';
+    final t = km == km.roundToDouble() ? km.toStringAsFixed(0) : km.toString();
+    return t.replaceAll('.', ',');
+  }
+
   Future<void> _carregar() async {
     final empresaId = context.read<AppSessionController>().empresaId;
     // A primeira leitura recarrega do banco; as demais usam o cache já atualizado.
@@ -38,8 +70,14 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     for (final (i, chave) in _chaves.indexed) {
       valores[chave] = await ConfiguracaoService.lerBool(empresaId, chave, forcar: i == 0);
     }
+    final area = await AreaEntrega.carregar(empresaId);
     if (!mounted) return;
     setState(() {
+      _cidades = area.cidades;
+      _raioSalvo = area.raioKm;
+      _raio.text = _kmTexto(area.raioKm);
+      _origemLat = area.origemLat;
+      _origemLon = area.origemLon;
       _valores.addAll(valores);
       _carregando = false;
     });
@@ -66,6 +104,244 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     }
   }
 
+  Future<void> _gravarCidades(List<CidadeAtendida> novas, String mensagem) async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    final anteriores = _cidades;
+    setState(() {
+      _cidades = novas;
+      _salvandoCidades = true;
+    });
+    try {
+      await AreaEntrega.gravar(empresaId, novas);
+      if (mounted) setState(() => _avisoCidades = _Aviso(mensagem));
+    } catch (e) {
+      debugPrint('ConfiguracoesPage: falha ao gravar área de entrega: $e');
+      if (mounted) {
+        setState(() {
+          _cidades = anteriores;
+          _avisoCidades = const _Aviso('Não foi possível salvar a área de entrega.', erro: true);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _salvandoCidades = false);
+    }
+  }
+
+  Future<void> _adicionarCidade() async {
+    final nova = await showDialog<CidadeAtendida>(context: context, builder: (_) => const _NovaCidadeDialog());
+    if (nova == null || !mounted) return;
+    final existente = _cidades.where((c) => c.chave == nova.chave).firstOrNull;
+    if (existente != null) {
+      setState(() => _avisoCidades = _Aviso('${existente.rotulo} já está na área de entrega.', erro: true));
+      return;
+    }
+    final novas = [..._cidades, nova]..sort((a, b) => chaveOrdenacaoAlfabetica(a.rotulo).compareTo(chaveOrdenacaoAlfabetica(b.rotulo)));
+    await _gravarCidades(novas, '${nova.rotulo} incluída na área de entrega.');
+  }
+
+  Future<void> _removerCidade(CidadeAtendida cidade) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover cidade'),
+        content: Text(
+          'Remover ${cidade.rotulo} da área de entrega?\n\n'
+          'Os endereços de clientes dessa cidade passarão a aparecer como fora da área.'
+          '${_cidades.length == 1 ? ' Sem nenhuma cidade na lista, a entrega fica liberada para qualquer cidade.' : ''}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Remover')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _gravarCidades(_cidades.where((c) => c.chave != cidade.chave).toList(), '${cidade.rotulo} removida da área de entrega.');
+  }
+
+  double? get _raioDigitado {
+    final t = _raio.text.trim().replaceAll(',', '.');
+    if (t.isEmpty) return null;
+    return double.tryParse(t);
+  }
+
+  Future<void> _salvarRaio() async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    final texto = _raio.text.trim();
+    final km = _raioDigitado;
+    if (texto.isNotEmpty && (km == null || km <= 0 || km > 200)) {
+      setState(() => _avisoRaio = const _Aviso('Informe o raio em km (ex.: 8 ou 7,5), entre 0 e 200. Vazio = sem limite.', erro: true));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _salvandoRaio = true;
+      _avisoRaio = null;
+    });
+    try {
+      await AreaEntrega.gravarRaio(empresaId, km);
+      if (!mounted) return;
+      setState(() {
+        _raioSalvo = km;
+        _raio.text = _kmTexto(km);
+      });
+      setState(() => _avisoRaio = _Aviso(km == null ? 'Raio removido: sem limite de distância.' : 'Raio de entrega salvo: ${AreaEntrega.formatarKm(km)}.'));
+    } catch (e) {
+      debugPrint('ConfiguracoesPage: falha ao gravar raio: $e');
+      if (mounted) setState(() => _avisoRaio = const _Aviso('Não foi possível salvar o raio.', erro: true));
+    } finally {
+      if (mounted) setState(() => _salvandoRaio = false);
+    }
+  }
+
+  /// Busca latitude/longitude do endereço cadastrado da empresa e grava como
+  /// local da confeitaria (ponto de partida do raio).
+  Future<void> _localizarConfeitaria() async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    setState(() {
+      _localizandoOrigem = true;
+      _avisoOrigem = null;
+    });
+    try {
+      final geo = await AreaEntrega.localizarConfeitaria(empresaId);
+      if (!mounted) return;
+      setState(() {
+        _origemLat = double.parse(geo.latitudeTexto);
+        _origemLon = double.parse(geo.longitudeTexto);
+        _avisoOrigem = _Aviso('Local da confeitaria salvo. ${geo.descricaoPrecisao}');
+      });
+    } on LocalizacaoConfeitariaException catch (e) {
+      if (mounted) setState(() => _avisoOrigem = _Aviso(e.mensagem, erro: true));
+    } catch (e) {
+      debugPrint('ConfiguracoesPage: falha ao localizar a confeitaria: $e');
+      if (mounted) setState(() => _avisoOrigem = const _Aviso('Não foi possível localizar agora. Tente novamente.', erro: true));
+    } finally {
+      if (mounted) setState(() => _localizandoOrigem = false);
+    }
+  }
+
+  Widget _raioEntrega(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final temOrigem = _origemLat != null && _origemLon != null;
+    final raioAlterado = _raioDigitado != _raioSalvo || (_raio.text.trim().isNotEmpty && _raioDigitado == null);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Raio de entrega', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(
+            'Distância máxima, em linha reta, da confeitaria até o endereço. Vale junto com as cidades atendidas. '
+            'Vazio = sem limite de distância.',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  controller: _raio,
+                  enabled: !_salvandoRaio,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]')), LengthLimitingTextInputFormatter(6)],
+                  onChanged: (_) => setState(() => _avisoRaio = null),
+                  onSubmitted: (_) => _salvarRaio(),
+                  decoration: const InputDecoration(labelText: 'Raio', suffixText: 'km', hintText: 'ex.: 8'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: FilledButton.tonal(
+                  onPressed: _salvandoRaio || !raioAlterado ? null : _salvarRaio,
+                  child: const Text('Salvar raio'),
+                ),
+              ),
+            ],
+          ),
+          if (_avisoRaio != null) ...[
+            const SizedBox(height: 4),
+            _avisoRaio!.build(context),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          const Text('Local da confeitaria', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(
+            temOrigem
+                ? 'Lat. ${_origemLat!.toStringAsFixed(7)} • Long. ${_origemLon!.toStringAsFixed(7)}'
+                : 'Ainda não definido: o raio só passa a valer depois de localizar a confeitaria.',
+            style: t.bodyMedium?.copyWith(color: temOrigem ? cs.onSurface : cs.error),
+          ),
+          if (_avisoOrigem != null) ...[
+            const SizedBox(height: 4),
+            _avisoOrigem!.build(context),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton.icon(
+            onPressed: _localizandoOrigem ? null : _localizarConfeitaria,
+            icon: _localizandoOrigem
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.my_location_rounded),
+            label: Text(temOrigem ? 'Localizar de novo pelo endereço da empresa' : 'Localizar pelo endereço da empresa'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _areaEntrega(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Cidades atendidas', style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(
+            _cidades.isEmpty
+                ? 'Nenhuma cidade cadastrada: a entrega é aceita em qualquer cidade.'
+                : 'Endereço de entrega fora destas cidades é bloqueado; só administradores podem salvar mesmo assim, '
+                    'e o endereço fica marcado como "Fora da área".',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final c in _cidades)
+                InputChip(
+                  label: Text(c.rotulo),
+                  avatar: Icon(Icons.location_city_rounded, size: 18, color: cs.primary),
+                  onDeleted: _salvandoCidades ? null : () => _removerCidade(c),
+                  deleteButtonTooltipMessage: 'Remover ${c.rotulo}',
+                ),
+              OutlinedButton.icon(
+                onPressed: _salvandoCidades ? null : _adicionarCidade,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Adicionar cidade'),
+              ),
+            ],
+          ),
+          if (_avisoCidades != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _avisoCidades!.build(context),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -81,7 +357,8 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
       corpo = const Center(child: Padding(padding: AppSpacing.paddingLg, child: CircularProgressIndicator()));
     } else {
       corpo = ListView(
-        padding: EdgeInsets.zero,
+        // Folga no fim: o aviso flutuante (rodapé) não cobre o último botão.
+        padding: const EdgeInsets.only(bottom: 96),
         children: [
           _SecaoConfiguracao(
             icon: Icons.local_shipping_rounded,
@@ -100,6 +377,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                     'Desligado: o campo não aparece.',
               ),
             ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _SecaoConfiguracao(
+            icon: Icons.delivery_dining_rounded,
+            titulo: 'Área de entrega',
+            opcoes: [_areaEntrega(context), _raioEntrega(context)],
           ),
         ],
       );
@@ -190,6 +473,126 @@ class _SecaoConfiguracao extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Inclusão de uma cidade na área de entrega: nome da cidade + UF.
+class _NovaCidadeDialog extends StatefulWidget {
+  const _NovaCidadeDialog();
+
+  @override
+  State<_NovaCidadeDialog> createState() => _NovaCidadeDialogState();
+}
+
+class _NovaCidadeDialogState extends State<_NovaCidadeDialog> {
+  final _cidade = TextEditingController();
+  List<String> _ufs = const [];
+  String? _uf;
+  String? _erro;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarUfs();
+  }
+
+  Future<void> _carregarUfs() async {
+    try {
+      final rows = await SupabaseService.select('uf', select: 'sigla', orderBy: 'sigla', limit: 100);
+      if (!mounted) return;
+      setState(() => _ufs = [for (final r in rows) (r['sigla'] ?? '').toString().trim().toUpperCase()].where((s) => s.isNotEmpty).toList());
+    } catch (e) {
+      debugPrint('NovaCidadeDialog: falha ao carregar UFs: $e');
+      if (mounted) setState(() => _erro = 'Não foi possível carregar as UFs.');
+    }
+  }
+
+  @override
+  void dispose() {
+    _cidade.dispose();
+    super.dispose();
+  }
+
+  void _confirmar() {
+    final cidade = normalizeCollapsedSpaces(_cidade.text);
+    if (cidade.isEmpty) return setState(() => _erro = 'Informe a cidade.');
+    if (_uf == null) return setState(() => _erro = 'Selecione a UF.');
+    Navigator.of(context).pop(CidadeAtendida(cidade: cidade, uf: _uf!));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Adicionar cidade'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Escreva o nome como aparece na busca do CEP (ex.: São Paulo). Acentos e maiúsculas não importam.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _cidade,
+              autofocus: true,
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              onChanged: (_) {
+                if (_erro != null) setState(() => _erro = null);
+              },
+              decoration: const InputDecoration(labelText: 'Cidade *'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SearchableSelectField<String>(
+              options: [for (final uf in _ufs) SearchableOption<String>(value: uf, label: uf)],
+              value: _uf,
+              onChanged: (v) => setState(() {
+                _uf = v;
+                _erro = null;
+              }),
+              decoration: const InputDecoration(labelText: 'UF *'),
+            ),
+            if (_erro != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(_erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(onPressed: _confirmar, child: const Text('Adicionar')),
+      ],
+    );
+  }
+}
+
+/// Aviso dentro da seção (sucesso ou erro), junto do controle que o gerou.
+class _Aviso {
+  const _Aviso(this.texto, {this.erro = false});
+
+  final String texto;
+  final bool erro;
+
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final cor = erro ? cs.error : cs.primary;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(erro ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded, size: 16, color: cor),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(texto, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cor, fontWeight: FontWeight.w600)),
+        ),
+      ],
     );
   }
 }

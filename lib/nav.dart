@@ -11,7 +11,10 @@ import 'package:bakepro/pages/cadastros/configuracoes_page.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_list_page.dart';
 import 'package:bakepro/pages/cadastros/produto/produto_cascade_page.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_cascade_page.dart';
+import 'package:bakepro/pages/cadastros/cliente/cliente_cascade_page.dart';
 import 'package:bakepro/pages/compras/compras_router_page.dart';
+import 'package:bakepro/pages/pedidos/pedido_list_page.dart';
+import 'package:bakepro/pages/pedidos/pedido_page.dart';
 import 'package:bakepro/pages/compras/compra/compra_cascade_page.dart';
 import 'package:bakepro/pages/listas/itens/item_edit_page.dart';
 import 'package:bakepro/pages/listas/itens/itens_table_page.dart';
@@ -134,6 +137,19 @@ class AppRouter {
                   return NoTransitionPage(child: KitCascadePage(kitId: id));
                 },
               ),
+              // Cliente (dados + endereços). "novo" = inclusão.
+              GoRoute(
+                path: 'cliente/:id',
+                name: 'clienteCascade',
+                pageBuilder: (context, state) {
+                  final raw = state.pathParameters['id'] ?? '';
+                  final extra = state.extra;
+                  final nome = extra is Map ? extra['nome']?.toString() : null;
+                  return NoTransitionPage(
+                    child: ClienteCascadePage(key: ValueKey('cliente-$raw'), clienteId: int.tryParse(raw), nomeInicial: nome),
+                  );
+                },
+              ),
               GoRoute(
                 path: ':entity',
                 name: 'cadastroEntity',
@@ -224,9 +240,18 @@ class AppRouter {
           GoRoute(
             path: AppRoutes.pedidos,
             name: 'pedidos',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: PlaceholderPage(title: 'Pedidos'),
-            ),
+            pageBuilder: (context, state) => const NoTransitionPage(child: PedidoListPage()),
+            routes: [
+              // Pedido (novo ou edição). "novo" = inclusão.
+              GoRoute(
+                path: ':id',
+                name: 'pedido',
+                pageBuilder: (context, state) {
+                  final raw = state.pathParameters['id'] ?? '';
+                  return NoTransitionPage(child: PedidoPage(key: ValueKey('pedido-$raw'), pedidoId: int.tryParse(raw)));
+                },
+              ),
+            ],
           ),
           GoRoute(
             path: AppRoutes.pcp,

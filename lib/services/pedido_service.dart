@@ -1,0 +1,119 @@
+import 'package:flutter/material.dart';
+
+/// Códigos e rótulos do Pedido (colunas char(1) da tabela `pedido`).
+///
+/// Tipos (`tipopedido`): B = Balcão via WhatsApp, D = Delivery (aplicativo).
+/// O tipo E (Encomenda de produtos) ainda não é usado nesta tela.
+/// Tipo D sempre tem forma de entrega D (entregador do aplicativo).
+class PedidoCodigos {
+  PedidoCodigos._();
+
+  static const tipoBalcao = 'B';
+  static const tipoDelivery = 'D';
+
+  static const entregaRetirada = 'R';
+  static const entregaPropria = 'P';
+
+  /// Pedido do balcão entregue por entregador de aplicativo (ex.: entrega
+  /// avulsa do iFood). Usa o endereço do cliente e o aplicativo escolhido.
+  static const entregaApp = 'A';
+  static const entregaDelivery = 'D';
+
+  static const pagamentoPix = 'P';
+  static const pagamentoCartao = 'C';
+
+  static const statusAguardandoPagamento = 'A';
+  static const statusAguardandoEmbalar = 'E';
+  static const statusAguardandoDespachar = 'D';
+  static const statusDespachado = 'X';
+  static const statusCancelado = 'C';
+
+  /// Status na ordem do fluxo (do registro ao despacho) + Cancelado.
+  static const List<String> statusFluxo = [
+    statusAguardandoPagamento,
+    statusAguardandoEmbalar,
+    statusAguardandoDespachar,
+    statusDespachado,
+    statusCancelado,
+  ];
+
+  static String tipoLabel(String? c) => switch (c) {
+        tipoBalcao => 'Balcão / WhatsApp',
+        tipoDelivery => 'Delivery',
+        'E' => 'Encomenda',
+        _ => c ?? '',
+      };
+
+  /// Formas que levam o pedido até o endereço do cliente.
+  static bool usaEndereco(String? c) => c == entregaPropria || c == entregaApp;
+
+  static String entregaLabel(String? c) => switch (c) {
+        entregaRetirada => 'Retirada',
+        entregaPropria => 'Entrega própria',
+        entregaApp => 'Entregador de app',
+        entregaDelivery => 'Delivery (app)',
+        _ => c ?? '',
+      };
+
+  static IconData entregaIcon(String? c) => switch (c) {
+        entregaRetirada => Icons.storefront_rounded,
+        entregaPropria => Icons.local_shipping_rounded,
+        entregaApp => Icons.two_wheeler_rounded,
+        _ => Icons.delivery_dining_rounded,
+      };
+
+  static String pagamentoLabel(String? c) => switch (c) {
+        pagamentoPix => 'PIX',
+        pagamentoCartao => 'Cartão de crédito',
+        _ => '',
+      };
+
+  static String statusLabel(String? c) => switch (c) {
+        statusAguardandoPagamento => 'Aguardando pagamento',
+        statusAguardandoEmbalar => 'Aguardando embalar',
+        statusAguardandoDespachar => 'Aguardando despachar',
+        statusDespachado => 'Despachado',
+        statusCancelado => 'Cancelado',
+        _ => c ?? '',
+      };
+
+  static IconData statusIcon(String? c) => switch (c) {
+        statusAguardandoPagamento => Icons.payments_rounded,
+        statusAguardandoEmbalar => Icons.inventory_2_rounded,
+        statusAguardandoDespachar => Icons.outbox_rounded,
+        statusDespachado => Icons.check_circle_rounded,
+        statusCancelado => Icons.cancel_rounded,
+        _ => Icons.help_outline_rounded,
+      };
+
+  /// Cor do status (cancelado em vermelho, despachado em verde/terciária).
+  static Color statusColor(BuildContext context, String? c) {
+    final cs = Theme.of(context).colorScheme;
+    return switch (c) {
+      statusCancelado => cs.error,
+      statusDespachado => cs.tertiary,
+      _ => cs.primary,
+    };
+  }
+}
+
+/// Avisa as telas que algum pedido foi salvo/excluído (a lista recarrega
+/// mesmo quando foi montada por baixo do pedido, sem `await context.push`).
+final ValueNotifier<int> pedidosAlterados = ValueNotifier<int>(0);
+
+/// Data/hora no formato dd/mm/aaaa hh:mm (vazio se nulo).
+String formatarDataHoraBr(DateTime? d) {
+  if (d == null) return '';
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}';
+}
+
+/// Lê um timestamp do banco (sem fuso) como hora local.
+DateTime? lerDataHora(Object? v) {
+  final raw = v?.toString().trim() ?? '';
+  if (raw.isEmpty) return null;
+  return DateTime.tryParse(raw.replaceFirst(RegExp(r'(Z|[+-]\d{2}:?\d{2})$'), ''));
+}
+
+/// Timestamp para gravar (hora local, sem fuso; coluna `timestamp`).
+String gravarDataHora(DateTime d) => DateTime(d.year, d.month, d.day, d.hour, d.minute).toIso8601String();
