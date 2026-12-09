@@ -11,6 +11,7 @@ import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
+import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -34,6 +35,14 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   String? _filtroStatus;
   static const _todos = '*';
 
+  /// Busca pelo nome do cliente (sem diferenciar acentos e maiúsculas).
+  final _buscaCtrl = TextEditingController();
+  String _busca = '';
+
+  /// Ordem pela data prevista de entrega: true = mais recente primeiro.
+  /// Pedidos sem data ficam no fim; empate pelo número do pedido (maior primeiro).
+  bool _entregaRecentePrimeiro = true;
+
   @override
   void initState() {
     super.initState();
@@ -44,6 +53,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   @override
   void dispose() {
     pedidosAlterados.removeListener(_onPedidosAlterados);
+    _buscaCtrl.dispose();
     super.dispose();
   }
 
@@ -79,14 +89,29 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
 
   List<Map<String, dynamic>> get _filtrados {
     final f = _filtroStatus;
-    if (f == _todos) return _rows;
-    if (f == null) {
-      return _rows.where((r) {
-        final s = r['status']?.toString();
-        return s != PedidoCodigos.statusDespachado && s != PedidoCodigos.statusCancelado;
-      }).toList();
+    final busca = semAcentoMinusculo(_busca.trim());
+    bool statusOk(Map<String, dynamic> r) {
+      final s = r['status']?.toString();
+      if (f == _todos) return true;
+      if (f == null) return s != PedidoCodigos.statusDespachado && s != PedidoCodigos.statusCancelado;
+      return s == f;
     }
-    return _rows.where((r) => r['status']?.toString() == f).toList();
+
+    bool clienteOk(Map<String, dynamic> r) =>
+        busca.isEmpty || semAcentoMinusculo(((r['cliente'] as Map?)?['nome'] ?? '').toString()).contains(busca);
+    final lista = _rows.where((r) => statusOk(r) && clienteOk(r)).toList();
+    final ids = <Map<String, dynamic>, num>{for (final r in lista) r: (r['pedidoid'] as num?) ?? 0};
+    final datas = <Map<String, dynamic>, DateTime?>{for (final r in lista) r: lerDataHora(r['dataentrega'])};
+    lista.sort((a, b) {
+      final da = datas[a], db = datas[b];
+      if (da != null && db != null && da != db) {
+        return _entregaRecentePrimeiro ? db.compareTo(da) : da.compareTo(db);
+      }
+      if (da == null && db != null) return 1;
+      if (da != null && db == null) return -1;
+      return ids[b]!.compareTo(ids[a]!);
+    });
+    return lista;
   }
 
   int _contar(String? f) {
@@ -459,13 +484,63 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       onChanged: (v) => setState(() => _filtroStatus = v == _emAndamento ? null : v),
       decoration: const InputDecoration(labelText: 'Status'),
     );
+    final busca = TextField(
+      controller: _buscaCtrl,
+      onChanged: (v) => setState(() => _busca = v),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        labelText: 'Cliente',
+        hintText: 'Buscar pelo nome',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _busca.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Limpar busca',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => setState(() {
+                  _buscaCtrl.clear();
+                  _busca = '';
+                }),
+              ),
+      ),
+    );
     final n = _filtrados.length;
+    final contadorBadge = CountBadge(n == 1 ? '1 pedido' : '$n pedidos');
+    final ordenar = IconButton(
+      tooltip: _entregaRecentePrimeiro
+          ? 'Entrega: mais recente primeiro (toque para inverter)'
+          : 'Entrega: mais antiga primeiro (toque para inverter)',
+      icon: Icon(_entregaRecentePrimeiro ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded),
+      onPressed: () => setState(() => _entregaRecentePrimeiro = !_entregaRecentePrimeiro),
+    );
+    final contador = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.event_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ordenar,
+        const SizedBox(width: AppSpacing.xs),
+        contadorBadge,
+      ],
+    );
+    // No celular (< 600px) a busca vai para a linha de baixo, em largura total.
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [Expanded(child: campo), const SizedBox(width: AppSpacing.sm), contador]),
+          const SizedBox(height: AppSpacing.sm),
+          busca,
+        ],
+      );
+    }
     return Row(
       children: [
-        // Até 320px no computador; no celular encolhe para caber o contador ao lado.
+        // Até 320px cada campo no computador.
         Flexible(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 320), child: campo)),
+        const SizedBox(width: AppSpacing.md),
+        Flexible(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 320), child: busca)),
         const SizedBox(width: AppSpacing.sm),
-        CountBadge(n == 1 ? '1 pedido' : '$n pedidos'),
+        contador,
       ],
     );
   }
@@ -516,7 +591,11 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                       : lista.isEmpty
                           ? Center(
                               child: Text(
-                                _rows.isEmpty ? 'Nenhum pedido cadastrado. Use "Novo".' : 'Nenhum pedido neste filtro.',
+                                _rows.isEmpty
+                                    ? 'Nenhum pedido cadastrado. Use "Novo".'
+                                    : _busca.trim().isNotEmpty
+                                        ? 'Nenhum pedido deste cliente neste filtro.'
+                                        : 'Nenhum pedido neste filtro.',
                                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                               ),
                             )
