@@ -8,6 +8,14 @@ const String kNomeClienteAplicativo = 'Cliente de aplicativo';
 /// O cliente [nome] é o cliente genérico dos pedidos de aplicativo.
 bool ehClienteAplicativo(Object? nome) => semAcentoMinusculo(nome?.toString().trim() ?? '') == semAcentoMinusculo(kNomeClienteAplicativo);
 
+/// Nome do cliente para exibir no pedido: o nome no app (`nomeclienteapp`),
+/// se houver; senão o nome do cadastro (`cliente:clienteid(nome)` embutido).
+String nomeClienteDoPedido(Map<String, dynamic> pedido) {
+  final app = pedido['nomeclienteapp']?.toString().trim() ?? '';
+  if (app.isNotEmpty) return app;
+  return ((pedido['cliente'] as Map?)?['nome'] ?? '').toString().trim();
+}
+
 /// Códigos e rótulos do Pedido (colunas char(1) da tabela `pedido`).
 ///
 /// Tipos (`tipopedido`): B = Balcão via WhatsApp, D = Delivery (aplicativo).

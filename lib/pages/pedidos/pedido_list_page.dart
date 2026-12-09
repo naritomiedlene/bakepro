@@ -5,6 +5,7 @@ import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
 import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
+import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/services/lalamove_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -98,7 +99,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     }
 
     bool clienteOk(Map<String, dynamic> r) =>
-        busca.isEmpty || semAcentoMinusculo(((r['cliente'] as Map?)?['nome'] ?? '').toString()).contains(busca);
+        busca.isEmpty ||
+        semAcentoMinusculo(nomeClienteDoPedido(r)).contains(busca) ||
+        semAcentoMinusculo(((r['cliente'] as Map?)?['nome'] ?? '').toString()).contains(busca);
     final lista = _rows.where((r) => statusOk(r) && clienteOk(r)).toList();
     final ids = <Map<String, dynamic>, num>{for (final r in lista) r: (r['pedidoid'] as num?) ?? 0};
     final datas = <Map<String, dynamic>, DateTime?>{for (final r in lista) r: lerDataHora(r['dataentrega'])};
@@ -443,7 +446,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final cs = Theme.of(context).colorScheme;
     final id = row['pedidoid'];
     if (id is! num) return;
-    final cliente = ((row['cliente'] as Map?)?['nome'] ?? '').toString().trim();
+    final cliente = nomeClienteDoPedido(row);
     final ok = await showModalBottomSheet<bool>(
       context: context,
       useSafeArea: true,
@@ -670,7 +673,7 @@ class _PedidoCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final id = row['pedidoid'];
-    final cliente = ((row['cliente'] as Map?)?['nome'] ?? '').toString().trim();
+    final cliente = nomeClienteDoPedido(row);
     final status = row['status']?.toString();
     final forma = row['formaentrega']?.toString();
     // Delivery: aplicativo de venda; "Entregador de app": empresa de entrega rápida.
@@ -738,6 +741,9 @@ class _PedidoCard extends StatelessWidget {
         ),
     ];
     final registro = <Widget>[
+      // Comanda de embalagem (menos no cancelado).
+      if (status != PedidoCodigos.statusCancelado && id is num)
+        AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, id.toInt())),
       // Lápis enquanto não pago; depois, olho (só visualização).
       editavel
           ? AppActionIconButton.edit(onPressed: id is num ? () => onOpen(id.toInt()) : null)
@@ -745,6 +751,43 @@ class _PedidoCard extends StatelessWidget {
       // Lixeira só antes do pagamento; depois, cancelar mantém o histórico.
       if (PedidoCodigos.podeExcluir(status)) AppActionIconButton.delete(onPressed: onDelete),
     ];
+
+    // Etiquetas: entrega, data prevista, kits e frete; o Total fica à parte.
+    final etiquetas = <Widget>[
+      _Chip(icon: PedidoCodigos.entregaIcon(forma), texto: formaTexto),
+      // Data e hora previstas da entrega (ou da retirada).
+      if (entrega != null)
+        _Chip(
+          icon: Icons.event_rounded,
+          texto: '${forma == PedidoCodigos.entregaRetirada ? 'Retirada' : 'Entrega'} ${formatarDataHoraBr(entrega)}',
+        ),
+      // Valores: kits e frete cobrado (quando há entrega).
+      _Chip(icon: Icons.card_giftcard_rounded, texto: 'Kits ${formatPtBrCurrency(totalKits)}'),
+      if (comFrete) _Chip(icon: Icons.local_shipping_rounded, texto: 'Frete ${formatPtBrCurrency(frete)}'),
+      if (lalamove && entregaStatus != null)
+        _Chip(
+          icon: Icons.delivery_dining_rounded,
+          texto: [
+            'Lalamove: ${LalamoveService.statusLabel(entregaStatus)}',
+            if (entregaValor != null) 'custo ${formatPtBrCurrency(entregaValor)}',
+          ].join(' • '),
+        ),
+    ];
+    final chipTotal = _Chip(icon: Icons.payments_rounded, texto: 'Total ${formatPtBrCurrency(totalPedido)}', forte: true, total: true);
+    // Cancelado: data, reembolso e motivo.
+    final Widget? cancelamento = cancelado && (dataCancelamento != null || motivo.isNotEmpty || reembolso != null)
+        ? Text(
+            [
+              if (dataCancelamento != null) 'Cancelado em ${formatarDataHoraBr(dataCancelamento)}',
+              if (reembolso != null)
+                'Reembolso ${formatPtBrCurrency(reembolso)}${dataReembolso == null ? '' : ' em ${formatarDataBr(dataReembolso)}'}',
+              if (motivo.isNotEmpty) 'Motivo: $motivo',
+            ].join(' • '),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic),
+          )
+        : null;
 
     return InkWell(
       onTap: id is num ? () => onOpen(id.toInt()) : null,
@@ -754,111 +797,107 @@ class _PedidoCard extends StatelessWidget {
         decoration: registroCardDecoration(context, destaque: destaque),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Nº ${id is num ? id.toInt() : ''}${cliente.isEmpty ? '' : ' • $cliente'}',
-                          style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Nº ${id is num ? id.toInt() : ''}${cliente.isEmpty ? '' : ' • $cliente'}',
+                              style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
+                            ),
+                            _Selo(icon: PedidoCodigos.statusIcon(status), texto: PedidoCodigos.statusLabel(status), cor: corStatus),
+                            // Cancelado: em que status estava e se falta reembolsar.
+                            if (cancelado && statusAntes != null)
+                              _Selo(
+                                icon: PedidoCodigos.statusIcon(statusAntes),
+                                texto: 'Estava em: ${PedidoCodigos.statusLabel(statusAntes)}',
+                                cor: cs.onSurfaceVariant,
+                              ),
+                            if (reembolsoPendente)
+                              _Selo(
+                                icon: Icons.currency_exchange_rounded,
+                                texto: 'Reembolso pendente',
+                                cor: Theme.of(context).brightness == Brightness.dark
+                                    ? AppStatusColors.materiaisActionDark
+                                    : AppStatusColors.materiaisActionLight,
+                              ),
+                          ],
                         ),
-                        _Selo(icon: PedidoCodigos.statusIcon(status), texto: PedidoCodigos.statusLabel(status), cor: corStatus),
-                        // Cancelado: em que status estava e se falta reembolsar.
-                        if (cancelado && statusAntes != null)
-                          _Selo(
-                            icon: PedidoCodigos.statusIcon(statusAntes),
-                            texto: 'Estava em: ${PedidoCodigos.statusLabel(statusAntes)}',
-                            cor: cs.onSurfaceVariant,
+                        if (dataPedido != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Pedido em ${formatarDataHoraBr(dataPedido)}',
+                            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                           ),
-                        if (reembolsoPendente)
-                          _Selo(
-                            icon: Icons.currency_exchange_rounded,
-                            texto: 'Reembolso pendente',
-                            cor: Theme.of(context).brightness == Brightness.dark
-                                ? AppStatusColors.materiaisActionDark
-                                : AppStatusColors.materiaisActionLight,
+                        ],
+                        // Celular: etiquetas aqui, ao lado dos ícones, uma embaixo da outra.
+                        if (estreito) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Wrap(
+                            spacing: AppSpacing.xs,
+                            runSpacing: AppSpacing.xs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [...etiquetas, chipTotal],
                           ),
+                          if (cancelamento != null) ...[const SizedBox(height: AppSpacing.xs), cancelamento],
+                        ],
                       ],
                     ),
-                    if (dataPedido != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        'Pedido em ${formatarDataHoraBr(dataPedido)}',
-                        style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                      ),
+                  ),
+                  AcoesComPosicao(
+                    posicao: posicao,
+                    total: total,
+                    acoes: [
+                      // No celular, os ícones vão em linhas de dois (fluxo primeiro)
+                      // para não espremer o card.
+                      if (estreito && fluxo.length + registro.length > 2)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (final (i, linha) in _emLinhas([...fluxo, ...registro], 2).indexed) ...[
+                              if (i > 0) const SizedBox(height: 4),
+                              Row(mainAxisSize: MainAxisSize.min, children: _comEspaco(linha)),
+                            ],
+                          ],
+                        )
+                      else
+                        ..._comEspaco([...fluxo, ...registro]),
                     ],
-                    const SizedBox(height: AppSpacing.xs),
-                    // Uma linha: entrega, valor e o ícone da próxima ação (dica no hover).
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _Chip(icon: PedidoCodigos.entregaIcon(forma), texto: formaTexto),
-                        // Data e hora previstas da entrega (ou da retirada).
-                        if (entrega != null)
-                          _Chip(
-                            icon: Icons.event_rounded,
-                            texto: '${forma == PedidoCodigos.entregaRetirada ? 'Retirada' : 'Entrega'} ${formatarDataHoraBr(entrega)}',
-                          ),
-                        // Valores: kits, frete cobrado (quando há entrega) e total.
-                        _Chip(icon: Icons.card_giftcard_rounded, texto: 'Kits ${formatPtBrCurrency(totalKits)}'),
-                        if (comFrete) _Chip(icon: Icons.local_shipping_rounded, texto: 'Frete ${formatPtBrCurrency(frete)}'),
-                        _Chip(icon: Icons.payments_rounded, texto: 'Total ${formatPtBrCurrency(totalPedido)}', forte: true, total: true),
-                        if (lalamove && entregaStatus != null)
-                          _Chip(
-                            icon: Icons.delivery_dining_rounded,
-                            texto: [
-                              'Lalamove: ${LalamoveService.statusLabel(entregaStatus)}',
-                              if (entregaValor != null) 'custo ${formatPtBrCurrency(entregaValor)}',
-                            ].join(' • '),
-                          ),
-                      ],
-                    ),
-                    if (cancelado && (dataCancelamento != null || motivo.isNotEmpty || reembolso != null)) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        [
-                          if (dataCancelamento != null) 'Cancelado em ${formatarDataHoraBr(dataCancelamento)}',
-                          if (reembolso != null)
-                            'Reembolso ${formatPtBrCurrency(reembolso)}${dataReembolso == null ? '' : ' em ${formatarDataBr(dataReembolso)}'}',
-                          if (motivo.isNotEmpty) 'Motivo: $motivo',
-                        ].join(' • '),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              AcoesComPosicao(
-                posicao: posicao,
-                total: total,
-                acoes: [
-                  // Ícones do fluxo ao lado do lápis; no celular, numa linha
-                  // acima do lápis/lixeira para não espremer o card.
-                  if (estreito && fluxo.isNotEmpty)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Row(mainAxisSize: MainAxisSize.min, children: _comEspaco(fluxo)),
-                        const SizedBox(height: 4),
-                        Row(mainAxisSize: MainAxisSize.min, children: _comEspaco(registro)),
-                      ],
-                    )
-                  else
-                    ..._comEspaco([...fluxo, ...registro]),
+                  ),
                 ],
               ),
+              // Computador: etiquetas numa linha com a largura do card e o
+              // Total à direita, embaixo dos ícones.
+              if (!estreito) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: etiquetas,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    chipTotal,
+                  ],
+                ),
+                if (cancelamento != null) ...[const SizedBox(height: AppSpacing.xs), cancelamento],
+              ],
             ],
           ),
         ),
@@ -925,6 +964,11 @@ num _totalKits(Map<String, dynamic> row) {
 
 /// Total do pedido: kits + frete.
 num _totalDoPedido(Map<String, dynamic> row) => _totalKits(row) + (parsePtBrNumber(row['valorfrete']) ?? 0);
+
+/// Divide [itens] em linhas de no máximo [porLinha].
+List<List<Widget>> _emLinhas(List<Widget> itens, int porLinha) => [
+      for (var i = 0; i < itens.length; i += porLinha) itens.sublist(i, i + porLinha > itens.length ? itens.length : i + porLinha),
+    ];
 
 /// Botões lado a lado com 4px entre eles.
 List<Widget> _comEspaco(List<Widget> botoes) => [

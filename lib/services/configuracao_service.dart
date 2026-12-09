@@ -26,6 +26,12 @@ class ConfiguracaoService {
   /// barrado. Padrão: sem controle.
   static const estoqueKitsControlado = 'estoque.kits_controle';
 
+  /// Pedido: formato da comanda de embalagem, [comandaBobina80] (padrão) ou
+  /// [comandaA4]. Configuração de texto.
+  static const pedidoComandaFormato = 'pedido.comanda_formato';
+  static const comandaBobina80 = '80mm';
+  static const comandaA4 = 'A4';
+
   static const Map<String, bool> _padroes = {
     fornecedorCnpjObrigatorio: true,
     fornecedorRazaoSocialObrigatoria: true,

@@ -28,6 +28,9 @@ class RelatorioPdfBase {
     }
   }
 
+  /// Tema (fonte) dos PDFs do BakePro, para documentos com layout próprio.
+  static Future<pw.ThemeData> tema() => _tema();
+
   static Future<String?> _logoSvg() async {
     try {
       // Mesmo SVG do topo do app.

@@ -89,6 +89,10 @@ class AppActionIconButton extends StatelessWidget {
       : this._(_ActionKind.copiar, icon: Icons.content_copy_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// PDF: relatório só deste registro (ex.: receita).
+  /// Comanda de embalagem do pedido (PDF para imprimir).
+  const AppActionIconButton.comanda({required VoidCallback? onPressed, String tooltip = 'Comanda de embalagem'})
+      : this._(_ActionKind.pdf, icon: Icons.receipt_long_rounded, tooltip: tooltip, onPressed: onPressed);
+
   const AppActionIconButton.pdf({required VoidCallback? onPressed, String tooltip = 'PDF'})
       : this._(_ActionKind.pdf, icon: Icons.picture_as_pdf_rounded, tooltip: tooltip, onPressed: onPressed);
 

@@ -11,6 +11,8 @@ Future<void> showPdfPreviewDialog(
   required String titulo,
   required String arquivo,
   required Future<Uint8List> Function(PdfPageFormat format) build,
+  /// Papel fixo do documento (ex.: bobina de 80 mm); null = A4.
+  PdfPageFormat? formato,
 }) {
   final hoje = DateTime.now();
   final fileName = '${arquivo}_${hoje.year}${hoje.month.toString().padLeft(2, '0')}${hoje.day.toString().padLeft(2, '0')}.pdf';
@@ -34,6 +36,8 @@ Future<void> showPdfPreviewDialog(
           // um ícone de download, mais fácil de reconhecer.
           allowSharing: false,
           canChangePageFormat: false,
+          initialPageFormat: formato,
+          pageFormats: formato == null ? const {'A4': PdfPageFormat.a4} : {'Papel': formato},
           canChangeOrientation: false,
           canDebug: false,
           actions: [

@@ -3,11 +3,11 @@
 **Descrição:** registro dos pedidos dos clientes. Os kits de cada pedido ficam em
 `pedidokit`.
 
-**Atualizado em:** 09/12/2026. As colunas 1–26 foram conferidas no banco; a 27 (`entregarapidaid`) vem de `sql/entrega_rapida.sql`.
+**Atualizado em:** 09/12/2026. As colunas 1–26 foram conferidas no banco; a 27 (`entregarapidaid`) vem de `sql/entrega_rapida.sql` e a 28 (`nomeclienteapp`), de `sql/pedido_nomeclienteapp.sql`.
 
 **Fontes:** `sql/Pedido_ajustado.sql`, `sql/pedido_cancelamento.sql`,
 `sql/pedido_status_cancelamento.sql`, `sql/pedido_entrega_lalamove.sql`,
-`sql/entrega_rapida.sql`, `sql/delivery_preco_unico.sql`.
+`sql/entrega_rapida.sql`, `sql/delivery_preco_unico.sql`, `sql/pedido_nomeclienteapp.sql`.
 
 ---
 
@@ -42,6 +42,7 @@
 | 25 | `entregastatus` | varchar(30) | Sim | — | Situação da entrega no app integrado (ver [códigos](#entregastatus)). |
 | 26 | `entregalink` | varchar(500) | Sim | — | Link de acompanhamento da entrega, enviado ao cliente. |
 | 27 | `entregarapidaid` | bigint | Sim | — | **FK → `entregarapida`.** Empresa de entrega rápida (ex.: Lalamove). Obrigatório quando `formaentrega` = A. |
+| 28 | `nomeclienteapp` | varchar(100) | Sim | — | Nome do cliente como aparece no app de delivery. Só no tipo D, que usa o cliente genérico "Cliente de aplicativo"; o app exige o nome nesse caso. Sai na lista de pedidos e na comanda de embalagem. |
 
 ---
 
@@ -121,6 +122,7 @@ Valores vindos do Lalamove:
 | `ck_pedido_entregarapida` | CHECK | `entregarapidaid` preenchido **se e somente se** `formaentrega` = A |
 | `ck_pedido_formapagamento` | CHECK | `formapagamento` vazio ou em (P, C, A) |
 | `ck_pedido_pagamentoapp` | CHECK | `formapagamento` = A **se e somente se** `tipopedido` = D |
+| `ck_pedido_nomeclienteapp` | CHECK | `nomeclienteapp` só pode ser preenchido quando `tipopedido` = D |
 | `ck_pedido_valorreembolso` | CHECK | `valorreembolso` vazio ou ≥ 0 |
 | `ck_pedido_statuscancelamento` | CHECK | `statuscancelamento` vazio ou em (A, E, D) |
 

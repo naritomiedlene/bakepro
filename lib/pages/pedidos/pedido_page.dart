@@ -6,6 +6,7 @@ import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/lalamove_service.dart';
+import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -117,6 +118,9 @@ class _PedidoPageState extends State<PedidoPage> {
   DateTime? _dataEnvio;
   final _frete = TextEditingController();
   final _codigoExterno = TextEditingController();
+
+  /// Nome do cliente como aparece no app (pedido Delivery com o cliente genérico).
+  final _nomeClienteApp = TextEditingController();
   final _observacao = TextEditingController();
   final List<_ItemPedido> _itens = [];
   final Set<int> _itensExcluidos = {};
@@ -156,7 +160,7 @@ class _PedidoPageState extends State<PedidoPage> {
   void initState() {
     super.initState();
     _pedidoId = widget.pedidoId;
-    for (final c in [_frete, _codigoExterno, _observacao]) {
+    for (final c in [_frete, _codigoExterno, _nomeClienteApp, _observacao]) {
       c.addListener(_onCampoMudou);
     }
     _load();
@@ -164,7 +168,7 @@ class _PedidoPageState extends State<PedidoPage> {
 
   @override
   void dispose() {
-    for (final c in [_frete, _codigoExterno, _observacao]) {
+    for (final c in [_frete, _codigoExterno, _nomeClienteApp, _observacao]) {
       c.dispose();
     }
     for (final i in _itens) {
@@ -190,6 +194,7 @@ class _PedidoPageState extends State<PedidoPage> {
         _dataEntrega?.toIso8601String(),
         _frete.text,
         _codigoExterno.text,
+        _nomeClienteApp.text,
         _observacao.text,
         for (final i in _itens) '${i.id}|${i.kitId}|${i.quantidade.text}|${i.preco.text}',
         _itensExcluidos.length,
@@ -308,6 +313,7 @@ class _PedidoPageState extends State<PedidoPage> {
         final frete = parsePtBrNumber(pedido['valorfrete']);
         _frete.text = frete == null ? '' : formatPtBrMoney(frete);
         _codigoExterno.text = pedido['codigoexterno']?.toString() ?? '';
+        _nomeClienteApp.text = pedido['nomeclienteapp']?.toString() ?? '';
         _observacao.text = pedido['observacao']?.toString() ?? '';
         for (final i in _itens) {
           i.dispose();
@@ -596,6 +602,13 @@ class _PedidoPageState extends State<PedidoPage> {
   /// Pedido do balcão com entregador de aplicativo.
   bool get _entregadorApp => !_isDelivery && _formaEntrega == PedidoCodigos.entregaApp;
 
+  /// Delivery com o cliente genérico: pede o nome do cliente como está no app.
+  bool get _usaNomeClienteApp {
+    if (!_isDelivery || _clienteId == null) return false;
+    final c = _clientes.where((c) => (c['clienteid'] as num?)?.toInt() == _clienteId).firstOrNull;
+    return c != null && ehClienteAplicativo(c['nome']);
+  }
+
   /// Entregador de app = Lalamove (integrado: cota e chama pelo app).
   bool get _usaLalamove => _entregadorApp && LalamoveService.ehLalamove(_entregaRapida?.nome);
   num get _total => _totalKits + _valorFrete;
@@ -623,6 +636,9 @@ class _PedidoPageState extends State<PedidoPage> {
 
     if (_clienteId == null) return _falhar('Escolha o cliente.');
     if (_formaPagamento == null) return _falhar('Escolha a forma de pagamento.');
+    if (_usaNomeClienteApp && normalizeCollapsedSpaces(_nomeClienteApp.text).isEmpty) {
+      return _falhar('Informe o nome do cliente no app (sai na comanda).');
+    }
     if (_isDelivery) {
       if (_empresaDeliveryId == null) return _falhar('Escolha o aplicativo de delivery.');
     } else if (PedidoCodigos.usaEndereco(_formaEntrega)) {
@@ -651,6 +667,7 @@ class _PedidoPageState extends State<PedidoPage> {
       final comApp = _isDelivery || _entregadorApp;
       final codigo = normalizeCollapsedSpaces(_codigoExterno.text);
       final obs = _observacao.text.trim();
+      final nomeApp = normalizeCollapsedSpaces(_nomeClienteApp.text);
       // Despachado pela primeira vez: registra a hora do despacho.
       var dataEnvio = _dataEnvio;
       if (_status == PedidoCodigos.statusDespachado && dataEnvio == null) dataEnvio = DateTime.now();
@@ -667,6 +684,7 @@ class _PedidoPageState extends State<PedidoPage> {
         'empresadeliveryid': _isDelivery ? _empresaDeliveryId : null,
         'entregarapidaid': _entregadorApp ? _entregaRapidaId : null,
         'codigoexterno': comApp && codigo.isNotEmpty ? codigo : null,
+        'nomeclienteapp': _isDelivery && nomeApp.isNotEmpty ? nomeApp : null,
         'taxadelivery': _isDelivery ? _taxaApp : null,
         'dataentrega': _dataEntrega == null ? null : gravarDataHora(_dataEntrega!),
         'dataenvio': dataEnvio == null ? null : gravarDataHora(dataEnvio),
@@ -972,11 +990,28 @@ class _PedidoPageState extends State<PedidoPage> {
           onCreate: _novoCliente,
         ),
         if (_isDelivery) ...[
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Pedido de aplicativo: use o "$kNomeClienteAplicativo" e anote o nome do cliente na observação, se quiser.',
-            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
+          if (_usaNomeClienteApp) ...[
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: _nomeClienteApp,
+              enabled: !_salvando,
+              maxLength: 100,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Nome do cliente no app *',
+                helperText: 'Como aparece no pedido do iFood/Keeta/99. Sai na comanda de embalagem.',
+                helperMaxLines: 3,
+                counterText: '',
+                prefixIcon: Icon(Icons.badge_rounded),
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Pedido de aplicativo: use o "$kNomeClienteAplicativo" e informe o nome do cliente como aparece no app.',
+              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
           if (semGenerico) ...[
             const SizedBox(height: AppSpacing.sm),
             Align(
@@ -1807,6 +1842,12 @@ class _PedidoPageState extends State<PedidoPage> {
                     style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ),
+                // Comanda de embalagem: só do pedido salvo e sem alterações pendentes.
+                if (!_isNovo && !_loading && _loadError == null && _status != PedidoCodigos.statusCancelado)
+                  AppActionIconButton.comanda(
+                    tooltip: _alterado ? 'Salve o pedido para emitir a comanda' : 'Comanda de embalagem',
+                    onPressed: _alterado || _salvando ? null : () => abrirComandaPedido(context, _pedidoId!),
+                  ),
               ],
             ),
             const SizedBox(height: AppSpacing.md),

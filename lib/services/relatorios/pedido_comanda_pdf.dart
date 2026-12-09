@@ -1,0 +1,271 @@
+import 'package:bakepro/services/pedido_service.dart';
+import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
+import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:bakepro/utils/number_parsing.dart';
+import 'package:flutter/foundation.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+/// Comanda de embalagem do pedido: número do pedido (BakePro e app), nome do
+/// cliente, entrega, kits com quantidade (sem preços) e observação.
+///
+/// Nos pedidos de app (Delivery) o nome é o informado em `nomeclienteapp`,
+/// não o do cliente genérico "Cliente de aplicativo".
+class PedidoComandaPdf {
+  PedidoComandaPdf._();
+
+  /// Bobina de impressora térmica de 80 mm: altura do tamanho do conteúdo.
+  static const bobina80 = PdfPageFormat(80 * PdfPageFormat.mm, double.infinity, marginAll: 3 * PdfPageFormat.mm);
+
+  /// Lê o pedido com tudo o que a comanda mostra.
+  static Future<Map<String, dynamic>> carregar(int pedidoId) async {
+    final row = await SupabaseConfig.client
+        .from('pedido')
+        .select(
+          '*, cliente:clienteid(nome,dddcel,cel), '
+          'pedidokit(pedidokitid,quantidade,kit:kitid(nome)), '
+          'empresadelivery:empresadeliveryid(delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome), '
+          'endereco:clienteenderecoid(logradouro,numero,complemento,bairro,cidade,nomecontato,uf:ufid(sigla))',
+        )
+        .eq('pedidoid', pedidoId)
+        .single();
+    return Map<String, dynamic>.from(row);
+  }
+
+  static Future<Uint8List> build(PdfPageFormat format, Map<String, dynamic> p, {String? empresaNome}) async {
+    final theme = await RelatorioPdfBase.tema();
+    final doc = pw.Document(theme: theme, title: 'Comanda do pedido ${p['pedidoid']}', author: 'BakePro');
+
+    final id = (p['pedidoid'] as num?)?.toInt();
+    final tipo = p['tipopedido']?.toString();
+    final forma = p['formaentrega']?.toString();
+    final delivery = tipo == PedidoCodigos.tipoDelivery;
+    final cliente = nomeClienteDoPedido(p);
+    final codigo = p['codigoexterno']?.toString().trim() ?? '';
+    final appDelivery = (p['empresadelivery'] as Map?)?['delivery'] as Map?;
+    final entregaRapida = p['entregarapida'] as Map?;
+    final appMap = delivery ? appDelivery : entregaRapida;
+    final app = (appMap?['nome'] ?? '').toString().trim();
+    final entrega = lerDataHora(p['dataentrega']);
+    final obs = p['observacao']?.toString().trim() ?? '';
+
+    // Celular só para cliente cadastrado (o genérico do app não tem).
+    final cli = p['cliente'] as Map?;
+    final cel = cli?['cel']?.toString().trim() ?? '';
+    final fone = delivery || cel.isEmpty || ehClienteAplicativo(cli?['nome']) ? '' : '(${cli?['dddcel'] ?? ''}) $cel';
+
+    final kits = [
+      for (final k in (p['pedidokit'] as List? ?? const []))
+        if (k is Map)
+          (
+            qtd: parsePtBrNumber(k['quantidade']) ?? 0,
+            nome: ((k['kit'] as Map?)?['nome'] ?? 'Kit').toString().trim(),
+          ),
+    ];
+    final totalKits = kits.fold<num>(0, (s, k) => s + k.qtd);
+
+    final e = p['endereco'] as Map?;
+    final endereco = e == null
+        ? <String>[]
+        : [
+            [e['logradouro'], e['numero']].map((v) => v?.toString().trim() ?? '').where((s) => s.isNotEmpty).join(', '),
+            [e['complemento'], e['bairro']].map((v) => v?.toString().trim() ?? '').where((s) => s.isNotEmpty).join(' • '),
+            [e['cidade']?.toString().trim() ?? '', ((e['uf'] as Map?)?['sigla'] ?? '').toString().trim()]
+                .where((s) => s.isNotEmpty)
+                .join(' - '),
+            if ((e['nomecontato']?.toString().trim() ?? '').isNotEmpty) 'Contato: ${e['nomecontato'].toString().trim()}',
+          ].where((s) => s.isNotEmpty).toList();
+
+    final formaTexto = switch (forma) {
+      PedidoCodigos.entregaDelivery => 'Delivery${app.isEmpty ? '' : ' • $app'}',
+      PedidoCodigos.entregaApp => 'Entregador de app${app.isEmpty ? '' : ' • $app'}',
+      _ => PedidoCodigos.entregaLabel(forma),
+    };
+    final rotuloData = forma == PedidoCodigos.entregaRetirada ? 'Retirada prevista' : 'Entrega prevista';
+
+    // Bobina (largura de até ~10 cm): uma coluna, só preto, partes separadas
+    // por linha tracejada, como nos cupons.
+    if (format.width < 100 * PdfPageFormat.mm) {
+      pw.Widget tracejado() => pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(vertical: 5),
+            child: pw.Divider(height: 1, thickness: 0.8, borderStyle: pw.BorderStyle.dashed, color: PdfColors.black),
+          );
+      pw.Widget rotuloB(String s) => pw.Text(s.toUpperCase(), style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold));
+      final caixaB = pw.Container(
+        width: 9,
+        height: 9,
+        decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.black, width: 0.8)),
+      );
+      doc.addPage(
+        pw.Page(
+          pageFormat: format,
+          build: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            mainAxisSize: pw.MainAxisSize.min,
+            children: [
+              pw.Center(child: pw.Text('COMANDA DE EMBALAGEM', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+              if (empresaNome != null && empresaNome.trim().isNotEmpty)
+                pw.Center(child: pw.Text(empresaNome.trim(), style: const pw.TextStyle(fontSize: 8))),
+              tracejado(),
+              pw.Text('Pedido nº ${id ?? ''}', style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
+              if (codigo.isNotEmpty)
+                pw.Text('${app.isEmpty ? (delivery ? 'App' : 'Entrega') : app} nº $codigo',
+                    style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+              tracejado(),
+              rotuloB('Cliente'),
+              pw.Text(cliente.isEmpty ? '—' : cliente, style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+              if (fone.isNotEmpty) pw.Text(fone, style: const pw.TextStyle(fontSize: 9)),
+              tracejado(),
+              rotuloB('Entrega'),
+              pw.Text(formaTexto, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+              pw.Text('$rotuloData: ${entrega == null ? 'não definida' : formatarDataHoraBr(entrega)}',
+                  style: const pw.TextStyle(fontSize: 9)),
+              for (final l in endereco) pw.Text(l, style: const pw.TextStyle(fontSize: 8)),
+              tracejado(),
+              rotuloB('Kits (${_qtd(totalKits)} ${totalKits == 1 ? 'unidade' : 'unidades'})'),
+              pw.SizedBox(height: 2),
+              for (final k in kits)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(vertical: 2.5),
+                  child: pw.Row(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Padding(padding: const pw.EdgeInsets.only(top: 1.5), child: caixaB),
+                      pw.SizedBox(width: 5),
+                      pw.SizedBox(
+                        width: 26,
+                        child: pw.Text('${_qtd(k.qtd)} x', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                      ),
+                      pw.Expanded(child: pw.Text(k.nome, style: const pw.TextStyle(fontSize: 11))),
+                    ],
+                  ),
+                ),
+              if (kits.isEmpty) pw.Text('Nenhum kit no pedido.', style: const pw.TextStyle(fontSize: 9)),
+              if (obs.isNotEmpty) ...[
+                tracejado(),
+                rotuloB('Observação'),
+                pw.Text(obs, style: const pw.TextStyle(fontSize: 9)),
+              ],
+              tracejado(),
+              pw.Center(child: pw.Text('Emitida em ${RelatorioPdfBase.dataHoraAgora()}', style: const pw.TextStyle(fontSize: 7))),
+              // Sobra para o corte do papel.
+              pw.SizedBox(height: 14),
+            ],
+          ),
+        ),
+      );
+      return doc.save();
+    }
+
+    pw.Widget rotulo(String s) =>
+        pw.Text(s.toUpperCase(), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700, letterSpacing: 0.6));
+
+    pw.Widget bloco(String titulo, pw.Widget conteudo) => pw.Container(
+          width: double.infinity,
+          margin: const pw.EdgeInsets.only(bottom: 10),
+          padding: const pw.EdgeInsets.all(10),
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: PdfColors.grey500, width: 0.8),
+            borderRadius: pw.BorderRadius.circular(4),
+          ),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [rotulo(titulo), pw.SizedBox(height: 4), conteudo],
+          ),
+        );
+
+    final caixa = pw.Container(
+      width: 12,
+      height: 12,
+      decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey800, width: 0.8)),
+    );
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: format.portrait,
+        margin: const pw.EdgeInsets.all(28),
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            // Cabeçalho: tipo do documento e empresa.
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('COMANDA DE EMBALAGEM', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                if (empresaNome != null && empresaNome.trim().isNotEmpty)
+                  pw.Text(empresaNome.trim(), style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+              ],
+            ),
+            pw.Divider(color: PdfColors.grey500),
+            // Números do pedido, bem grandes para achar o pacote.
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text('Pedido nº ${id ?? ''}', style: pw.TextStyle(fontSize: 26, fontWeight: pw.FontWeight.bold)),
+                if (codigo.isNotEmpty) ...[
+                  pw.SizedBox(width: 18),
+                  pw.Text(
+                    '${app.isEmpty ? (delivery ? 'App' : 'Entrega') : app} nº $codigo',
+                    style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.red800),
+                  ),
+                ],
+              ],
+            ),
+            pw.SizedBox(height: 10),
+            bloco(
+              'Cliente',
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(cliente.isEmpty ? '—' : cliente, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
+                  if (fone.isNotEmpty) pw.Text(fone, style: const pw.TextStyle(fontSize: 11)),
+                ],
+              ),
+            ),
+            bloco(
+              'Entrega',
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(formaTexto, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+                  pw.Text('$rotuloData: ${entrega == null ? 'não definida' : formatarDataHoraBr(entrega)}',
+                      style: const pw.TextStyle(fontSize: 12)),
+                  for (final l in endereco) pw.Text(l, style: const pw.TextStyle(fontSize: 11)),
+                ],
+              ),
+            ),
+            bloco(
+              'Kits (${_qtd(totalKits)} ${totalKits == 1 ? 'unidade' : 'unidades'})',
+              pw.Column(
+                children: [
+                  for (final k in kits)
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(vertical: 4),
+                      child: pw.Row(
+                        children: [
+                          caixa,
+                          pw.SizedBox(width: 10),
+                          pw.SizedBox(
+                            width: 44,
+                            child: pw.Text('${_qtd(k.qtd)} x', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+                          ),
+                          pw.Expanded(child: pw.Text(k.nome, style: const pw.TextStyle(fontSize: 14))),
+                        ],
+                      ),
+                    ),
+                  if (kits.isEmpty) pw.Text('Nenhum kit no pedido.', style: const pw.TextStyle(fontSize: 11)),
+                ],
+              ),
+            ),
+            if (obs.isNotEmpty) bloco('Observação', pw.Text(obs, style: const pw.TextStyle(fontSize: 12))),
+            pw.Spacer(),
+            pw.Text('Emitida em ${RelatorioPdfBase.dataHoraAgora()}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+          ],
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  static String _qtd(num q) => q == q.roundToDouble() ? q.toInt().toString() : q.toString().replaceAll('.', ',');
+}

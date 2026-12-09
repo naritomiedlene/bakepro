@@ -23,6 +23,8 @@ class ConfiguracoesPage extends StatefulWidget {
 class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   bool _carregando = true;
   final Map<String, bool> _valores = {};
+  String _formatoComanda = ConfiguracaoService.comandaBobina80;
+  bool _salvandoComanda = false;
   final Set<String> _salvando = {};
   List<CidadeAtendida> _cidades = const [];
   bool _salvandoCidades = false;
@@ -74,8 +76,10 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
       valores[chave] = await ConfiguracaoService.lerBool(empresaId, chave, forcar: i == 0);
     }
     final area = await AreaEntrega.carregar(empresaId);
+    final comanda = await ConfiguracaoService.lerTexto(empresaId, ConfiguracaoService.pedidoComandaFormato);
     if (!mounted) return;
     setState(() {
+      _formatoComanda = comanda == ConfiguracaoService.comandaA4 ? ConfiguracaoService.comandaA4 : ConfiguracaoService.comandaBobina80;
       _cidades = area.cidades;
       _raioSalvo = area.raioKm;
       _raio.text = _kmTexto(area.raioKm);
@@ -105,6 +109,76 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     } finally {
       if (mounted) setState(() => _salvando.remove(chave));
     }
+  }
+
+  Future<void> _alterarFormatoComanda(String formato) async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    final anterior = _formatoComanda;
+    setState(() {
+      _formatoComanda = formato;
+      _salvandoComanda = true;
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ConfiguracaoService.gravarTexto(empresaId, ConfiguracaoService.pedidoComandaFormato, formato);
+      messenger.showSnackBar(const SnackBar(content: Text('Configuração salva.')));
+    } catch (e) {
+      debugPrint('ConfiguracoesPage: falha ao gravar formato da comanda: $e');
+      if (mounted) setState(() => _formatoComanda = anterior);
+      messenger.showSnackBar(const SnackBar(content: Text('Não foi possível salvar a configuração.')));
+    } finally {
+      if (mounted) setState(() => _salvandoComanda = false);
+    }
+  }
+
+  /// Formato da comanda de embalagem: bobina de 80 mm (padrão) ou A4.
+  Widget _opcaoComanda(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final bobina = _formatoComanda == ConfiguracaoService.comandaBobina80;
+    Widget seletor(bool estreita) => SegmentedButton<String>(
+          segments: [
+            ButtonSegment(
+              value: ConfiguracaoService.comandaBobina80,
+              icon: estreita ? null : const Icon(Icons.receipt_long_rounded),
+              label: const Text('BOBINA 80 MM', maxLines: 1, softWrap: false),
+            ),
+            ButtonSegment(
+              value: ConfiguracaoService.comandaA4,
+              icon: estreita ? null : const Icon(Icons.description_rounded),
+              label: const Text('FOLHA A4', maxLines: 1, softWrap: false),
+            ),
+          ],
+          selected: {_formatoComanda},
+          showSelectedIcon: false,
+          onSelectionChanged: _salvandoComanda ? null : (v) => _alterarFormatoComanda(v.first),
+        );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      child: LayoutBuilder(builder: (context, c) {
+        final texto = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Comanda de embalagem', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(
+              bobina
+                  ? 'Sai no formato da impressora térmica de 80 mm (cupom), com a altura do conteúdo.'
+                  : 'Sai em folha A4, para impressora comum.',
+              style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        );
+        if (c.maxWidth < 600) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [texto, const SizedBox(height: AppSpacing.sm), SizedBox(width: double.infinity, child: seletor(true))],
+          );
+        }
+        return Row(children: [Expanded(child: texto), const SizedBox(width: AppSpacing.md), seletor(false)]);
+      }),
+    );
   }
 
   Future<void> _gravarCidades(List<CidadeAtendida> novas, String mensagem) async {
@@ -405,6 +479,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                 comControle: 'Vender kits sem estoque suficiente é barrado.',
               ),
             ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _SecaoConfiguracao(
+            icon: Icons.receipt_long_rounded,
+            titulo: 'Pedidos',
+            opcoes: [_opcaoComanda(context)],
           ),
           const SizedBox(height: AppSpacing.md),
           _SecaoConfiguracao(
