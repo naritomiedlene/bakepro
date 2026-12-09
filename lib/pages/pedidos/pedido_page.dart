@@ -128,6 +128,16 @@ class _PedidoPageState extends State<PedidoPage> {
   Map<int, String> _kitNomes = const {};
   Map<int, String> _kitDescricoes = const {};
   Set<int> _kitsAtivos = const {};
+
+  /// Classificação de cada kit (null = sem classificação) e as classificações
+  /// usadas pelos kits ativos, para filtrar o combo de kits.
+  Map<int, int?> _kitClassificacao = const {};
+  Map<int, String> _classificacoes = const {};
+
+  /// Filtro do combo de kits: [_classifTodas], [_classifNenhuma] ou o id.
+  int _filtroClassificacao = _classifTodas;
+  static const _classifTodas = 0;
+  static const _classifNenhuma = -1;
   Map<int, Map<String, KitPrecoPraticado>> _precos = const {};
   List<_AppDelivery> _apps = const [];
   List<_EntregaRapida> _entregas = const [];
@@ -211,12 +221,15 @@ class _PedidoPageState extends State<PedidoPage> {
       final results = await Future.wait([
         SupabaseService.select('cliente',
             select: 'clienteid,nome,dddcel,cel', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 5000),
-        SupabaseService.select('kit', select: 'kitid,nome,descricao,status', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 1000),
+        SupabaseService.select('kit',
+            select: 'kitid,nome,descricao,status,classificacaokitid', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 1000),
         SupabaseConfig.client
             .from('empresadelivery')
             .select('empresadeliveryid,deliveryid,taxadelivery,status,delivery:deliveryid(nome,status)')
             .eq('empresaid', empresaId),
         SupabaseService.select('entregarapida', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true),
+        SupabaseService.select('classificacaokit',
+            select: 'classificacaokitid,nome', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true),
       ]);
       final precos = await carregarPrecosPraticados(empresaId);
       final area = await AreaEntrega.carregar(empresaId, forcar: true);
@@ -257,6 +270,14 @@ class _PedidoPageState extends State<PedidoPage> {
       _kitsAtivos = {
         for (final k in kits)
           if (k['status']?.toString().toUpperCase() == 'A') (k['kitid'] as num).toInt()
+      };
+      _kitClassificacao = {for (final k in kits) (k['kitid'] as num).toInt(): (k['classificacaokitid'] as num?)?.toInt()};
+      // Só as classificações que têm algum kit ativo.
+      final usadas = {for (final id in _kitsAtivos) _kitClassificacao[id]};
+      _classificacoes = {
+        for (final c in List<Map<String, dynamic>>.from(results[4] as List))
+          if (usadas.contains((c['classificacaokitid'] as num).toInt()))
+            (c['classificacaokitid'] as num).toInt(): (c['nome'] ?? '').toString().trim(),
       };
       _precos = precos;
       _apps = apps;
@@ -1351,11 +1372,46 @@ class _PedidoPageState extends State<PedidoPage> {
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
+        if (_classificacoes.isNotEmpty) _filtroKits(context),
         if (_itens.isEmpty)
           Text('Nenhum kit no pedido. Use "Adicionar".', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
         else
           for (final (n, item) in _itens.indexed) _linhaKit(context, n, item),
       ],
+    );
+  }
+
+  /// O kit [id] passa no filtro de classificação do card Kits.
+  bool _kitNoFiltro(int id) => switch (_filtroClassificacao) {
+        _classifTodas => true,
+        _classifNenhuma => _kitClassificacao[id] == null,
+        final c => _kitClassificacao[id] == c,
+      };
+
+  /// Filtro de classificação do combo de kits (só aparece se houver classificações).
+  Widget _filtroKits(BuildContext context) {
+    final semClassificacao = _kitsAtivos.any((id) => _kitClassificacao[id] == null);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: SearchableSelectField<int>(
+            options: [
+              const SearchableOption(value: _classifTodas, label: 'Todas'),
+              for (final e in _classificacoes.entries) SearchableOption(value: e.key, label: e.value),
+              if (semClassificacao) const SearchableOption(value: _classifNenhuma, label: 'Sem classificação'),
+            ],
+            value: _filtroClassificacao,
+            onChanged: _salvando ? null : (v) => setState(() => _filtroClassificacao = v),
+            decoration: const InputDecoration(
+              labelText: 'Classificação dos kits',
+              prefixIcon: Icon(Icons.filter_list_rounded),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1369,7 +1425,7 @@ class _PedidoPageState extends State<PedidoPage> {
     final kit = SearchableSelectField<int>(
       options: [
         for (final e in _kitNomes.entries)
-          if (_kitsAtivos.contains(e.key) || e.key == item.kitId) SearchableOption(value: e.key, label: e.value),
+          if ((_kitsAtivos.contains(e.key) && _kitNoFiltro(e.key)) || e.key == item.kitId) SearchableOption(value: e.key, label: e.value),
       ],
       value: item.kitId,
       onChanged: _salvando ? null : (v) => _setKit(item, v),
