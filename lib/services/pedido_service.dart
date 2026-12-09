@@ -79,8 +79,14 @@ class PedidoCodigos {
         _ => Icons.local_shipping_rounded,
       };
 
+  /// Status com que o pedido nasce: Delivery (pago no app) já entra em
+  /// Aguardando embalar; os demais, em Aguardando pagamento.
+  static String statusInicial(String? tipo) => tipo == tipoDelivery ? statusAguardandoEmbalar : statusAguardandoPagamento;
+
   /// Etapa anterior, para desfazer um avanço por engano (null = não volta).
-  static String? statusAnterior(String? c) => switch (c) {
+  /// Delivery não volta para Aguardando pagamento (foi pago no app).
+  static String? statusAnterior(String? c, {String? tipo}) => switch (c) {
+        statusAguardandoEmbalar when tipo == tipoDelivery => null,
         statusAguardandoEmbalar => statusAguardandoPagamento,
         statusAguardandoDespachar => statusAguardandoEmbalar,
         statusDespachado => statusAguardandoDespachar,
@@ -92,24 +98,31 @@ class PedidoCodigos {
       c == statusAguardandoPagamento || c == statusAguardandoEmbalar || c == statusAguardandoDespachar;
 
   /// Pago e ainda não despachado: o cancelamento devolve o dinheiro ao cliente.
-  static bool cancelaComReembolso(String? c) => c == statusAguardandoEmbalar || c == statusAguardandoDespachar;
+  /// Delivery não: quem devolve é o app (iFood etc.).
+  static bool cancelaComReembolso(String? c, {String? tipo}) =>
+      tipo != tipoDelivery && (c == statusAguardandoEmbalar || c == statusAguardandoDespachar);
 
   /// Cancelado com o status de antes conhecido e sem reembolso feito: pode
   /// voltar a ser um pedido ativo, no status em que estava.
   static bool podeReativar(String? status, String? statusCancelamento, num? valorReembolso) =>
       status == statusCancelado &&
-      (statusCancelamento == statusAguardandoPagamento || cancelaComReembolso(statusCancelamento)) &&
+      podeCancelar(statusCancelamento) &&
       valorReembolso == null;
 
   /// Cancelado depois de pago e o reembolso ainda não foi registrado.
-  static bool reembolsoPendente(String? status, String? statusCancelamento, num? valorReembolso) =>
-      status == statusCancelado && cancelaComReembolso(statusCancelamento) && valorReembolso == null;
+  static bool reembolsoPendente(String? status, String? statusCancelamento, num? valorReembolso, {String? tipo}) =>
+      status == statusCancelado && cancelaComReembolso(statusCancelamento, tipo: tipo) && valorReembolso == null;
 
   /// Excluir só o pedido ainda não pago; depois, o histórico fica (cancelar).
-  static bool podeExcluir(String? c) => c == null || c == statusAguardandoPagamento;
+  /// Delivery (pago no app): pode excluir até ser embalado.
+  static bool podeExcluir(String? c, {String? tipo}) => podeEditar(c, tipo: tipo);
 
   /// Só o pedido ainda não pago pode ser editado; depois, só visualização.
-  static bool podeEditar(String? status) => status == null || status == statusAguardandoPagamento;
+  /// Delivery (pago no app): pode editar até ser embalado.
+  static bool podeEditar(String? status, {String? tipo}) =>
+      status == null ||
+      status == statusAguardandoPagamento ||
+      (tipo == tipoDelivery && status == statusAguardandoEmbalar);
 
   static String tipoLabel(String? c) => switch (c) {
         tipoBalcao => 'Balcão / WhatsApp',

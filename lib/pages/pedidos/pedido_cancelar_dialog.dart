@@ -23,11 +23,12 @@ Future<PedidoCancelamento?> mostrarCancelarPedido(
   BuildContext context, {
   required int pedidoId,
   required String? status,
+  String? tipo,
   required double totalPedido,
 }) =>
     showDialog<PedidoCancelamento>(
       context: context,
-      builder: (_) => _CancelarPedidoDialog(pedidoId: pedidoId, status: status, totalPedido: totalPedido, soReembolso: false),
+      builder: (_) => _CancelarPedidoDialog(pedidoId: pedidoId, status: status, tipo: tipo, totalPedido: totalPedido, soReembolso: false),
     );
 
 /// Pedido pago já cancelado: registra o valor e a data do reembolso feito.
@@ -42,10 +43,13 @@ Future<PedidoCancelamento?> mostrarRegistrarReembolso(
     );
 
 class _CancelarPedidoDialog extends StatefulWidget {
-  const _CancelarPedidoDialog({required this.pedidoId, required this.status, required this.totalPedido, required this.soReembolso});
+  const _CancelarPedidoDialog({required this.pedidoId, required this.status, this.tipo, required this.totalPedido, required this.soReembolso});
 
   final int pedidoId;
   final String? status;
+
+  /// Tipo do pedido: Delivery não tem reembolso pelo BakePro (quem devolve é o app).
+  final String? tipo;
   final double totalPedido;
   final bool soReembolso;
 
@@ -62,7 +66,7 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
   /// Ao cancelar um pedido pago: o reembolso já foi feito agora?
   bool _reembolsoFeito = false;
 
-  bool get _pago => widget.soReembolso || PedidoCodigos.cancelaComReembolso(widget.status);
+  bool get _pago => widget.soReembolso || PedidoCodigos.cancelaComReembolso(widget.status, tipo: widget.tipo);
   bool get _pedeReembolso => widget.soReembolso || (_pago && _reembolsoFeito);
 
   @override

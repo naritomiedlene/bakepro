@@ -145,14 +145,16 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final proximo = PedidoCodigos.proximoStatus(atual);
     if (id is! num || proximo == null) return;
     final acao = PedidoCodigos.acaoAvancarLabel(atual)!;
-    final pago = atual == PedidoCodigos.statusAguardandoPagamento;
+    // Deixa de ser editável ao avançar (pago no balcão; embalado no Delivery).
+    final tipo = row['tipopedido']?.toString();
+    final travaEdicao = PedidoCodigos.podeEditar(atual, tipo: tipo) && !PedidoCodigos.podeEditar(proximo, tipo: tipo);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('$acao?'),
         content: Text(
           'O pedido nº ${id.toInt()} passa para "${PedidoCodigos.statusLabel(proximo)}".'
-          '${pago ? '\n\nDepois de pago, o pedido não poderá mais ser editado, só visualizado.' : ''}',
+          '${travaEdicao ? '\n\nDepois disso, o pedido não poderá mais ser editado, só visualizado.' : ''}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
@@ -195,9 +197,10 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   Future<void> _voltarEtapa(Map<String, dynamic> row) async {
     final id = row['pedidoid'];
     final atual = row['status']?.toString();
-    final anterior = PedidoCodigos.statusAnterior(atual);
+    final tipo = row['tipopedido']?.toString();
+    final anterior = PedidoCodigos.statusAnterior(atual, tipo: tipo);
     if (id is! num || anterior == null) return;
-    final volta = anterior == PedidoCodigos.statusAguardandoPagamento;
+    final volta = PedidoCodigos.podeEditar(anterior, tipo: tipo);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -226,7 +229,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final id = row['pedidoid'];
     final status = row['status']?.toString();
     if (id is! num || !PedidoCodigos.podeCancelar(status)) return;
-    final r = await mostrarCancelarPedido(context, pedidoId: id.toInt(), status: status, totalPedido: _totalDoPedido(row).toDouble());
+    final tipo = row['tipopedido']?.toString();
+    final r = await mostrarCancelarPedido(context, pedidoId: id.toInt(), status: status, tipo: tipo, totalPedido: _totalDoPedido(row).toDouble());
     if (r == null || !mounted) return;
     // Entrega em andamento no Lalamove: cancela lá primeiro (senão o
     // entregador continuaria vindo).
@@ -253,7 +257,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         'valorreembolso': r.valorReembolso,
         'datareembolso': r.dataReembolso == null ? null : gravarDataHora(r.dataReembolso!),
       },
-      r.valorReembolso == null && PedidoCodigos.cancelaComReembolso(status)
+      r.valorReembolso == null && PedidoCodigos.cancelaComReembolso(status, tipo: tipo)
           ? 'Pedido nº ${id.toInt()} cancelado. Reembolso pendente.'
           : 'Pedido nº ${id.toInt()} cancelado.',
     );
@@ -689,14 +693,15 @@ class _PedidoCard extends StatelessWidget {
     final entrega = lerDataHora(row['dataentrega']);
     final dataPedido = lerDataHora(row['datapedido']);
     final acao = PedidoCodigos.acaoAvancarLabel(status);
-    final editavel = PedidoCodigos.podeEditar(status);
+    final tipoPedido = row['tipopedido']?.toString();
+    final editavel = PedidoCodigos.podeEditar(status, tipo: tipoPedido);
 
     final totalKits = _totalKits(row);
     final frete = parsePtBrNumber(row['valorfrete']) ?? 0;
     final totalPedido = totalKits + frete;
     // Frete só existe na entrega própria e no entregador de app.
     final comFrete = PedidoCodigos.usaEndereco(forma);
-    final anterior = PedidoCodigos.statusAnterior(status);
+    final anterior = PedidoCodigos.statusAnterior(status, tipo: tipoPedido);
     final cancelado = status == PedidoCodigos.statusCancelado;
     final dataCancelamento = lerDataHora(row['datacancelamento']);
     final motivo = row['motivocancelamento']?.toString().trim() ?? '';
@@ -704,7 +709,7 @@ class _PedidoCard extends StatelessWidget {
     final dataReembolso = lerDataHora(row['datareembolso']);
     final statusAntes = row['statuscancelamento']?.toString();
     final podeReativar = PedidoCodigos.podeReativar(status, statusAntes, reembolso);
-    final reembolsoPendente = PedidoCodigos.reembolsoPendente(status, statusAntes, reembolso);
+    final reembolsoPendente = PedidoCodigos.reembolsoPendente(status, statusAntes, reembolso, tipo: tipoPedido);
 
     final corStatus = PedidoCodigos.statusColor(context, status);
     final formaTexto = switch (forma) {
@@ -736,7 +741,7 @@ class _PedidoCard extends StatelessWidget {
         ),
       if (PedidoCodigos.podeCancelar(status))
         AppActionIconButton.cancelar(
-          tooltip: PedidoCodigos.cancelaComReembolso(status) ? 'Cancelar pedido com reembolso ao cliente' : 'Cancelar pedido',
+          tooltip: PedidoCodigos.cancelaComReembolso(status, tipo: tipoPedido) ? 'Cancelar pedido com reembolso ao cliente' : 'Cancelar pedido',
           onPressed: onCancelar,
         ),
     ];
@@ -749,7 +754,7 @@ class _PedidoCard extends StatelessWidget {
           ? AppActionIconButton.edit(onPressed: id is num ? () => onOpen(id.toInt()) : null)
           : AppActionIconButton.visualizar(onPressed: id is num ? () => onOpen(id.toInt()) : null),
       // Lixeira só antes do pagamento; depois, cancelar mantém o histórico.
-      if (PedidoCodigos.podeExcluir(status)) AppActionIconButton.delete(onPressed: onDelete),
+      if (PedidoCodigos.podeExcluir(status, tipo: tipoPedido)) AppActionIconButton.delete(onPressed: onDelete),
     ];
 
     // Etiquetas: entrega, data prevista, kits e frete; o Total fica à parte.

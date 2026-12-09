@@ -59,11 +59,12 @@
 ### `status`
 
 Fluxo normal: **A → E → D → X**. O pedido pode ser cancelado (C) em A, E ou D.
+O Delivery (tipo D) é pago no app e já nasce em **E**; ele não volta para A.
 
 | Código | Significado | Observação |
 |--------|-------------|------------|
-| `A` | Aguardando pagamento | Único status em que o pedido pode ser editado e excluído. |
-| `E` | Aguardando embalar | Pagamento confirmado. |
+| `A` | Aguardando pagamento | O pedido pode ser editado e excluído. |
+| `E` | Aguardando embalar | Pagamento confirmado. No Delivery, o pedido ainda pode ser editado e excluído. |
 | `D` | Aguardando despachar | Embalado. É aqui que o entregador do Lalamove é chamado. |
 | `X` | Despachado | Grava `dataenvio`. Não pode mais ser cancelado. |
 | `C` | Cancelado | Grava `datacancelamento`, `motivocancelamento` e `statuscancelamento`. |
@@ -71,7 +72,7 @@ Fluxo normal: **A → E → D → X**. O pedido pode ser cancelado (C) em A, E o
 Regras ligadas ao cancelamento:
 
 - **Reativar:** o pedido cancelado volta para o status gravado em `statuscancelamento`.
-- **Reembolso pendente:** o pedido foi cancelado depois de pago (`statuscancelamento` = E ou D) e ainda está sem `valorreembolso`.
+- **Reembolso pendente:** o pedido foi cancelado depois de pago (`statuscancelamento` = E ou D) e ainda está sem `valorreembolso`. Não vale para o Delivery: quem devolve o dinheiro é o app.
 
 ### `formaentrega`
 

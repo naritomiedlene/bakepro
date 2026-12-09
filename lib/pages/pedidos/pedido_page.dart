@@ -93,6 +93,7 @@ class _PedidoPageState extends State<PedidoPage> {
 
   /// Status gravado no banco: pedido já pago fica só para visualização.
   String? _statusSalvo;
+  String? _tipoSalvo;
 
   /// Dados do cancelamento (pedido cancelado), para o aviso no alto.
   DateTime? _dataCancelamento;
@@ -154,7 +155,7 @@ class _PedidoPageState extends State<PedidoPage> {
   bool get _isDelivery => _tipo == PedidoCodigos.tipoDelivery;
 
   /// Pagamento confirmado (ou etapa seguinte): não edita mais, só visualiza.
-  bool get _somenteLeitura => !_isNovo && !PedidoCodigos.podeEditar(_statusSalvo);
+  bool get _somenteLeitura => !_isNovo && !PedidoCodigos.podeEditar(_statusSalvo, tipo: _tipoSalvo);
 
   @override
   void initState() {
@@ -291,6 +292,7 @@ class _PedidoPageState extends State<PedidoPage> {
 
       if (pedido != null) {
         _tipo = pedido['tipopedido']?.toString() ?? PedidoCodigos.tipoBalcao;
+        _tipoSalvo = _tipo;
         _status = pedido['status']?.toString() ?? PedidoCodigos.statusAguardandoPagamento;
         _statusSalvo = _status;
         _dataCancelamento = lerDataHora(pedido['datacancelamento']);
@@ -410,6 +412,11 @@ class _PedidoPageState extends State<PedidoPage> {
   void _setTipo(String tipo) {
     setState(() {
       _tipo = tipo;
+      // Antes de embalar, o status acompanha o tipo: Delivery já vem pago
+      // (Aguardando embalar); Balcão aguarda o pagamento.
+      if (_status == PedidoCodigos.statusAguardandoPagamento || _status == PedidoCodigos.statusAguardandoEmbalar) {
+        _status = PedidoCodigos.statusInicial(tipo);
+      }
       _erro = null;
       if (tipo == PedidoCodigos.tipoDelivery) {
         _formaEntrega = PedidoCodigos.entregaDelivery;
@@ -1683,7 +1690,7 @@ class _PedidoPageState extends State<PedidoPage> {
                         'Pedido cancelado${_dataCancelamento == null ? '' : ' em ${formatarDataHoraBr(_dataCancelamento)}'}: somente visualização.',
                         if (_statusCancelamento != null) 'Estava em: ${PedidoCodigos.statusLabel(_statusCancelamento)}',
                         if (_motivoCancelamento.isNotEmpty) 'Motivo: $_motivoCancelamento',
-                        if (PedidoCodigos.reembolsoPendente(_statusSalvo, _statusCancelamento, _valorReembolso))
+                        if (PedidoCodigos.reembolsoPendente(_statusSalvo, _statusCancelamento, _valorReembolso, tipo: _tipoSalvo))
                           'Reembolso pendente: registre pelo ícone na lista de pedidos.',
                         if (_valorReembolso != null)
                           'Reembolso: ${formatPtBrCurrency(_valorReembolso!)}${_dataReembolso == null ? '' : ' em ${formatarDataBr(_dataReembolso!)}'}',
