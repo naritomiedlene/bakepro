@@ -36,8 +36,8 @@ class LalamoveException implements Exception {
 }
 
 /// Integração com o Lalamove pela função `lalamove` do Supabase (as chaves
-/// ficam na função, nunca no app). O app de entrega é reconhecido pelo nome
-/// cadastrado em Delivery ("Lalamove").
+/// ficam na função, nunca no app). O Lalamove é reconhecido pelo nome da
+/// empresa cadastrada em Entrega Rápida ("Lalamove").
 class LalamoveService {
   LalamoveService._();
 

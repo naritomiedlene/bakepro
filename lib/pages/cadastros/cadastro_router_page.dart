@@ -39,6 +39,11 @@ class CadastroRouterPage extends StatelessWidget {
       return const _UnauthorizedCadastro();
     }
 
+    // Entrega Rápida (Lalamove etc.): somente administradores (A/E).
+    if (def.keyName == 'entregarapida' && !context.watch<AppSessionController>().isAdminEmpresa) {
+      return const _UnauthorizedCadastro();
+    }
+
     // Imposto e taxas da empresa:
     // - Administrador geral (A): vê todas as empresas
     // - Admin da empresa (E): vê somente a empresa logada (filtro aplicado na lista)
@@ -138,6 +143,7 @@ class CadastroOperacionalIndexPage extends StatelessWidget {
         .where((d) => d.keyName != 'empresa' || session.isAdminEmpresa)
         // Delivery da Empresa: somente administradores (A/E), igual à regra da rota.
         .where((d) => d.keyName != 'empresadelivery' || session.isAdminEmpresa)
+        .where((d) => d.keyName != 'entregarapida' || session.isAdminEmpresa)
         .toList(growable: false)
       ..sort((a, b) {
         final ia = operationalCadastrosOrder.indexOf(a.keyName);

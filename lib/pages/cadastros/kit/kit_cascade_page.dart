@@ -710,9 +710,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
               KitPdfDelivery(
                 nome: ((r['delivery'] is Map ? (r['delivery'] as Map)['nome'] : null) ?? 'Delivery #${r['deliveryid']}').toString().trim(),
                 taxaPct: parsePtBrNumber(r['taxadelivery']),
-                precoPraticadoPix: r['deliveryid'] is num ? praticados[kitPrecoChave((r['deliveryid'] as num).toInt(), KitFormaPagamento.pix)]?.valor : null,
-                precoPraticadoCartao:
-                    r['deliveryid'] is num ? praticados[kitPrecoChave((r['deliveryid'] as num).toInt(), KitFormaPagamento.cartao)]?.valor : null,
+                precoPraticado: r['deliveryid'] is num ? praticados[kitPrecoChave((r['deliveryid'] as num).toInt(), KitFormaPagamento.app)]?.valor : null,
               ),
           ];
         }

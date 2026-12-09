@@ -3,10 +3,11 @@
 **Descrição:** registro dos pedidos dos clientes. Os kits de cada pedido ficam em
 `pedidokit`.
 
-**Atualizado em:** 09/12/2026. As 26 colunas foram conferidas no banco.
+**Atualizado em:** 09/12/2026. As colunas 1–26 foram conferidas no banco; a 27 (`entregarapidaid`) vem de `sql/entrega_rapida.sql`.
 
 **Fontes:** `sql/Pedido_ajustado.sql`, `sql/pedido_cancelamento.sql`,
-`sql/pedido_status_cancelamento.sql`, `sql/pedido_entrega_lalamove.sql`.
+`sql/pedido_status_cancelamento.sql`, `sql/pedido_entrega_lalamove.sql`,
+`sql/entrega_rapida.sql`, `sql/delivery_preco_unico.sql`.
 
 ---
 
@@ -27,10 +28,10 @@
 | 11 | `observacao` | varchar(500) | Sim | — | Observações (recado no cartão, instruções de entrega etc.). |
 | 12 | `formaentrega` | char(1) | Não | `'R'` | Forma de entrega (ver [códigos](#formaentrega)). |
 | 13 | `valorfrete` | decimal(12,2) | Sim | — | Frete cobrado do cliente. Usado na entrega própria (P) e no entregador de app (A). |
-| 14 | `empresadeliveryid` | bigint | Sim | — | **FK → `empresadelivery`.** Aplicativo usado. Obrigatório quando `formaentrega` = A ou D. |
-| 15 | `codigoexterno` | varchar(30) | Sim | — | Número do pedido no app (D) ou da entrega no app (A). No Lalamove é o `orderId`. |
-| 16 | `taxadelivery` | decimal(5,2) | Sim | — | Taxa (%) do aplicativo, copiada de `empresadelivery` no momento do pedido. |
-| 17 | `formapagamento` | char(1) | Sim | — | Forma de pagamento (ver [códigos](#formapagamento)). Define o preço sugerido dos kits. |
+| 14 | `empresadeliveryid` | bigint | Sim | — | **FK → `empresadelivery`.** Aplicativo de delivery usado. Obrigatório quando `formaentrega` = D. |
+| 15 | `codigoexterno` | varchar(30) | Sim | — | Número do pedido no app (D) ou da entrega na empresa de entrega rápida (A). No Lalamove é o `orderId`. |
+| 16 | `taxadelivery` | decimal(5,2) | Sim | — | Taxa total (%) do aplicativo (comissão + pagamento online), copiada de `empresadelivery` no momento do pedido. |
+| 17 | `formapagamento` | char(1) | Sim | — | Forma de pagamento (ver [códigos](#formapagamento)). Define o preço sugerido dos kits. No delivery é sempre A. |
 | 18 | `datacancelamento` | timestamp | Sim | — | Data e hora do cancelamento (status C). |
 | 19 | `motivocancelamento` | varchar(300) | Sim | — | Motivo informado ao cancelar. |
 | 20 | `valorreembolso` | decimal(12,2) | Sim | — | Valor devolvido ao cliente. Vazio = sem reembolso registrado. |
@@ -40,6 +41,7 @@
 | 24 | `entregavalor` | decimal(12,2) | Sim | — | Valor cobrado pelo app integrado pela entrega (custo da confeitaria). |
 | 25 | `entregastatus` | varchar(30) | Sim | — | Situação da entrega no app integrado (ver [códigos](#entregastatus)). |
 | 26 | `entregalink` | varchar(500) | Sim | — | Link de acompanhamento da entrega, enviado ao cliente. |
+| 27 | `entregarapidaid` | bigint | Sim | — | **FK → `entregarapida`.** Empresa de entrega rápida (ex.: Lalamove). Obrigatório quando `formaentrega` = A. |
 
 ---
 
@@ -72,12 +74,12 @@ Regras ligadas ao cancelamento:
 
 ### `formaentrega`
 
-| Código | Significado | Endereço | Frete | App (`empresadeliveryid`) |
-|--------|-------------|----------|-------|---------------------------|
-| `R` | Retirada pelo cliente | — | — | — |
-| `P` | Entrega própria | obrigatório | `valorfrete` | — |
-| `A` | Entregador de aplicativo (pedido do balcão) | obrigatório | `valorfrete` | obrigatório |
-| `D` | Delivery por aplicativo | — | — | obrigatório |
+| Código | Significado | Endereço | Frete | App (`empresadeliveryid`) | Entrega rápida (`entregarapidaid`) |
+|--------|-------------|----------|-------|---------------------------|------------------------------------|
+| `R` | Retirada pelo cliente | — | — | — | — |
+| `P` | Entrega própria | obrigatório | `valorfrete` | — | — |
+| `A` | Entregador de app (pedido do balcão) | obrigatório | `valorfrete` | — | obrigatório |
+| `D` | Delivery por aplicativo | — | — | obrigatório | — |
 
 ### `formapagamento`
 
@@ -85,6 +87,7 @@ Regras ligadas ao cancelamento:
 |--------|-------------|
 | `P` | PIX |
 | `C` | Cartão de crédito |
+| `A` | Pago no app (delivery: o cliente paga na plataforma) |
 
 ### `entregastatus`
 
@@ -112,16 +115,20 @@ Valores vindos do Lalamove:
 | `fk_pedido_usuario` | FK | `usuarioid` → `usuario.usuarioid` |
 | `fk_pedido_clienteendereco` | FK | `clienteenderecoid` → `clienteendereco.clienteenderecoid` |
 | `fk_pedido_empresadelivery` | FK | `empresadeliveryid` → `empresadelivery.empresadeliveryid` |
+| `fk_pedido_entregarapida` | FK | `entregarapidaid` → `entregarapida.entregarapidaid` |
 | `ck_pedido_formaentrega` | CHECK | `formaentrega` em (R, P, A, D) |
-| `ck_pedido_delivery` | CHECK | `empresadeliveryid` preenchido **se e somente se** `formaentrega` = A ou D |
-| `ck_pedido_formapagamento` | CHECK | `formapagamento` vazio ou em (P, C) |
+| `ck_pedido_delivery` | CHECK | `empresadeliveryid` preenchido **se e somente se** `formaentrega` = D |
+| `ck_pedido_entregarapida` | CHECK | `entregarapidaid` preenchido **se e somente se** `formaentrega` = A |
+| `ck_pedido_formapagamento` | CHECK | `formapagamento` vazio ou em (P, C, A) |
+| `ck_pedido_pagamentoapp` | CHECK | `formapagamento` = A **se e somente se** `tipopedido` = D |
 | `ck_pedido_valorreembolso` | CHECK | `valorreembolso` vazio ou ≥ 0 |
 | `ck_pedido_statuscancelamento` | CHECK | `statuscancelamento` vazio ou em (A, E, D) |
 
 ## Índices
 
 `ixfk_pedido_empresa` (`empresaid`) · `ixfk_pedido_cliente` (`clienteid`) ·
-`ixfk_pedido_clienteendereco` (`clienteenderecoid`) · `ixfk_pedido_usuario` (`usuarioid`)
+`ixfk_pedido_clienteendereco` (`clienteenderecoid`) · `ixfk_pedido_usuario` (`usuarioid`) ·
+`ixfk_pedido_entregarapida` (`entregarapidaid`)
 
 ## Tabelas relacionadas
 
@@ -129,7 +136,8 @@ Valores vindos do Lalamove:
 |--------|---------|
 | `pedidokit` | Kits do pedido (`pedidokit.pedidoid` → `pedido.pedidoid`), com quantidade e preço unitário. |
 | `cliente` / `clienteendereco` | Quem pediu e onde entregar. |
-| `empresadelivery` | Aplicativo de delivery ou de entregador da empresa, com a taxa (%). |
+| `empresadelivery` | Aplicativo de delivery da empresa (iFood etc.), com a taxa (%). |
+| `entregarapida` | Empresa de entrega rápida chamada por API (Lalamove etc.). |
 
 ## Total do pedido (calculado, não gravado)
 

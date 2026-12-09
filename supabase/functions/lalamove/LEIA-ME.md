@@ -5,16 +5,18 @@ entregador, consultar, cancelar). O app nunca vê as chaves.
 
 ## 1. Rodar o SQL
 
-No **SQL Editor** do Supabase, rode `sql/pedido_entrega_lalamove.sql`.
+No **SQL Editor** do Supabase, rode `sql/pedido_entrega_lalamove.sql` e
+depois `sql/entrega_rapida.sql`.
 
-## 2. Cadastrar o Lalamove como aplicativo de entrega
+## 2. Cadastrar o Lalamove como entrega rápida
 
 No BakePro:
-1. Cadastros > **Delivery**: novo registro com nome **Lalamove**.
-2. Cadastros > **Delivery da Empresa**: vincule o Lalamove à empresa (ativo).
-3. Configurações > **Área de entrega**: confira se o local da confeitaria está
+1. Cadastros operacionais > **Entrega Rápida**: novo registro com nome
+   **Lalamove** (ativo). O SQL `entrega_rapida.sql` já cria esse registro para
+   as empresas que tinham o Lalamove em "Delivery da Empresa".
+2. Configurações > **Área de entrega**: confira se o local da confeitaria está
    localizado no mapa (é o ponto de coleta).
-4. Cadastro de **Empresa**: confira o celular (é o contato do entregador na coleta).
+3. Cadastro de **Empresa**: confira o celular (é o contato do entregador na coleta).
 
 ## 3. Criar a função no painel
 
@@ -40,7 +42,7 @@ As chaves ficam só aqui — não precisam ir para o chat nem para o código.
 
 ## 5. Testar
 
-No BakePro, num pedido "Entregador de app" com o aplicativo **Lalamove** e um
+No BakePro, num pedido "Entregador de app" com a empresa de entrega **Lalamove** e um
 endereço do cliente, use **Cotar Lalamove**. No sandbox os valores são fictícios.
 
 Se aparecer erro, veja Edge Functions > `lalamove` > **Logs**.

@@ -4,23 +4,21 @@ import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-/// Delivery ativo da empresa, com os valores de lista calculados para um kit
-/// (PIX e cartão de crédito) e os preços praticados.
+/// Delivery ativo da empresa, com o valor de lista calculado para um kit e o
+/// preço praticado. Preço único por app (o cliente paga na plataforma).
 class KitPdfDelivery {
   const KitPdfDelivery({
     required this.nome,
     this.taxaPct,
-    this.valorListaPix,
-    this.valorListaCartao,
-    this.precoPraticadoPix,
-    this.precoPraticadoCartao,
+    this.valorLista,
+    this.precoPraticado,
   });
   final String nome;
+
+  /// Taxa total do app (comissão + taxa de pagamento online).
   final num? taxaPct;
-  final num? valorListaPix;
-  final num? valorListaCartao;
-  final num? precoPraticadoPix;
-  final num? precoPraticadoCartao;
+  final num? valorLista;
+  final num? precoPraticado;
 }
 
 /// Uma linha (kit) do relatório.
@@ -87,7 +85,8 @@ class KitPdfReport {
     KitPdfDelivery? deliveryDe(KitPdfLinha l, String nome) => l.deliveries.where((x) => x.nome == nome).firstOrNull;
 
     // Uma linha por kit: Kit, Classificação e Valor total aparecem uma vez só
-    // (centralizados na altura); as demais colunas se dividem em PIX e Cartão.
+    // (centralizados na altura); as colunas do site se dividem em PIX e Cartão
+    // e as de cada app têm um valor só (pago no app).
     const fonte = 9.0;
     const borda = PdfColors.grey400;
     final headers = [
@@ -176,9 +175,8 @@ class KitPdfReport {
               duplaPraticado(linhas[k].precoPraticadoSitePix, linhas[k].valorListaSitePix, linhas[k].precoPraticadoSiteCartao,
                   linhas[k].valorListaSiteCartao),
               for (final d in deliveriesNomes) ...[
-                dupla(moneyCurto(deliveryDe(linhas[k], d)?.valorListaPix), moneyCurto(deliveryDe(linhas[k], d)?.valorListaCartao)),
-                duplaPraticado(deliveryDe(linhas[k], d)?.precoPraticadoPix, deliveryDe(linhas[k], d)?.valorListaPix,
-                    deliveryDe(linhas[k], d)?.precoPraticadoCartao, deliveryDe(linhas[k], d)?.valorListaCartao),
+                texto(moneyCurto(deliveryDe(linhas[k], d)?.valorLista)),
+                praticadoCel(deliveryDe(linhas[k], d)?.precoPraticado, deliveryDe(linhas[k], d)?.valorLista),
               ],
             ],
           ),
@@ -201,9 +199,9 @@ class KitPdfReport {
         pw.SizedBox(height: 10),
         pw.Text(
           'Valor de lista do site = valor total / (1 - imposto/100 - taxa motoboy/100 - taxa da forma de pagamento/100). '
-          'Valor de lista do delivery = valor total / (1 - taxa do delivery/100 - imposto/100 - taxa da forma de pagamento/100). '
-          'Taxa da forma de pagamento: PIX ou cartão de crédito (em branco conta como 0). '
-          'Praticado = preço digitado para o canal em cada forma de pagamento (verde; âmbar quando abaixo do valor de lista; "-" quando não informado).',
+          'Valor de lista do delivery = valor total / (1 - taxa total do app/100 - imposto/100); preço único, pago no app. '
+          'Taxa da forma de pagamento (só no site): PIX ou cartão de crédito (em branco conta como 0). '
+          'Praticado = preço digitado para o canal (verde; âmbar quando abaixo do valor de lista; "-" quando não informado).',
           style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
         ),
       ],

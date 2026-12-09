@@ -191,7 +191,7 @@ async function carregarPedido(pedidoId: number) {
     .from("pedido")
     .select(
       "pedidoid,empresaid,status,tipopedido,formaentrega,clienteenderecoid,codigoexterno,entregaservico,entregastatus,entregalink," +
-        "cliente:clienteid(nome,dddcel,cel),empresadelivery:empresadeliveryid(delivery:deliveryid(nome))",
+        "cliente:clienteid(nome,dddcel,cel),entregarapida:entregarapidaid(nome)",
     )
     .eq("pedidoid", pedidoId)
     .maybeSingle();
@@ -199,8 +199,9 @@ async function carregarPedido(pedidoId: number) {
   return p as any;
 }
 
+/** Empresa de entrega rápida do pedido (cadastro Entrega Rápida) é o Lalamove. */
 function ehLalamove(p: any): boolean {
-  return `${p.empresadelivery?.delivery?.nome ?? ""}`.toLowerCase().includes("lalamove");
+  return `${p.entregarapida?.nome ?? ""}`.toLowerCase().includes("lalamove");
 }
 
 /** Situações em que a entrega no Lalamove ainda está valendo. */

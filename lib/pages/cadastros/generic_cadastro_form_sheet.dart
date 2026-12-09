@@ -2514,7 +2514,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                     ((_cepTravaCidadeUf || _cepTravaBairro)
                         ? 'Campos com cadeado vêm do CEP; para mudar, troque o CEP.'
                         : 'Digite o CEP para preencher o endereço')))
-            : null,
+            : (widget.definition.keyName == 'empresadelivery' && f.column == 'taxadelivery')
+                ? 'Tudo o que o app desconta: comissão + taxa de pagamento online (use a do cartão).'
+                : null,
         helperMaxLines: 2,
         errorText: isEmpresaCep ? _cepErro : null,
         errorMaxLines: 2,
@@ -3405,6 +3407,33 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         }
       }
 
+      // Entrega Rápida: nome único por empresa (sem diferenciar maiúsculas).
+      if (widget.definition.table == 'entregarapida') {
+        final normalized = normalizeCollapsedSpaces(data['nome']?.toString() ?? '');
+        if (normalized.isEmpty) {
+          _failSave('Informe um nome válido.');
+          return;
+        }
+        data['nome'] = normalized;
+        final empresaIdNome = context.read<AppSessionController>().empresaId;
+        if (empresaIdNome != null) {
+          try {
+            final existentes = await SupabaseConfig.client
+                .from('entregarapida')
+                .select('entregarapidaid')
+                .eq('empresaid', empresaIdNome)
+                .ilike('nome', normalized);
+            final currentId = widget.initialRow?[widget.definition.idColumn]?.toString();
+            if (existentes.any((r) => r['entregarapidaid']?.toString() != currentId)) {
+              _failSave('Já existe uma entrega rápida com este nome. Informe um nome diferente.');
+              return;
+            }
+          } catch (e) {
+            debugPrint('Failed to pre-check entregarapida.nome uniqueness: $e');
+          }
+        }
+      }
+
       // Produtos/Embalagens do Kit: o mesmo produto/embalagem não pode entrar
       // duas vezes no mesmo kit (ajuste a quantidade do registro existente).
       final repetidoKit = _colunaRepetidaNoKit;
@@ -3676,6 +3705,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     // Unicidade por nome (normalizado) — constraints novas.
     if (widget.definition.table == 'delivery' && (containsConstraint('delivery_nome_unique') || containsConstraint('uk_delivery_nome') || containsConstraint('delivery_nome_key'))) {
       return 'Já existe um delivery cadastrado com este nome. Informe um nome diferente.';
+    }
+
+    if (widget.definition.table == 'entregarapida' && containsConstraint('uk_nome_empresa')) {
+      return 'Já existe uma entrega rápida com este nome. Informe um nome diferente.';
     }
 
     if (widget.definition.table == 'categoria' && (containsConstraint('categoria_nome_unique') || containsConstraint('uk_categoria_nome'))) {

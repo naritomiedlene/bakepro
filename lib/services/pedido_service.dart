@@ -22,6 +22,9 @@ class PedidoCodigos {
   static const pagamentoPix = 'P';
   static const pagamentoCartao = 'C';
 
+  /// Delivery: o cliente paga na plataforma do app (iFood, Keeta, 99).
+  static const pagamentoApp = 'A';
+
   static const statusAguardandoPagamento = 'A';
   static const statusAguardandoEmbalar = 'E';
   static const statusAguardandoDespachar = 'D';
@@ -120,6 +123,7 @@ class PedidoCodigos {
   static String pagamentoLabel(String? c) => switch (c) {
         pagamentoPix => 'PIX',
         pagamentoCartao => 'Cartão de crédito',
+        pagamentoApp => 'Pago no app',
         _ => '',
       };
 

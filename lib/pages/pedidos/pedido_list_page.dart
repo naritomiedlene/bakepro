@@ -62,7 +62,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       final empresaId = session.empresaId;
       var q = SupabaseConfig.client.from('pedido').select(
             '*, cliente:clienteid(nome,dddcel,cel), pedidokit(quantidade,precounitario), '
-            'empresadelivery:empresadeliveryid(delivery:deliveryid(nome))',
+            'empresadelivery:empresadeliveryid(delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
           );
       if (empresaId != null && !session.isSuperAdmin) q = q.eq('empresaid', empresaId);
       final rows = await q.order('pedidoid', ascending: false).limit(300);
@@ -594,7 +594,10 @@ class _PedidoCard extends StatelessWidget {
     final cliente = ((row['cliente'] as Map?)?['nome'] ?? '').toString().trim();
     final status = row['status']?.toString();
     final forma = row['formaentrega']?.toString();
-    final app = (((row['empresadelivery'] as Map?)?['delivery'] as Map?)?['nome'] ?? '').toString().trim();
+    // Delivery: aplicativo de venda; "Entregador de app": empresa de entrega rápida.
+    final entregaRapida = row['entregarapida'] as Map?;
+    final appDelivery = (row['empresadelivery'] as Map?)?['delivery'] as Map?;
+    final app = ((forma == PedidoCodigos.entregaApp ? entregaRapida : appDelivery)?['nome'] ?? '').toString().trim();
     final codigo = row['codigoexterno']?.toString().trim() ?? '';
     // Entrega pelo Lalamove (integrado): chamar entregador, status e link.
     final lalamove = forma == PedidoCodigos.entregaApp && LalamoveService.ehLalamove(app);

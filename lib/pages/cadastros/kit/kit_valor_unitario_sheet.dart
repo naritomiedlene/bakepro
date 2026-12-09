@@ -115,8 +115,8 @@ class _KitValorUnitarioSheetState extends State<_KitValorUnitarioSheet> {
 
       final canais = <_Canal>[
         _Canal(nome: 'Kit (sem taxas)', icon: Icons.card_giftcard_rounded, valorTotal: widget.totalKit),
-        // Site e cada delivery: uma linha por forma de pagamento (PIX e cartão).
-        for (final f in KitFormaPagamento.values)
+        // Site: uma linha por forma de pagamento (PIX e cartão); cada app: um preço só.
+        for (final f in KitFormaPagamento.site)
           _Canal(
             nome: 'Site · ${f.nome}',
             icon: Icons.storefront_rounded,
@@ -124,9 +124,9 @@ class _KitValorUnitarioSheetState extends State<_KitValorUnitarioSheet> {
             valorTotal: praticados[kitPrecoChave(null, f)]?.valor,
           ),
         for (final d in deliveries)
-          for (final f in KitFormaPagamento.values)
+          for (final f in kitFormasDoCanal(d.id))
             _Canal(
-              nome: '${d.nome} · ${f.nome}',
+              nome: d.nome,
               icon: Icons.delivery_dining_rounded,
               taxaInfo: _infoPraticado(praticados[kitPrecoChave(d.id, f)]),
               valorTotal: praticados[kitPrecoChave(d.id, f)]?.valor,

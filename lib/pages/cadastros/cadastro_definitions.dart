@@ -393,10 +393,37 @@ class Cadastros {
         ),
         CadastroField(
           column: 'taxadelivery',
-          label: 'Taxa delivery (%)',
+          // Taxa total do app: comissão + taxa de pagamento online. É a única
+          // taxa do canal no preço de delivery (a de PIX/cartão da loja fica só no site).
+          label: 'Taxa total do app (%)',
           type: CadastroFieldType.number,
           required: true,
         ),
+        CadastroField(
+          column: 'status',
+          label: 'Status',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'A', label: 'Ativo'),
+            CadastroOption(value: 'I', label: 'Inativo'),
+          ],
+        ),
+      ],
+    ),
+    // Empresas de entrega rápida chamadas por API (motoboy/carro), ex.: Lalamove.
+    // Usadas no pedido em "Entregador de app" (pedido.entregarapidaid).
+    // OBS: acesso no router/menu somente para administradores (A/E).
+    CadastroDefinition(
+      keyName: 'entregarapida',
+      title: 'Entrega Rápida',
+      table: 'entregarapida',
+      idColumn: 'entregarapidaid',
+      scopedByEmpresa: true,
+      visibleInMenu: true,
+      displayColumns: ['nome', 'status'],
+      fields: [
+        CadastroField(column: 'nome', label: 'Nome', type: CadastroFieldType.text, required: true),
         CadastroField(
           column: 'status',
           label: 'Status',
@@ -962,6 +989,7 @@ class Cadastros {
     'fornecedor': Icons.local_shipping_rounded,
     'delivery': Icons.delivery_dining_rounded,
     'empresadelivery': Icons.handshake_rounded,
+    'entregarapida': Icons.moped_rounded,
     'empresataxas': Icons.request_quote_rounded,
   };
 

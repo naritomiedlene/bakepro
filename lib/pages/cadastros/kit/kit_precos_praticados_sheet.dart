@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Forma de pagamento do preço do kit (coluna `kitpreco.formapagamento`).
-/// Cada canal tem um valor de lista e um preço praticado por forma.
+/// O Site tem um valor de lista e um preço praticado por forma (PIX e cartão);
+/// cada app de delivery tem um preço só ("Pago no app"): o cliente paga na
+/// plataforma e a taxa de pagamento já está na taxa total do app.
 enum KitFormaPagamento {
   pix('P', 'PIX', 'PIX'),
-  cartao('C', 'Cartão de crédito', 'cartão');
+  cartao('C', 'Cartão de crédito', 'cartão'),
+  app('A', 'Pago no app', 'app');
 
   const KitFormaPagamento(this.codigo, this.nome, this.curto);
 
@@ -19,7 +22,14 @@ enum KitFormaPagamento {
   /// Nome curto para rótulos (ex.: "Valor de lista cartão").
   final String curto;
 
-  IconData get icon => this == pix ? Icons.pix_rounded : Icons.credit_card_rounded;
+  IconData get icon => switch (this) {
+        pix => Icons.pix_rounded,
+        cartao => Icons.credit_card_rounded,
+        app => Icons.phone_iphone_rounded,
+      };
+
+  /// Formas do Site (balcão/WhatsApp).
+  static const List<KitFormaPagamento> site = [pix, cartao];
 
   static KitFormaPagamento? fromCodigo(Object? v) {
     final c = v?.toString().trim().toUpperCase();
@@ -30,10 +40,17 @@ enum KitFormaPagamento {
   }
 }
 
+/// Formas de pagamento do canal: Site ([deliveryId] nulo) = PIX e cartão;
+/// app de delivery = só "Pago no app".
+List<KitFormaPagamento> kitFormasDoCanal(int? deliveryId) => deliveryId == null ? KitFormaPagamento.site : const [KitFormaPagamento.app];
+
 /// Taxa (%) da forma de pagamento, de `empresasetup.taxapix` / `taxacartaocredito`.
-/// Campos opcionais: vazio conta como 0.
-num kitTaxaFormaPct(KitFormaPagamento forma, num? taxaPixPct, num? taxaCartaoPct) =>
-    (forma == KitFormaPagamento.pix ? taxaPixPct : taxaCartaoPct) ?? 0;
+/// Campos opcionais: vazio conta como 0. "Pago no app" = 0 (já está na taxa total do app).
+num kitTaxaFormaPct(KitFormaPagamento forma, num? taxaPixPct, num? taxaCartaoPct) => switch (forma) {
+      KitFormaPagamento.pix => taxaPixPct ?? 0,
+      KitFormaPagamento.cartao => taxaCartaoPct ?? 0,
+      KitFormaPagamento.app => 0,
+    };
 
 /// Chave do preço praticado de um canal (Site = [deliveryId] nulo) numa forma de pagamento.
 String kitPrecoChave(int? deliveryId, KitFormaPagamento forma) => '${deliveryId ?? 'site'}|${forma.codigo}';
@@ -107,7 +124,7 @@ Future<Map<int, Map<String, KitPrecoPraticado>>> carregarPrecosPraticados(int em
 }
 
 /// Tela "Preços praticados" do kit: um campo por canal (Site e deliveries
-/// ativos) e forma de pagamento (PIX e cartão), ao lado do valor de lista calculado. Só muda por digitação; em
+/// ativos) e forma de pagamento (PIX e cartão no Site; um só por app), ao lado do valor de lista calculado. Só muda por digitação; em
 /// branco grava o valor de lista atual. Retorna true se gravou.
 Future<bool?> showKitPrecosPraticadosSheet(
   BuildContext context, {
@@ -298,7 +315,7 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
                     child: Column(
                       children: [
                         for (var i = 0; i < widget.canais.length; i++) ...[
-                          // Espaço maior entre canais; menor entre PIX e cartão do mesmo canal.
+                          // Espaço maior entre canais; menor entre PIX e cartão do Site.
                           if (i > 0) SizedBox(height: _novoCanal(i) ? AppSpacing.lg : AppSpacing.md),
                           _linhaCanal(context, i),
                         ],

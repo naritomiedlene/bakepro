@@ -58,6 +58,14 @@ class _AppDelivery {
   final bool ativo;
 }
 
+/// Empresa de entrega rápida da empresa (`entregarapida`), ex.: Lalamove.
+class _EntregaRapida {
+  const _EntregaRapida({required this.id, required this.nome, required this.ativo});
+  final int id;
+  final String nome;
+  final bool ativo;
+}
+
 /// Tela do pedido (novo ou edição): tipo, cliente, entrega, kits e total.
 ///
 /// [pedidoId] null = novo pedido.
@@ -100,6 +108,9 @@ class _PedidoPageState extends State<PedidoPage> {
   int? _enderecoId;
   int? _empresaDeliveryId;
 
+  /// Empresa de entrega rápida (forma "Entregador de app").
+  int? _entregaRapidaId;
+
   /// Tipo de veículo da cotação Lalamove usada no frete (ex.: LALAGO).
   String? _entregaServico;
   num? _taxaGravada;
@@ -122,6 +133,7 @@ class _PedidoPageState extends State<PedidoPage> {
   Set<int> _kitsAtivos = const {};
   Map<int, Map<String, KitPrecoPraticado>> _precos = const {};
   List<_AppDelivery> _apps = const [];
+  List<_EntregaRapida> _entregas = const [];
   AreaEntrega _area = const AreaEntrega([]);
 
   String _salvo = '';
@@ -167,6 +179,7 @@ class _PedidoPageState extends State<PedidoPage> {
         _clienteId,
         _enderecoId,
         _empresaDeliveryId,
+        _entregaRapidaId,
         _dataEntrega?.toIso8601String(),
         _frete.text,
         _codigoExterno.text,
@@ -206,6 +219,7 @@ class _PedidoPageState extends State<PedidoPage> {
             .from('empresadelivery')
             .select('empresadeliveryid,deliveryid,taxadelivery,status,delivery:deliveryid(nome,status)')
             .eq('empresaid', empresaId),
+        SupabaseService.select('entregarapida', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true),
       ]);
       final precos = await carregarPrecosPraticados(empresaId);
       final area = await AreaEntrega.carregar(empresaId, forcar: true);
@@ -226,6 +240,15 @@ class _PedidoPageState extends State<PedidoPage> {
         ));
       }
       apps.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+      final entregas = <_EntregaRapida>[
+        for (final r in List<Map<String, dynamic>>.from(results[3] as List))
+          if (r['entregarapidaid'] is num)
+            _EntregaRapida(
+              id: (r['entregarapidaid'] as num).toInt(),
+              nome: (r['nome'] ?? 'Entrega').toString().trim(),
+              ativo: r['status']?.toString().toUpperCase() == 'A',
+            ),
+      ];
 
       if (!mounted) return;
       _clientes = List<Map<String, dynamic>>.from(results[0] as List);
@@ -240,6 +263,7 @@ class _PedidoPageState extends State<PedidoPage> {
       };
       _precos = precos;
       _apps = apps;
+      _entregas = entregas;
       _area = area;
 
       if (pedido != null) {
@@ -256,6 +280,7 @@ class _PedidoPageState extends State<PedidoPage> {
         _clienteId = (pedido['clienteid'] as num?)?.toInt();
         _enderecoId = (pedido['clienteenderecoid'] as num?)?.toInt();
         _empresaDeliveryId = (pedido['empresadeliveryid'] as num?)?.toInt();
+        _entregaRapidaId = (pedido['entregarapidaid'] as num?)?.toInt();
         _entregaServico = pedido['entregaservico']?.toString();
         _empresaDeliveryGravado = _empresaDeliveryId;
         _taxaGravada = parsePtBrNumber(pedido['taxadelivery']);
@@ -280,6 +305,8 @@ class _PedidoPageState extends State<PedidoPage> {
               )));
         _itensExcluidos.clear();
       }
+      // Delivery: pagamento sempre na plataforma do app.
+      if (_isDelivery) _formaPagamento = PedidoCodigos.pagamentoApp;
       if (_clienteId != null) await _carregarEnderecos();
       if (!mounted) return;
       _salvo = _snapshot();
@@ -325,8 +352,11 @@ class _PedidoPageState extends State<PedidoPage> {
 
   _AppDelivery? get _app => _apps.where((a) => a.id == _empresaDeliveryId).firstOrNull;
 
+  _EntregaRapida? get _entregaRapida => _entregas.where((e) => e.id == _entregaRapidaId).firstOrNull;
+
   /// Preço sugerido do kit pela tabela de preços praticados: canal (Site para
-  /// Balcão; o aplicativo para Delivery) + forma de pagamento.
+  /// Balcão; o aplicativo para Delivery) + forma de pagamento (no Delivery,
+  /// sempre "Pago no app": um preço só por app).
   num? _precoSugerido(int? kitId) {
     if (kitId == null) return null;
     final forma = KitFormaPagamento.fromCodigo(_formaPagamento);
@@ -359,7 +389,9 @@ class _PedidoPageState extends State<PedidoPage> {
       _erro = null;
       if (tipo == PedidoCodigos.tipoDelivery) {
         _formaEntrega = PedidoCodigos.entregaDelivery;
+        _formaPagamento = PedidoCodigos.pagamentoApp;
         _enderecoId = null;
+        _entregaRapidaId = null;
         final ativos = _apps.where((a) => a.ativo).toList();
         if (_empresaDeliveryId == null && ativos.length == 1) _empresaDeliveryId = ativos.first.id;
         // Pedido de app: usa o cliente genérico se ainda não escolheu cliente.
@@ -369,6 +401,7 @@ class _PedidoPageState extends State<PedidoPage> {
         }
       } else {
         if (_formaEntrega == PedidoCodigos.entregaDelivery) _formaEntrega = PedidoCodigos.entregaRetirada;
+        if (_formaPagamento == PedidoCodigos.pagamentoApp) _formaPagamento = null;
         _empresaDeliveryId = null;
       }
       _aplicarPrecosSugeridos();
@@ -534,7 +567,7 @@ class _PedidoPageState extends State<PedidoPage> {
   bool get _entregadorApp => !_isDelivery && _formaEntrega == PedidoCodigos.entregaApp;
 
   /// Entregador de app = Lalamove (integrado: cota e chama pelo app).
-  bool get _usaLalamove => _entregadorApp && LalamoveService.ehLalamove(_app?.nome);
+  bool get _usaLalamove => _entregadorApp && LalamoveService.ehLalamove(_entregaRapida?.nome);
   num get _total => _totalKits + _valorFrete;
 
   /// Taxa do app: a gravada no pedido, se o app não mudou; senão a atual.
@@ -563,7 +596,7 @@ class _PedidoPageState extends State<PedidoPage> {
     if (_isDelivery) {
       if (_empresaDeliveryId == null) return _falhar('Escolha o aplicativo de delivery.');
     } else if (PedidoCodigos.usaEndereco(_formaEntrega)) {
-      if (_entregadorApp && _empresaDeliveryId == null) return _falhar('Escolha o aplicativo do entregador.');
+      if (_entregadorApp && _entregaRapidaId == null) return _falhar('Escolha a empresa de entrega.');
       if (_enderecoId == null) return _falhar('Escolha o endereço de entrega.');
       final frete = _frete.text.trim();
       if (frete.isNotEmpty && (parsePtBrNumber(frete) == null || parsePtBrNumber(frete)! < 0)) {
@@ -601,7 +634,8 @@ class _PedidoPageState extends State<PedidoPage> {
         'formapagamento': _formaPagamento,
         'clienteenderecoid': entregaPropria ? _enderecoId : null,
         'valorfrete': entregaPropria && _frete.text.trim().isNotEmpty ? parsePtBrNumber(_frete.text) : null,
-        'empresadeliveryid': comApp ? _empresaDeliveryId : null,
+        'empresadeliveryid': _isDelivery ? _empresaDeliveryId : null,
+        'entregarapidaid': _entregadorApp ? _entregaRapidaId : null,
         'codigoexterno': comApp && codigo.isNotEmpty ? codigo : null,
         'taxadelivery': _isDelivery ? _taxaApp : null,
         'dataentrega': _dataEntrega == null ? null : gravarDataHora(_dataEntrega!),
@@ -790,24 +824,40 @@ class _PedidoPageState extends State<PedidoPage> {
       showSelectedIcon: false,
       onSelectionChanged: _salvando ? null : (s) => _setTipo(s.first),
     );
-    final pagamento = SegmentedButton<String>(
-      style: estilo,
-      segments: [
-        ButtonSegment(value: PedidoCodigos.pagamentoPix, label: const Text('PIX'), icon: icone(Icons.pix_rounded)),
-        ButtonSegment(value: PedidoCodigos.pagamentoCartao, label: const Text('Cartão'), icon: icone(Icons.credit_card_rounded)),
-      ],
-      selected: {if (_formaPagamento != null) _formaPagamento!},
-      emptySelectionAllowed: true,
-      showSelectedIcon: false,
-      onSelectionChanged: _salvando
-          ? null
-          : (s) => setState(() {
-                if (s.isEmpty) return;
-                _formaPagamento = s.first;
-                _erro = null;
-                _aplicarPrecosSugeridos();
-              }),
-    );
+    // Delivery: o cliente paga na plataforma do app (sem escolha de PIX/cartão).
+    final pagamento = _isDelivery
+        ? SegmentedButton<String>(
+            style: estilo,
+            segments: [
+              ButtonSegment(
+                value: PedidoCodigos.pagamentoApp,
+                label: Text(curto ? 'No app' : 'Pago no app'),
+                icon: icone(Icons.phone_iphone_rounded),
+              ),
+            ],
+            selected: const {PedidoCodigos.pagamentoApp},
+            showSelectedIcon: false,
+            // Única opção: fica com a cor de selecionada (null deixaria apagada).
+            onSelectionChanged: _salvando ? null : (_) {},
+          )
+        : SegmentedButton<String>(
+            style: estilo,
+            segments: [
+              ButtonSegment(value: PedidoCodigos.pagamentoPix, label: const Text('PIX'), icon: icone(Icons.pix_rounded)),
+              ButtonSegment(value: PedidoCodigos.pagamentoCartao, label: const Text('Cartão'), icon: icone(Icons.credit_card_rounded)),
+            ],
+            selected: {if (_formaPagamento != null) _formaPagamento!},
+            emptySelectionAllowed: true,
+            showSelectedIcon: false,
+            onSelectionChanged: _salvando
+                ? null
+                : (s) => setState(() {
+                      if (s.isEmpty) return;
+                      _formaPagamento = s.first;
+                      _erro = null;
+                      _aplicarPrecosSugeridos();
+                    }),
+          );
     // Status só exibido: muda pelos ícones da lista (pago, embalado,
     // despachado, voltar etapa, cancelar).
     final corStatus = PedidoCodigos.statusColor(context, _status);
@@ -954,7 +1004,7 @@ class _PedidoPageState extends State<PedidoPage> {
           if (app != null) ...[
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'A entrega é feita pelo entregador do ${app.nome}. Taxa do app: ${_pct(_taxaApp ?? app.taxa)}.',
+              'A entrega é feita pelo entregador do ${app.nome}. Taxa total do app: ${_pct(_taxaApp ?? app.taxa)}.',
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
@@ -997,10 +1047,10 @@ class _PedidoPageState extends State<PedidoPage> {
                 _formaEntrega = s.first;
                 _erro = null;
                 if (_formaEntrega == PedidoCodigos.entregaApp) {
-                  final ativos = _apps.where((a) => a.ativo).toList();
-                  if (_empresaDeliveryId == null && ativos.length == 1) _empresaDeliveryId = ativos.first.id;
+                  final ativos = _entregas.where((e) => e.ativo).toList();
+                  if (_entregaRapidaId == null && ativos.length == 1) _entregaRapidaId = ativos.first.id;
                 } else {
-                  _empresaDeliveryId = null;
+                  _entregaRapidaId = null;
                 }
                 if (PedidoCodigos.usaEndereco(_formaEntrega) && _enderecoId == null && _enderecosAtivos.length == 1) {
                   _enderecoId = (_enderecosAtivos.first['clienteenderecoid'] as num).toInt();
@@ -1033,34 +1083,34 @@ class _PedidoPageState extends State<PedidoPage> {
       ]);
     } else {
       if (_formaEntrega == PedidoCodigos.entregaApp) {
-        final opcoes = _apps.where((a) => a.ativo || a.id == _empresaDeliveryId).toList();
+        final opcoes = _entregas.where((e) => e.ativo || e.id == _entregaRapidaId).toList();
         children.addAll([
           const SizedBox(height: AppSpacing.md),
           Text(
-            'Pedido do balcão levado por um entregador de aplicativo (ex.: entrega avulsa do iFood) até o endereço do cliente.',
+            'Pedido do balcão levado por um entregador de empresa de entrega rápida (ex.: Lalamove) até o endereço do cliente.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: AppSpacing.sm),
           if (opcoes.isEmpty)
-            Text('Nenhum aplicativo de delivery ativo para a empresa. Cadastre em "Delivery da Empresa".', style: t.bodyMedium?.copyWith(color: cs.error))
+            Text('Nenhuma entrega rápida ativa para a empresa. Cadastre em "Entrega Rápida".', style: t.bodyMedium?.copyWith(color: cs.error))
           else
             _linha(context, [
               SearchableSelectField<int>(
-                options: [for (final a in opcoes) SearchableOption(value: a.id, label: a.nome)],
-                value: _empresaDeliveryId,
+                options: [for (final e in opcoes) SearchableOption(value: e.id, label: e.nome)],
+                value: _entregaRapidaId,
                 onChanged: _salvando
                     ? null
                     : (v) => setState(() {
-                          _empresaDeliveryId = v;
+                          _entregaRapidaId = v;
                           _erro = null;
                         }),
-                decoration: const InputDecoration(labelText: 'Aplicativo do entregador *'),
+                decoration: const InputDecoration(labelText: 'Empresa de entrega *'),
                 hint: 'Selecione',
               ),
               TextField(
                 controller: _codigoExterno,
                 maxLength: 30,
-                decoration: const InputDecoration(labelText: 'Nº da entrega no app', counterText: ''),
+                decoration: const InputDecoration(labelText: 'Nº da entrega', counterText: ''),
               ),
             ]),
         ]);
@@ -1230,8 +1280,7 @@ class _PedidoPageState extends State<PedidoPage> {
                     [cidade, if (cep.isNotEmpty) 'CEP $cep'].where((s) => s.isNotEmpty).join(' • '),
                   ),
                 if (contato.isNotEmpty) _infoEndereco(context, Icons.person_outline_rounded, contato, tooltip: 'Contato'),
-                if (distancia != null && aviso == null)
-                  _infoEndereco(context, Icons.straighten_rounded, '${AreaEntrega.formatarKm(distancia)} da confeitaria'),
+                if (distancia != null && aviso == null) _infoEndereco(context, Icons.straighten_rounded, '${AreaEntrega.formatarKm(distancia)} da confeitaria'),
               ],
             ),
             if (aviso != null) ...[
@@ -1451,7 +1500,7 @@ class _PedidoPageState extends State<PedidoPage> {
         const Divider(),
         linha('Total do pedido', formatPtBrCurrency(_total), forte: true),
         if (taxa != null && taxa > 0) ...[
-          linha('Taxa do app (${_pct(taxa)})', '- ${formatPtBrCurrency(_total * taxa / 100)}', cor: cs.error),
+          linha('Taxa total do app (${_pct(taxa)})', '- ${formatPtBrCurrency(_total * taxa / 100)}', cor: cs.error),
           linha('Valor líquido estimado', formatPtBrCurrency(_total * (1 - taxa / 100)), forte: true),
         ],
         const SizedBox(height: AppSpacing.md),
@@ -1592,7 +1641,12 @@ class _PedidoPageState extends State<PedidoPage> {
             ),
             _cardResumo(
               context,
-              icon: semPagamento ? Icons.help_outline_rounded : (_formaPagamento == PedidoCodigos.pagamentoPix ? Icons.pix_rounded : Icons.credit_card_rounded),
+              icon: switch (_formaPagamento) {
+                null => Icons.help_outline_rounded,
+                PedidoCodigos.pagamentoPix => Icons.pix_rounded,
+                PedidoCodigos.pagamentoApp => Icons.phone_iphone_rounded,
+                _ => Icons.credit_card_rounded,
+              },
               rotulo: 'Pagamento',
               valor: semPagamento ? '—' : PedidoCodigos.pagamentoLabel(_formaPagamento),
               fundo: _kCorInfo,
