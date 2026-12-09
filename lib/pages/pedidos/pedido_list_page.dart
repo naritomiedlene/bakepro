@@ -609,7 +609,11 @@ class _PedidoCard extends StatelessWidget {
     final acao = PedidoCodigos.acaoAvancarLabel(status);
     final editavel = PedidoCodigos.podeEditar(status);
 
-    final totalPedido = _totalDoPedido(row);
+    final totalKits = _totalKits(row);
+    final frete = parsePtBrNumber(row['valorfrete']) ?? 0;
+    final totalPedido = totalKits + frete;
+    // Frete só existe na entrega própria e no entregador de app.
+    final comFrete = PedidoCodigos.usaEndereco(forma);
     final anterior = PedidoCodigos.statusAnterior(status);
     final cancelado = status == PedidoCodigos.statusCancelado;
     final dataCancelamento = lerDataHora(row['datacancelamento']);
@@ -719,11 +723,17 @@ class _PedidoCard extends StatelessWidget {
                       runSpacing: AppSpacing.xs,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        _Chip(
-                          icon: PedidoCodigos.entregaIcon(forma),
-                          texto: [formaTexto, if (entrega != null) formatarDataHoraBr(entrega)].join(' • '),
-                        ),
-                        _Chip(icon: Icons.payments_rounded, texto: formatPtBrCurrency(totalPedido), forte: true),
+                        _Chip(icon: PedidoCodigos.entregaIcon(forma), texto: formaTexto),
+                        // Data e hora previstas da entrega (ou da retirada).
+                        if (entrega != null)
+                          _Chip(
+                            icon: Icons.event_rounded,
+                            texto: '${forma == PedidoCodigos.entregaRetirada ? 'Retirada' : 'Entrega'} ${formatarDataHoraBr(entrega)}',
+                          ),
+                        // Valores: kits, frete cobrado (quando há entrega) e total.
+                        _Chip(icon: Icons.card_giftcard_rounded, texto: 'Kits ${formatPtBrCurrency(totalKits)}'),
+                        if (comFrete) _Chip(icon: Icons.local_shipping_rounded, texto: 'Frete ${formatPtBrCurrency(frete)}'),
+                        _Chip(icon: Icons.payments_rounded, texto: 'Total ${formatPtBrCurrency(totalPedido)}', forte: true, total: true),
                         if (lalamove && entregaStatus != null)
                           _Chip(
                             icon: Icons.delivery_dining_rounded,
@@ -780,11 +790,14 @@ class _PedidoCard extends StatelessWidget {
 
 /// Etiqueta de uma linha do card do pedido (entrega, valor).
 class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.texto, this.forte = false});
+  const _Chip({required this.icon, required this.texto, this.forte = false, this.total = false});
 
   final IconData icon;
   final String texto;
   final bool forte;
+
+  /// Total do pedido: borda padrão dos totais calculados do app.
+  final bool total;
 
   @override
   Widget build(BuildContext context) {
@@ -795,7 +808,9 @@ class _Chip extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.18)),
+        border: total
+            ? Border.all(color: AppStatusColors.totalCalculadoBorder, width: AppStatusColors.totalCalculadoBorderWidth)
+            : Border.all(color: cs.outline.withValues(alpha: 0.18)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -819,15 +834,18 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// Total do pedido: kits (quantidade × preço) + frete.
-num _totalDoPedido(Map<String, dynamic> row) {
-  num totalKits = 0;
+/// Valor dos kits do pedido: soma de quantidade × preço.
+num _totalKits(Map<String, dynamic> row) {
+  num total = 0;
   for (final k in (row['pedidokit'] as List? ?? const [])) {
     if (k is! Map) continue;
-    totalKits += (parsePtBrNumber(k['quantidade']) ?? 0) * (parsePtBrNumber(k['precounitario']) ?? 0);
+    total += (parsePtBrNumber(k['quantidade']) ?? 0) * (parsePtBrNumber(k['precounitario']) ?? 0);
   }
-  return totalKits + (parsePtBrNumber(row['valorfrete']) ?? 0);
+  return total;
 }
+
+/// Total do pedido: kits + frete.
+num _totalDoPedido(Map<String, dynamic> row) => _totalKits(row) + (parsePtBrNumber(row['valorfrete']) ?? 0);
 
 /// Botões lado a lado com 4px entre eles.
 List<Widget> _comEspaco(List<Widget> botoes) => [

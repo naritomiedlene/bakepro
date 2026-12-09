@@ -13,6 +13,7 @@ import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
 import 'package:bakepro/services/kit_service.dart';
+import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/relatorios/item_pdf_report.dart';
 import 'package:bakepro/services/relatorios/item_uso_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
@@ -2873,6 +2874,14 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         'Esta ação não poderá ser desfeita.',
       ].join('\n');
     } else if (widget.definition.keyName == 'cliente') {
+      // Cliente genérico dos pedidos de app (Delivery): nunca é excluído.
+      if (ehClienteAplicativo(row['nome'])) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('O "$kNomeClienteAplicativo" é usado nos pedidos de delivery e não pode ser excluído.')),
+        );
+        return;
+      }
       // Cliente com pedido não pode ser excluído (FK pedido -> cliente).
       try {
         final pedidos = await SupabaseService.select('pedido', select: 'pedidoid', filters: {'clienteid': id}, limit: 1);

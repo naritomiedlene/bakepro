@@ -17,9 +17,6 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-/// Nome do cliente genérico usado nos pedidos de aplicativo (Delivery).
-const String kNomeClienteAplicativo = 'Cliente de aplicativo';
-
 /// Fundo dos cards de informação do rodapé (tipo, pagamento, kits): azul-ardósia do app.
 const Color _kCorInfo = AppStatusColors.categoriaBackground;
 
@@ -394,7 +391,8 @@ class _PedidoPageState extends State<PedidoPage> {
         _entregaRapidaId = null;
         final ativos = _apps.where((a) => a.ativo).toList();
         if (_empresaDeliveryId == null && ativos.length == 1) _empresaDeliveryId = ativos.first.id;
-        // Pedido de app: usa o cliente genérico se ainda não escolheu cliente.
+        // Pedido de app: usa o cliente genérico se ainda não escolheu cliente
+        // (criado logo abaixo, se ainda não existir).
         if (_clienteId == null) {
           final generico = _clienteAplicativo;
           if (generico != null) _clienteId = (generico['clienteid'] as num).toInt();
@@ -406,15 +404,23 @@ class _PedidoPageState extends State<PedidoPage> {
       }
       _aplicarPrecosSugeridos();
     });
-    if (_clienteId != null) _carregarEnderecos();
+    if (_clienteId != null) {
+      _carregarEnderecos();
+    } else if (tipo == PedidoCodigos.tipoDelivery && _clienteAplicativo == null) {
+      // Delivery sem o cliente genérico na empresa: cria sozinho e já seleciona.
+      _criarClienteAplicativo();
+    }
   }
 
-  Map<String, dynamic>? get _clienteAplicativo =>
-      _clientes.where((c) => semAcentoMinusculo(c['nome']?.toString() ?? '') == semAcentoMinusculo(kNomeClienteAplicativo)).firstOrNull;
+  Map<String, dynamic>? get _clienteAplicativo => _clientes.where((c) => ehClienteAplicativo(c['nome'])).firstOrNull;
+
+  /// Evita criar o cliente genérico duas vezes (cliques seguidos em Delivery).
+  bool _criandoClienteAplicativo = false;
 
   Future<void> _criarClienteAplicativo() async {
     final empresaId = _empresaId;
-    if (empresaId == null) return;
+    if (empresaId == null || _criandoClienteAplicativo) return;
+    _criandoClienteAplicativo = true;
     try {
       // Cliente genérico: sem documento; celular é obrigatório na tabela.
       final inserted = await SupabaseService.insert('cliente', {
@@ -428,10 +434,13 @@ class _PedidoPageState extends State<PedidoPage> {
       if (id == null) throw Exception('insert sem clienteid');
       await _recarregarClientes();
       if (!mounted) return;
-      setState(() => _clienteId = id);
+      // Só seleciona se o pedido ainda é Delivery e nenhum cliente foi escolhido.
+      if (_isDelivery && _clienteId == null) setState(() => _clienteId = id);
     } catch (e) {
       debugPrint('Pedido: criar cliente de aplicativo falhou: $e');
       if (mounted) setState(() => _erro = 'Não foi possível criar o "$kNomeClienteAplicativo".');
+    } finally {
+      _criandoClienteAplicativo = false;
     }
   }
 
@@ -917,7 +926,7 @@ class _PedidoPageState extends State<PedidoPage> {
       final nome = (c['nome'] ?? '').toString().trim();
       final ddd = (c['dddcel'] ?? '').toString().trim();
       final cel = (c['cel'] ?? '').toString().trim();
-      final generico = semAcentoMinusculo(nome) == semAcentoMinusculo(kNomeClienteAplicativo);
+      final generico = ehClienteAplicativo(nome);
       return generico || cel.isEmpty ? nome : '$nome • ($ddd) $cel';
     }
 

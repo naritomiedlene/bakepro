@@ -1,4 +1,12 @@
+import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/material.dart';
+
+/// Nome do cliente genérico usado nos pedidos de aplicativo (Delivery).
+/// Criado sozinho ao escolher Delivery no pedido; não pode ser excluído.
+const String kNomeClienteAplicativo = 'Cliente de aplicativo';
+
+/// O cliente [nome] é o cliente genérico dos pedidos de aplicativo.
+bool ehClienteAplicativo(Object? nome) => semAcentoMinusculo(nome?.toString().trim() ?? '') == semAcentoMinusculo(kNomeClienteAplicativo);
 
 /// Códigos e rótulos do Pedido (colunas char(1) da tabela `pedido`).
 ///
