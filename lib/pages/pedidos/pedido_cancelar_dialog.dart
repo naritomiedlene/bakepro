@@ -4,19 +4,21 @@ import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Dados informados ao cancelar um pedido.
+/// Dados informados ao cancelar um pedido (ou ao registrar o reembolso).
 class PedidoCancelamento {
   const PedidoCancelamento({required this.motivo, this.valorReembolso, this.dataReembolso});
 
+  /// Vazio quando só registra o reembolso de um pedido já cancelado.
   final String motivo;
 
-  /// Só no pedido já pago (null = sem reembolso).
+  /// Só no pedido já pago (null = reembolso ainda não feito).
   final double? valorReembolso;
   final DateTime? dataReembolso;
 }
 
-/// Pergunta o motivo do cancelamento e, se o pedido já foi pago, o valor e a
-/// data do reembolso (valor sugerido = total do pedido).
+/// Cancela: pergunta o motivo e, se o pedido já foi pago, se o reembolso já
+/// foi feito (valor e data). Sem reembolso, o pedido fica com "reembolso
+/// pendente" e pode ser registrado depois em [mostrarRegistrarReembolso].
 Future<PedidoCancelamento?> mostrarCancelarPedido(
   BuildContext context, {
   required int pedidoId,
@@ -25,15 +27,27 @@ Future<PedidoCancelamento?> mostrarCancelarPedido(
 }) =>
     showDialog<PedidoCancelamento>(
       context: context,
-      builder: (_) => _CancelarPedidoDialog(pedidoId: pedidoId, status: status, totalPedido: totalPedido),
+      builder: (_) => _CancelarPedidoDialog(pedidoId: pedidoId, status: status, totalPedido: totalPedido, soReembolso: false),
+    );
+
+/// Pedido pago já cancelado: registra o valor e a data do reembolso feito.
+Future<PedidoCancelamento?> mostrarRegistrarReembolso(
+  BuildContext context, {
+  required int pedidoId,
+  required double totalPedido,
+}) =>
+    showDialog<PedidoCancelamento>(
+      context: context,
+      builder: (_) => _CancelarPedidoDialog(pedidoId: pedidoId, status: null, totalPedido: totalPedido, soReembolso: true),
     );
 
 class _CancelarPedidoDialog extends StatefulWidget {
-  const _CancelarPedidoDialog({required this.pedidoId, required this.status, required this.totalPedido});
+  const _CancelarPedidoDialog({required this.pedidoId, required this.status, required this.totalPedido, required this.soReembolso});
 
   final int pedidoId;
   final String? status;
   final double totalPedido;
+  final bool soReembolso;
 
   @override
   State<_CancelarPedidoDialog> createState() => _CancelarPedidoDialogState();
@@ -45,7 +59,11 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
   DateTime _dataReembolso = DateTime.now();
   String? _erro;
 
-  bool get _reembolso => PedidoCodigos.cancelaComReembolso(widget.status);
+  /// Ao cancelar um pedido pago: o reembolso já foi feito agora?
+  bool _reembolsoFeito = false;
+
+  bool get _pago => widget.soReembolso || PedidoCodigos.cancelaComReembolso(widget.status);
+  bool get _pedeReembolso => widget.soReembolso || (_pago && _reembolsoFeito);
 
   @override
   void dispose() {
@@ -67,11 +85,11 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
 
   void _confirmar() {
     final motivo = _motivo.text.trim();
-    if (motivo.isEmpty) return setState(() => _erro = 'Informe o motivo do cancelamento.');
+    if (!widget.soReembolso && motivo.isEmpty) return setState(() => _erro = 'Informe o motivo do cancelamento.');
     double? valor;
-    if (_reembolso) {
+    if (_pedeReembolso) {
       valor = parsePtBrNumber(_valor.text);
-      if (valor == null || valor < 0) return setState(() => _erro = 'Informe o valor reembolsado (0 se não houve reembolso).');
+      if (valor == null || valor < 0) return setState(() => _erro = 'Informe o valor reembolsado.');
       if (valor > widget.totalPedido + 0.001) {
         return setState(() => _erro = 'O reembolso não pode passar do total do pedido (${formatPtBrCurrency(widget.totalPedido)}).');
       }
@@ -79,7 +97,7 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
     Navigator.of(context).pop(PedidoCancelamento(
       motivo: motivo,
       valorReembolso: valor,
-      dataReembolso: _reembolso ? _dataReembolso : null,
+      dataReembolso: _pedeReembolso ? _dataReembolso : null,
     ));
   }
 
@@ -87,8 +105,21 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
+    final String titulo;
+    final String texto;
+    if (widget.soReembolso) {
+      titulo = 'Registrar reembolso';
+      texto = 'Informe o valor devolvido ao cliente do pedido nº ${widget.pedidoId} e a data do reembolso.';
+    } else if (_pago) {
+      titulo = 'Cancelar pedido pago?';
+      texto = 'O pedido nº ${widget.pedidoId} já foi pago: o cliente deve ser reembolsado. '
+          'Se o reembolso ainda não foi feito, o pedido fica com "reembolso pendente" para registrar depois.';
+    } else {
+      titulo = 'Cancelar pedido?';
+      texto = 'O pedido nº ${widget.pedidoId} passa para "Cancelado" e fica só para consulta (pode ser reativado depois).';
+    }
     return AlertDialog(
-      title: Text(_reembolso ? 'Cancelar com reembolso?' : 'Cancelar pedido?'),
+      title: Text(titulo),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -96,24 +127,29 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                _reembolso
-                    ? 'O pedido nº ${widget.pedidoId} já foi pago. Registre o reembolso feito ao cliente. '
-                        'Depois de cancelado, o pedido fica só para consulta.'
-                    : 'O pedido nº ${widget.pedidoId} passa para "Cancelado" e fica só para consulta.',
-                style: t.bodyMedium,
-              ),
+              Text(texto, style: t.bodyMedium),
               const SizedBox(height: AppSpacing.md),
-              TextField(
-                controller: _motivo,
-                autofocus: true,
-                maxLength: 300,
-                minLines: 1,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Motivo *'),
-                onChanged: (_) => setState(() => _erro = null),
-              ),
-              if (_reembolso) ...[
+              if (!widget.soReembolso)
+                TextField(
+                  controller: _motivo,
+                  autofocus: true,
+                  maxLength: 300,
+                  minLines: 1,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Motivo *'),
+                  onChanged: (_) => setState(() => _erro = null),
+                ),
+              if (_pago && !widget.soReembolso)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reembolso já realizado'),
+                  value: _reembolsoFeito,
+                  onChanged: (v) => setState(() {
+                    _reembolsoFeito = v;
+                    _erro = null;
+                  }),
+                ),
+              if (_pedeReembolso) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -121,6 +157,7 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
                     Expanded(
                       child: TextField(
                         controller: _valor,
+                        autofocus: widget.soReembolso,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                         decoration: const InputDecoration(labelText: 'Valor reembolsado (R\$) *'),
@@ -156,11 +193,13 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Voltar')),
-        FilledButton(
-          onPressed: _confirmar,
-          style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError),
-          child: const Text('Cancelar pedido'),
-        ),
+        widget.soReembolso
+            ? FilledButton(onPressed: _confirmar, child: const Text('Registrar reembolso'))
+            : FilledButton(
+                onPressed: _confirmar,
+                style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError),
+                child: const Text('Cancelar pedido'),
+              ),
       ],
     );
   }

@@ -127,7 +127,8 @@ CREATE TABLE Pedido
 	dataCancelamento timestamp NULL,
 	motivoCancelamento varchar(300) NULL,
 	valorReembolso decimal(12,2) NULL,
-	dataReembolso timestamp NULL
+	dataReembolso timestamp NULL,
+	statusCancelamento char(1) NULL
 );
 
 CREATE TABLE PedidoKit

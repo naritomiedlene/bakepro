@@ -201,12 +201,69 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       id.toInt(),
       {
         'status': PedidoCodigos.statusCancelado,
+        // De onde veio: permite reativar e saber se há reembolso a fazer.
+        'statuscancelamento': status,
         'datacancelamento': gravarDataHora(DateTime.now()),
         'motivocancelamento': r.motivo,
         'valorreembolso': r.valorReembolso,
         'datareembolso': r.dataReembolso == null ? null : gravarDataHora(r.dataReembolso!),
       },
-      'Pedido nº ${id.toInt()} cancelado.',
+      r.valorReembolso == null && PedidoCodigos.cancelaComReembolso(status)
+          ? 'Pedido nº ${id.toInt()} cancelado. Reembolso pendente.'
+          : 'Pedido nº ${id.toInt()} cancelado.',
+    );
+  }
+
+  /// Cancelado sem reembolso: volta a ser pedido ativo, no status de antes.
+  Future<void> _reativar(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    final antes = row['statuscancelamento']?.toString();
+    if (id is! num ||
+        !PedidoCodigos.podeReativar(row['status']?.toString(), antes, parsePtBrNumber(row['valorreembolso']))) {
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reativar pedido?'),
+        content: Text(
+          'O pedido nº ${id.toInt()} volta para "${PedidoCodigos.statusLabel(antes)}", como estava antes do cancelamento. '
+          'O motivo do cancelamento será apagado.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Não')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Reativar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _gravarStatus(
+      id.toInt(),
+      {
+        'status': antes,
+        'statuscancelamento': null,
+        'datacancelamento': null,
+        'motivocancelamento': null,
+        'valorreembolso': null,
+        'datareembolso': null,
+      },
+      'Pedido nº ${id.toInt()} reativado: ${PedidoCodigos.statusLabel(antes)}.',
+    );
+  }
+
+  /// Cancelado depois de pago: registra o reembolso feito ao cliente.
+  Future<void> _registrarReembolso(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    if (id is! num) return;
+    final r = await mostrarRegistrarReembolso(context, pedidoId: id.toInt(), totalPedido: _totalDoPedido(row).toDouble());
+    if (r == null || r.valorReembolso == null || !mounted) return;
+    await _gravarStatus(
+      id.toInt(),
+      {
+        'valorreembolso': r.valorReembolso,
+        'datareembolso': gravarDataHora(r.dataReembolso ?? DateTime.now()),
+      },
+      'Pedido nº ${id.toInt()}: reembolso de ${formatPtBrCurrency(r.valorReembolso!)} registrado.',
     );
   }
 
@@ -332,6 +389,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   onAvancar: () => _avancar(row),
                                   onVoltar: () => _voltarEtapa(row),
                                   onCancelar: () => _cancelar(row),
+                                  onReativar: () => _reativar(row),
+                                  onReembolso: () => _registrarReembolso(row),
                                 );
                               },
                             ),
@@ -355,6 +414,8 @@ class _PedidoCard extends StatelessWidget {
     required this.onAvancar,
     required this.onVoltar,
     required this.onCancelar,
+    required this.onReativar,
+    required this.onReembolso,
   });
 
   final Map<String, dynamic> row;
@@ -366,6 +427,8 @@ class _PedidoCard extends StatelessWidget {
   final VoidCallback onAvancar;
   final VoidCallback onVoltar;
   final VoidCallback onCancelar;
+  final VoidCallback onReativar;
+  final VoidCallback onReembolso;
 
   @override
   Widget build(BuildContext context) {
@@ -389,6 +452,9 @@ class _PedidoCard extends StatelessWidget {
     final motivo = row['motivocancelamento']?.toString().trim() ?? '';
     final reembolso = parsePtBrNumber(row['valorreembolso']);
     final dataReembolso = lerDataHora(row['datareembolso']);
+    final statusAntes = row['statuscancelamento']?.toString();
+    final podeReativar = PedidoCodigos.podeReativar(status, statusAntes, reembolso);
+    final reembolsoPendente = PedidoCodigos.reembolsoPendente(status, statusAntes, reembolso);
 
     final corStatus = PedidoCodigos.statusColor(context, status);
     final formaTexto = switch (forma) {
@@ -406,6 +472,12 @@ class _PedidoCard extends StatelessWidget {
         ),
       if (acao != null)
         AppActionIconButton.avancarStatus(icon: PedidoCodigos.acaoAvancarIcon(status), tooltip: acao, onPressed: onAvancar),
+      if (reembolsoPendente) AppActionIconButton.reembolso(onPressed: onReembolso),
+      if (podeReativar)
+        AppActionIconButton.reativar(
+          tooltip: 'Reativar pedido (volta para "${PedidoCodigos.statusLabel(statusAntes)}")',
+          onPressed: onReativar,
+        ),
       if (PedidoCodigos.podeCancelar(status))
         AppActionIconButton.cancelar(
           tooltip: PedidoCodigos.cancelaComReembolso(status) ? 'Cancelar pedido com reembolso ao cliente' : 'Cancelar pedido',
@@ -445,22 +517,22 @@ class _PedidoCard extends StatelessWidget {
                           'Nº ${id is num ? id.toInt() : ''}${cliente.isEmpty ? '' : ' • $cliente'}',
                           style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: corStatus.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                            border: Border.all(color: corStatus.withValues(alpha: 0.6)),
+                        _Selo(icon: PedidoCodigos.statusIcon(status), texto: PedidoCodigos.statusLabel(status), cor: corStatus),
+                        // Cancelado: em que status estava e se falta reembolsar.
+                        if (cancelado && statusAntes != null)
+                          _Selo(
+                            icon: PedidoCodigos.statusIcon(statusAntes),
+                            texto: 'Estava em: ${PedidoCodigos.statusLabel(statusAntes)}',
+                            cor: cs.onSurfaceVariant,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(PedidoCodigos.statusIcon(status), size: 14, color: corStatus),
-                              const SizedBox(width: 4),
-                              Text(PedidoCodigos.statusLabel(status), style: t.labelSmall?.copyWith(color: corStatus, fontWeight: FontWeight.w700)),
-                            ],
+                        if (reembolsoPendente)
+                          _Selo(
+                            icon: Icons.currency_exchange_rounded,
+                            texto: 'Reembolso pendente',
+                            cor: Theme.of(context).brightness == Brightness.dark
+                                ? AppStatusColors.materiaisActionDark
+                                : AppStatusColors.materiaisActionLight,
                           ),
-                        ),
                       ],
                     ),
                     if (dataPedido != null) ...[
@@ -586,3 +658,33 @@ List<Widget> _comEspaco(List<Widget> botoes) => [
         botoes[i],
       ],
     ];
+
+/// Selo pequeno com ícone e texto (status do pedido e avisos).
+class _Selo extends StatelessWidget {
+  const _Selo({required this.icon, required this.texto, required this.cor});
+
+  final IconData icon;
+  final String texto;
+  final Color cor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: cor.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: cor),
+          const SizedBox(width: 4),
+          Text(texto, style: t.labelSmall?.copyWith(color: cor, fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+}

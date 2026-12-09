@@ -92,6 +92,7 @@ class _PedidoPageState extends State<PedidoPage> {
   String _motivoCancelamento = '';
   double? _valorReembolso;
   DateTime? _dataReembolso;
+  String? _statusCancelamento;
   String _formaEntrega = PedidoCodigos.entregaRetirada;
   String? _formaPagamento;
   int? _clienteId;
@@ -245,6 +246,7 @@ class _PedidoPageState extends State<PedidoPage> {
         _motivoCancelamento = pedido['motivocancelamento']?.toString().trim() ?? '';
         _valorReembolso = parsePtBrNumber(pedido['valorreembolso']);
         _dataReembolso = lerDataHora(pedido['datareembolso']);
+        _statusCancelamento = pedido['statuscancelamento']?.toString();
         _formaEntrega = pedido['formaentrega']?.toString() ?? PedidoCodigos.entregaRetirada;
         _formaPagamento = pedido['formapagamento']?.toString();
         _clienteId = (pedido['clienteid'] as num?)?.toInt();
@@ -1427,7 +1429,10 @@ class _PedidoPageState extends State<PedidoPage> {
                 _statusSalvo == PedidoCodigos.statusCancelado
                     ? [
                         'Pedido cancelado${_dataCancelamento == null ? '' : ' em ${formatarDataHoraBr(_dataCancelamento)}'}: somente visualização.',
+                        if (_statusCancelamento != null) 'Estava em: ${PedidoCodigos.statusLabel(_statusCancelamento)}',
                         if (_motivoCancelamento.isNotEmpty) 'Motivo: $_motivoCancelamento',
+                        if (PedidoCodigos.reembolsoPendente(_statusSalvo, _statusCancelamento, _valorReembolso))
+                          'Reembolso pendente: registre pelo ícone na lista de pedidos.',
                         if (_valorReembolso != null)
                           'Reembolso: ${formatPtBrCurrency(_valorReembolso!)}${_dataReembolso == null ? '' : ' em ${formatarDataBr(_dataReembolso!)}'}',
                       ].join('\n')

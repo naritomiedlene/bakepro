@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
+enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, reembolso, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
 
 /// Botões de ação padrão do app.
 ///
@@ -12,6 +12,8 @@ enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, delete, ing
 /// - avançar etapa (ex.: pedido pago/embalado/despachado): terciária;
 /// - voltar etapa (desfazer): neutro;
 /// - cancelar (mantém o histórico): âmbar;
+/// - reativar (cancelado volta a ficar ativo): terciária;
+/// - registrar reembolso: verde-jade;
 /// - excluir (lixeira): erro (vermelho);
 /// - ingredientes da receita: terciária (verde-azulado);
 /// - materiais da receita: âmbar;
@@ -48,6 +50,14 @@ class AppActionIconButton extends StatelessWidget {
   /// Proibido: cancela o registro (mantém o histórico, diferente de excluir).
   const AppActionIconButton.cancelar({required VoidCallback? onPressed, String tooltip = 'Cancelar'})
       : this._(_ActionKind.cancelar, icon: Icons.block_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Volta um registro cancelado a ficar ativo.
+  const AppActionIconButton.reativar({required VoidCallback? onPressed, String tooltip = 'Reativar'})
+      : this._(_ActionKind.reativar, icon: Icons.restart_alt_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Dinheiro voltando: registra o reembolso feito ao cliente.
+  const AppActionIconButton.reembolso({required VoidCallback? onPressed, String tooltip = 'Registrar reembolso'})
+      : this._(_ActionKind.reembolso, icon: Icons.currency_exchange_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// Lixeira: exclui o registro.
   const AppActionIconButton.delete({required VoidCallback? onPressed, String tooltip = 'Excluir'})
@@ -132,6 +142,11 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.edit => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
       _ActionKind.visualizar => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.avancar => (cs.tertiary, cs.tertiary.withValues(alpha: 0.22)),
+      _ActionKind.reativar => (cs.tertiary, cs.tertiary.withValues(alpha: 0.22)),
+      _ActionKind.reembolso => () {
+          final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
+          return (c, c.withValues(alpha: 0.22));
+        }(),
       _ActionKind.voltarEtapa => (cs.onSurface.withValues(alpha: 0.75), cs.onSurface.withValues(alpha: 0.10)),
       _ActionKind.cancelar => () {
           final c = isDark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight;

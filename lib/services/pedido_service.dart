@@ -75,6 +75,17 @@ class PedidoCodigos {
   /// Pago e ainda não despachado: o cancelamento devolve o dinheiro ao cliente.
   static bool cancelaComReembolso(String? c) => c == statusAguardandoEmbalar || c == statusAguardandoDespachar;
 
+  /// Cancelado com o status de antes conhecido e sem reembolso feito: pode
+  /// voltar a ser um pedido ativo, no status em que estava.
+  static bool podeReativar(String? status, String? statusCancelamento, num? valorReembolso) =>
+      status == statusCancelado &&
+      (statusCancelamento == statusAguardandoPagamento || cancelaComReembolso(statusCancelamento)) &&
+      valorReembolso == null;
+
+  /// Cancelado depois de pago e o reembolso ainda não foi registrado.
+  static bool reembolsoPendente(String? status, String? statusCancelamento, num? valorReembolso) =>
+      status == statusCancelado && cancelaComReembolso(statusCancelamento) && valorReembolso == null;
+
   /// Excluir só o pedido ainda não pago; depois, o histórico fica (cancelar).
   static bool podeExcluir(String? c) => c == null || c == statusAguardandoPagamento;
 
