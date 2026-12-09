@@ -5,6 +5,7 @@ import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/cep_service.dart';
+import 'package:bakepro/services/lalamove_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -98,6 +99,9 @@ class _PedidoPageState extends State<PedidoPage> {
   int? _clienteId;
   int? _enderecoId;
   int? _empresaDeliveryId;
+
+  /// Tipo de veículo da cotação Lalamove usada no frete (ex.: LALAGO).
+  String? _entregaServico;
   num? _taxaGravada;
   int? _empresaDeliveryGravado;
   DateTime? _dataEntrega;
@@ -252,6 +256,7 @@ class _PedidoPageState extends State<PedidoPage> {
         _clienteId = (pedido['clienteid'] as num?)?.toInt();
         _enderecoId = (pedido['clienteenderecoid'] as num?)?.toInt();
         _empresaDeliveryId = (pedido['empresadeliveryid'] as num?)?.toInt();
+        _entregaServico = pedido['entregaservico']?.toString();
         _empresaDeliveryGravado = _empresaDeliveryId;
         _taxaGravada = parsePtBrNumber(pedido['taxadelivery']);
         _dataEntrega = lerDataHora(pedido['dataentrega']);
@@ -527,6 +532,9 @@ class _PedidoPageState extends State<PedidoPage> {
 
   /// Pedido do balcão com entregador de aplicativo.
   bool get _entregadorApp => !_isDelivery && _formaEntrega == PedidoCodigos.entregaApp;
+
+  /// Entregador de app = Lalamove (integrado: cota e chama pelo app).
+  bool get _usaLalamove => _entregadorApp && LalamoveService.ehLalamove(_app?.nome);
   num get _total => _totalKits + _valorFrete;
 
   /// Taxa do app: a gravada no pedido, se o app não mudou; senão a atual.
@@ -600,6 +608,8 @@ class _PedidoPageState extends State<PedidoPage> {
         'dataenvio': dataEnvio == null ? null : gravarDataHora(dataEnvio),
         'observacao': obs.isEmpty ? null : obs,
       };
+      // Veículo da cotação Lalamove (só grava quando houve cotação).
+      if (_entregaServico != null) data['entregaservico'] = comApp && _usaLalamove ? _entregaServico : null;
 
       if (_isNovo) {
         data['datapedido'] = gravarDataHora(DateTime.now());
@@ -1084,6 +1094,10 @@ class _PedidoPageState extends State<PedidoPage> {
             const SizedBox(height: AppSpacing.sm),
             _detalheEndereco(context, endereco),
           ],
+          if (_usaLalamove) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _cotacaoLalamove(context),
+          ],
           const SizedBox(height: AppSpacing.sm),
           Align(alignment: Alignment.centerLeft, child: novoEndereco),
         ]);
@@ -1091,6 +1105,50 @@ class _PedidoPageState extends State<PedidoPage> {
     }
 
     return _card(context, icon: Icons.local_shipping_rounded, titulo: 'Entrega', children: children);
+  }
+
+  /// Botão "Cotar Lalamove" (estimativa do frete para passar ao cliente).
+  Widget _cotacaoLalamove(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        FilledButton.tonalIcon(
+          onPressed: _enderecoId == null || _salvando ? null : _cotarLalamove,
+          icon: const Icon(Icons.request_quote_rounded),
+          label: const Text('Cotar Lalamove'),
+        ),
+        Text(
+          _entregaServico == null
+              ? 'Estimativa do frete para informar ao cliente.'
+              : 'Frete cotado para ${LalamoveService.servicoLabel(_entregaServico)}. O valor final é cotado de novo ao chamar o entregador.',
+          style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _cotarLalamove() async {
+    final empresaId = _empresaId;
+    final enderecoId = _enderecoId;
+    if (empresaId == null || enderecoId == null) return;
+    final escolha = await showModalBottomSheet<CotacaoLalamove>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => _CotacaoLalamoveSheet(
+        futuro: LalamoveService.cotar(empresaId: empresaId, clienteEnderecoId: enderecoId, entregaEm: _dataEntrega),
+      ),
+    );
+    if (escolha == null || escolha.total == null || !mounted) return;
+    setState(() {
+      _frete.text = formatPtBrMoney(escolha.total!);
+      _entregaServico = escolha.servico;
+      _erro = null;
+    });
   }
 
   static String _rotuloEndereco(Map<String, dynamic> e) {
@@ -1635,6 +1693,106 @@ class _PedidoPageState extends State<PedidoPage> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Opções cotadas no Lalamove (moto, carro...); toque em "Usar no frete".
+class _CotacaoLalamoveSheet extends StatelessWidget {
+  const _CotacaoLalamoveSheet({required this.futuro});
+
+  final Future<ResultadoCotacaoLalamove> futuro;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: AppSpacing.paddingLg,
+      child: FutureBuilder<ResultadoCotacaoLalamove>(
+        future: futuro,
+        builder: (context, snap) {
+          final Widget corpo;
+          if (snap.connectionState != ConnectionState.done) {
+            corpo = const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          } else if (snap.hasError) {
+            corpo = Text(snap.error.toString(), style: t.bodyMedium?.copyWith(color: cs.error));
+          } else {
+            final r = snap.data!;
+            corpo = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  [
+                    r.agendado ? 'Cotação para a data/hora da entrega.' : 'Cotação para entrega imediata.',
+                    'É uma estimativa: ao chamar o entregador o valor é cotado de novo.',
+                    if (r.sandbox) 'Ambiente de TESTE (sandbox): valores fictícios.',
+                  ].join(' '),
+                  style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                for (final c in r.cotacoes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                        border: Border.all(color: cs.outline.withValues(alpha: 0.3)),
+                      ),
+                      child: Padding(
+                        padding: AppSpacing.paddingMd,
+                        child: Row(
+                          children: [
+                            Icon(c.servico.toUpperCase() == 'LALAGO' ? Icons.two_wheeler_rounded : Icons.directions_car_rounded, color: cs.primary),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(c.servicoLabel, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                                  Text(
+                                    c.erro ??
+                                        [
+                                          formatPtBrCurrency(c.total ?? 0),
+                                          if ((c.distanciaMetros ?? 0) > 0) '${formatPtBrMoney(c.distanciaMetros! / 1000, decimalDigits: 1)} km',
+                                        ].join(' • '),
+                                    style: t.bodyMedium?.copyWith(color: c.erro == null ? cs.onSurface : cs.error),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (c.erro == null && c.total != null)
+                              FilledButton(onPressed: () => Navigator.of(context).pop(c), child: const Text('Usar no frete')),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.request_quote_rounded, color: cs.primary),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(child: Text('Cotação Lalamove', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+                  IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded), tooltip: 'Fechar'),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              corpo,
+            ],
+          );
+        },
       ),
     );
   }

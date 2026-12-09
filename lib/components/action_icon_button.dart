@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, reembolso, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
+enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, reembolso, chamarEntregador, enviarLink, atualizar, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
 
 /// Botões de ação padrão do app.
 ///
@@ -14,6 +14,7 @@ enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, r
 /// - cancelar (mantém o histórico): âmbar;
 /// - reativar (cancelado volta a ficar ativo): terciária;
 /// - registrar reembolso: verde-jade;
+/// - chamar entregador: terciária; enviar link: verde-jade; atualizar: neutro;
 /// - excluir (lixeira): erro (vermelho);
 /// - ingredientes da receita: terciária (verde-azulado);
 /// - materiais da receita: âmbar;
@@ -58,6 +59,18 @@ class AppActionIconButton extends StatelessWidget {
   /// Dinheiro voltando: registra o reembolso feito ao cliente.
   const AppActionIconButton.reembolso({required VoidCallback? onPressed, String tooltip = 'Registrar reembolso'})
       : this._(_ActionKind.reembolso, icon: Icons.currency_exchange_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Motoboy: chama o entregador do app de entrega integrado (ex.: Lalamove).
+  const AppActionIconButton.chamarEntregador({required VoidCallback? onPressed, String tooltip = 'Chamar entregador'})
+      : this._(_ActionKind.chamarEntregador, icon: Icons.delivery_dining_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Envia ao cliente o link (ex.: acompanhamento da entrega) pelo WhatsApp.
+  const AppActionIconButton.enviarLink({required VoidCallback? onPressed, String tooltip = 'Enviar link ao cliente'})
+      : this._(_ActionKind.enviarLink, icon: Icons.send_to_mobile_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Setas em círculo: atualiza a situação do registro (ex.: entrega).
+  const AppActionIconButton.atualizar({required VoidCallback? onPressed, String tooltip = 'Atualizar'})
+      : this._(_ActionKind.atualizar, icon: Icons.sync_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// Lixeira: exclui o registro.
   const AppActionIconButton.delete({required VoidCallback? onPressed, String tooltip = 'Excluir'})
@@ -142,6 +155,12 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.edit => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
       _ActionKind.visualizar => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.avancar => (cs.tertiary, cs.tertiary.withValues(alpha: 0.22)),
+      _ActionKind.chamarEntregador => (cs.tertiary, cs.tertiary.withValues(alpha: 0.22)),
+      _ActionKind.enviarLink => () {
+          final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
+          return (c, c.withValues(alpha: 0.22));
+        }(),
+      _ActionKind.atualizar => (cs.onSurface.withValues(alpha: 0.75), cs.onSurface.withValues(alpha: 0.10)),
       _ActionKind.reativar => (cs.tertiary, cs.tertiary.withValues(alpha: 0.22)),
       _ActionKind.reembolso => () {
           final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
