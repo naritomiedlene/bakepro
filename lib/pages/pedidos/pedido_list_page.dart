@@ -1,7 +1,10 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
+import 'package:bakepro/components/count_badge.dart';
+import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
+import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -104,6 +107,109 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     mostrarRegistroEditado();
   }
 
+  /// Botão do card: passa o pedido para o próximo status do fluxo.
+  Future<void> _avancar(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    final atual = row['status']?.toString();
+    final proximo = PedidoCodigos.proximoStatus(atual);
+    if (id is! num || proximo == null) return;
+    final acao = PedidoCodigos.acaoAvancarLabel(atual)!;
+    final pago = atual == PedidoCodigos.statusAguardandoPagamento;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$acao?'),
+        content: Text(
+          'O pedido nº ${id.toInt()} passa para "${PedidoCodigos.statusLabel(proximo)}".'
+          '${pago ? '\n\nDepois de pago, o pedido não poderá mais ser editado, só visualizado.' : ''}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Confirmar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _gravarStatus(
+      id.toInt(),
+      {
+        'status': proximo,
+        // Despachado: guarda a data/hora do envio (como na tela do pedido).
+        if (proximo == PedidoCodigos.statusDespachado) 'dataenvio': gravarDataHora(DateTime.now()),
+      },
+      'Pedido nº ${id.toInt()}: ${PedidoCodigos.statusLabel(proximo)}.',
+    );
+  }
+
+  /// Grava a mudança de status (e campos extras) e recarrega a lista.
+  Future<bool> _gravarStatus(int id, Map<String, dynamic> dados, String mensagem) async {
+    try {
+      await SupabaseService.update('pedido', dados, filters: {'pedidoid': id});
+      if (!mounted) return true;
+      marcarRegistroEditado(id);
+      await _load(silent: true);
+      mostrarRegistroEditado();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensagem)));
+      return true;
+    } catch (e) {
+      debugPrint('Pedidos: mudar status falhou: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível mudar o status do pedido.')));
+      }
+      return false;
+    }
+  }
+
+  /// Desfaz um avanço feito por engano: volta para a etapa anterior.
+  Future<void> _voltarEtapa(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    final atual = row['status']?.toString();
+    final anterior = PedidoCodigos.statusAnterior(atual);
+    if (id is! num || anterior == null) return;
+    final volta = anterior == PedidoCodigos.statusAguardandoPagamento;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Voltar etapa?'),
+        content: Text(
+          'O pedido nº ${id.toInt()} volta de "${PedidoCodigos.statusLabel(atual)}" para "${PedidoCodigos.statusLabel(anterior)}".'
+          '${volta ? '\n\nO pedido volta a ser editável.' : ''}'
+          '${atual == PedidoCodigos.statusDespachado ? '\n\nA data de envio registrada será apagada.' : ''}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Não')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Voltar etapa')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _gravarStatus(
+      id.toInt(),
+      {'status': anterior, if (atual == PedidoCodigos.statusDespachado) 'dataenvio': null},
+      'Pedido nº ${id.toInt()}: ${PedidoCodigos.statusLabel(anterior)}.',
+    );
+  }
+
+  /// Cancela o pedido: motivo sempre; se já pago, valor e data do reembolso.
+  Future<void> _cancelar(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    final status = row['status']?.toString();
+    if (id is! num || !PedidoCodigos.podeCancelar(status)) return;
+    final r = await mostrarCancelarPedido(context, pedidoId: id.toInt(), status: status, totalPedido: _totalDoPedido(row).toDouble());
+    if (r == null || !mounted) return;
+    await _gravarStatus(
+      id.toInt(),
+      {
+        'status': PedidoCodigos.statusCancelado,
+        'datacancelamento': gravarDataHora(DateTime.now()),
+        'motivocancelamento': r.motivo,
+        'valorreembolso': r.valorReembolso,
+        'datareembolso': r.dataReembolso == null ? null : gravarDataHora(r.dataReembolso!),
+      },
+      'Pedido nº ${id.toInt()} cancelado.',
+    );
+  }
+
   Future<void> _excluir(Map<String, dynamic> row) async {
     final cs = Theme.of(context).colorScheme;
     final id = row['pedidoid'];
@@ -133,28 +239,30 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     }
   }
 
-  Widget _filtros(BuildContext context) {
-    Widget chip(String label, String? valor) {
-      final sel = _filtroStatus == valor;
-      return Padding(
-        padding: const EdgeInsets.only(right: AppSpacing.xs),
-        child: ChoiceChip(
-          label: Text('$label (${_contar(valor)})'),
-          selected: sel,
-          onSelected: (_) => setState(() => _filtroStatus = valor),
-        ),
-      );
-    }
+  /// Filtro de status em combobox; cada opção mostra quantos pedidos tem, e
+  /// ao lado fica a quantidade do filtro escolhido.
+  static const _emAndamento = '';
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          chip('Em andamento', null),
-          for (final s in PedidoCodigos.statusFluxo) chip(PedidoCodigos.statusLabel(s), s),
-          chip('Todos', _todos),
-        ],
-      ),
+  Widget _filtros(BuildContext context) {
+    String rotulo(String label, String? valor) => '$label (${_contar(valor)})';
+    final campo = SearchableSelectField<String>(
+      options: [
+        SearchableOption(value: _emAndamento, label: rotulo('Em andamento', null)),
+        for (final st in PedidoCodigos.statusFluxo) SearchableOption(value: st, label: rotulo(PedidoCodigos.statusLabel(st), st)),
+        SearchableOption(value: _todos, label: rotulo('Todos', _todos)),
+      ],
+      value: _filtroStatus ?? _emAndamento,
+      onChanged: (v) => setState(() => _filtroStatus = v == _emAndamento ? null : v),
+      decoration: const InputDecoration(labelText: 'Status'),
+    );
+    final n = _filtrados.length;
+    return Row(
+      children: [
+        // Até 320px no computador; no celular encolhe para caber o contador ao lado.
+        Flexible(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 320), child: campo)),
+        const SizedBox(width: AppSpacing.sm),
+        CountBadge(n == 1 ? '1 pedido' : '$n pedidos'),
+      ],
     );
   }
 
@@ -221,6 +329,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   destaque: registroEmDestaque(row['pedidoid']),
                                   onOpen: _abrir,
                                   onDelete: () => _excluir(row),
+                                  onAvancar: () => _avancar(row),
+                                  onVoltar: () => _voltarEtapa(row),
+                                  onCancelar: () => _cancelar(row),
                                 );
                               },
                             ),
@@ -241,6 +352,9 @@ class _PedidoCard extends StatelessWidget {
     required this.destaque,
     required this.onOpen,
     required this.onDelete,
+    required this.onAvancar,
+    required this.onVoltar,
+    required this.onCancelar,
   });
 
   final Map<String, dynamic> row;
@@ -249,6 +363,9 @@ class _PedidoCard extends StatelessWidget {
   final bool destaque;
   final void Function(int id) onOpen;
   final VoidCallback onDelete;
+  final VoidCallback onAvancar;
+  final VoidCallback onVoltar;
+  final VoidCallback onCancelar;
 
   @override
   Widget build(BuildContext context) {
@@ -261,14 +378,17 @@ class _PedidoCard extends StatelessWidget {
     final app = (((row['empresadelivery'] as Map?)?['delivery'] as Map?)?['nome'] ?? '').toString().trim();
     final codigo = row['codigoexterno']?.toString().trim() ?? '';
     final entrega = lerDataHora(row['dataentrega']);
+    final dataPedido = lerDataHora(row['datapedido']);
+    final acao = PedidoCodigos.acaoAvancarLabel(status);
+    final editavel = PedidoCodigos.podeEditar(status);
 
-    num totalKits = 0;
-    for (final k in (row['pedidokit'] as List? ?? const [])) {
-      if (k is! Map) continue;
-      totalKits += (parsePtBrNumber(k['quantidade']) ?? 0) * (parsePtBrNumber(k['precounitario']) ?? 0);
-    }
-    final frete = parsePtBrNumber(row['valorfrete']) ?? 0;
-    final totalPedido = totalKits + frete;
+    final totalPedido = _totalDoPedido(row);
+    final anterior = PedidoCodigos.statusAnterior(status);
+    final cancelado = status == PedidoCodigos.statusCancelado;
+    final dataCancelamento = lerDataHora(row['datacancelamento']);
+    final motivo = row['motivocancelamento']?.toString().trim() ?? '';
+    final reembolso = parsePtBrNumber(row['valorreembolso']);
+    final dataReembolso = lerDataHora(row['datareembolso']);
 
     final corStatus = PedidoCodigos.statusColor(context, status);
     final formaTexto = switch (forma) {
@@ -276,6 +396,30 @@ class _PedidoCard extends StatelessWidget {
       PedidoCodigos.entregaApp => app.isEmpty ? 'Entregador de app' : 'Entregador $app',
       _ => PedidoCodigos.entregaLabel(forma),
     };
+
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+    final fluxo = <Widget>[
+      if (anterior != null)
+        AppActionIconButton.voltarEtapa(
+          tooltip: 'Voltar para "${PedidoCodigos.statusLabel(anterior)}" (desfazer)',
+          onPressed: onVoltar,
+        ),
+      if (acao != null)
+        AppActionIconButton.avancarStatus(icon: PedidoCodigos.acaoAvancarIcon(status), tooltip: acao, onPressed: onAvancar),
+      if (PedidoCodigos.podeCancelar(status))
+        AppActionIconButton.cancelar(
+          tooltip: PedidoCodigos.cancelaComReembolso(status) ? 'Cancelar pedido com reembolso ao cliente' : 'Cancelar pedido',
+          onPressed: onCancelar,
+        ),
+    ];
+    final registro = <Widget>[
+      // Lápis enquanto não pago; depois, olho (só visualização).
+      editavel
+          ? AppActionIconButton.edit(onPressed: id is num ? () => onOpen(id.toInt()) : null)
+          : AppActionIconButton.visualizar(onPressed: id is num ? () => onOpen(id.toInt()) : null),
+      // Lixeira só antes do pagamento; depois, cancelar mantém o histórico.
+      if (PedidoCodigos.podeExcluir(status)) AppActionIconButton.delete(onPressed: onDelete),
+    ];
 
     return InkWell(
       onTap: id is num ? () => onOpen(id.toInt()) : null,
@@ -319,23 +463,41 @@ class _PedidoCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
+                    if (dataPedido != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Pedido em ${formatarDataHoraBr(dataPedido)}',
+                        style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.xs),
+                    // Uma linha: entrega, valor e o ícone da próxima ação (dica no hover).
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(PedidoCodigos.entregaIcon(forma), size: 16, color: cs.onSurfaceVariant),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            [formaTexto, if (entrega != null) formatarDataHoraBr(entrega)].join(' • '),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                          ),
+                        _Chip(
+                          icon: PedidoCodigos.entregaIcon(forma),
+                          texto: [formaTexto, if (entrega != null) formatarDataHoraBr(entrega)].join(' • '),
                         ),
+                        _Chip(icon: Icons.payments_rounded, texto: formatPtBrCurrency(totalPedido), forte: true),
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(formatPtBrCurrency(totalPedido), style: t.bodySmall?.copyWith(color: cs.onSurface, fontWeight: FontWeight.w600)),
+                    if (cancelado && (dataCancelamento != null || motivo.isNotEmpty || reembolso != null)) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        [
+                          if (dataCancelamento != null) 'Cancelado em ${formatarDataHoraBr(dataCancelamento)}',
+                          if (reembolso != null)
+                            'Reembolso ${formatPtBrCurrency(reembolso)}${dataReembolso == null ? '' : ' em ${formatarDataBr(dataReembolso)}'}',
+                          if (motivo.isNotEmpty) 'Motivo: $motivo',
+                        ].join(' • '),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -343,9 +505,19 @@ class _PedidoCard extends StatelessWidget {
                 posicao: posicao,
                 total: total,
                 acoes: [
-                  AppActionIconButton.delete(onPressed: onDelete),
-                  const SizedBox(width: 4),
-                  Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                  // Ícones do fluxo ao lado do lápis; no celular, numa linha
+                  // acima do lápis/lixeira para não espremer o card.
+                  if (estreito && fluxo.isNotEmpty)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Row(mainAxisSize: MainAxisSize.min, children: _comEspaco(fluxo)),
+                        const SizedBox(height: 4),
+                        Row(mainAxisSize: MainAxisSize.min, children: _comEspaco(registro)),
+                      ],
+                    )
+                  else
+                    ..._comEspaco([...fluxo, ...registro]),
                 ],
               ),
             ],
@@ -355,3 +527,62 @@ class _PedidoCard extends StatelessWidget {
     );
   }
 }
+
+/// Etiqueta de uma linha do card do pedido (entrega, valor).
+class _Chip extends StatelessWidget {
+  const _Chip({required this.icon, required this.texto, this.forte = false});
+
+  final IconData icon;
+  final String texto;
+  final bool forte;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.18)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: cs.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              texto,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.bodySmall?.copyWith(
+                color: forte ? cs.onSurface : cs.onSurfaceVariant,
+                fontWeight: forte ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Total do pedido: kits (quantidade × preço) + frete.
+num _totalDoPedido(Map<String, dynamic> row) {
+  num totalKits = 0;
+  for (final k in (row['pedidokit'] as List? ?? const [])) {
+    if (k is! Map) continue;
+    totalKits += (parsePtBrNumber(k['quantidade']) ?? 0) * (parsePtBrNumber(k['precounitario']) ?? 0);
+  }
+  return totalKits + (parsePtBrNumber(row['valorfrete']) ?? 0);
+}
+
+/// Botões lado a lado com 4px entre eles.
+List<Widget> _comEspaco(List<Widget> botoes) => [
+      for (var i = 0; i < botoes.length; i++) ...[
+        if (i > 0) const SizedBox(width: 4),
+        botoes[i],
+      ],
+    ];

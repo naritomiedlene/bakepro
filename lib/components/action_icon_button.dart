@@ -1,13 +1,17 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
+enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
 
 /// Botões de ação padrão do app.
 ///
 /// Look and feel definido na tela de edição de Kit: botão quadrado com cantos
 /// arredondados e fundo suave. Cada ação tem sua cor:
 /// - editar (lápis): primária (terracota);
+/// - visualizar (olho): secundária;
+/// - avançar etapa (ex.: pedido pago/embalado/despachado): terciária;
+/// - voltar etapa (desfazer): neutro;
+/// - cancelar (mantém o histórico): âmbar;
 /// - excluir (lixeira): erro (vermelho);
 /// - ingredientes da receita: terciária (verde-azulado);
 /// - materiais da receita: âmbar;
@@ -27,6 +31,23 @@ class AppActionIconButton extends StatelessWidget {
   /// Lápis: abre a edição do registro.
   const AppActionIconButton.edit({required VoidCallback? onPressed, String tooltip = 'Editar'})
       : this._(_ActionKind.edit, icon: Icons.edit_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Olho: abre o registro só para consulta (edição bloqueada).
+  const AppActionIconButton.visualizar({required VoidCallback? onPressed, String tooltip = 'Visualizar'})
+      : this._(_ActionKind.visualizar, icon: Icons.visibility_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Registra a próxima etapa do registro (ex.: pedido pago, embalado,
+  /// despachado). Ícone conforme a etapa; [tooltip] explica a ação.
+  const AppActionIconButton.avancarStatus({required IconData icon, required String tooltip, required VoidCallback? onPressed})
+      : this._(_ActionKind.avancar, icon: icon, tooltip: tooltip, onPressed: onPressed);
+
+  /// Seta de desfazer: volta o registro para a etapa anterior.
+  const AppActionIconButton.voltarEtapa({required VoidCallback? onPressed, required String tooltip})
+      : this._(_ActionKind.voltarEtapa, icon: Icons.undo_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Proibido: cancela o registro (mantém o histórico, diferente de excluir).
+  const AppActionIconButton.cancelar({required VoidCallback? onPressed, String tooltip = 'Cancelar'})
+      : this._(_ActionKind.cancelar, icon: Icons.block_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// Lixeira: exclui o registro.
   const AppActionIconButton.delete({required VoidCallback? onPressed, String tooltip = 'Excluir'})
@@ -109,6 +130,13 @@ class AppActionIconButton extends StatelessWidget {
 
     final (Color fg, Color bg) = switch (_kind) {
       _ActionKind.edit => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
+      _ActionKind.visualizar => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
+      _ActionKind.avancar => (cs.tertiary, cs.tertiary.withValues(alpha: 0.22)),
+      _ActionKind.voltarEtapa => (cs.onSurface.withValues(alpha: 0.75), cs.onSurface.withValues(alpha: 0.10)),
+      _ActionKind.cancelar => () {
+          final c = isDark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight;
+          return (c, c.withValues(alpha: 0.20));
+        }(),
       _ActionKind.delete => (cs.error, cs.errorContainer.withValues(alpha: 0.65)),
       // Sem tertiary/secondaryContainer no tema: fundo = a própria cor, translúcida.
       _ActionKind.ingredientes => (cs.tertiary, cs.tertiary.withValues(alpha: 0.20)),

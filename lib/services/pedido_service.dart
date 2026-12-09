@@ -37,6 +37,50 @@ class PedidoCodigos {
     statusCancelado,
   ];
 
+  /// Próximo status do fluxo pelo botão da lista (null = não avança):
+  /// Aguardando pagamento → embalar → despachar → Despachado.
+  static String? proximoStatus(String? c) => switch (c) {
+        statusAguardandoPagamento => statusAguardandoEmbalar,
+        statusAguardandoEmbalar => statusAguardandoDespachar,
+        statusAguardandoDespachar => statusDespachado,
+        _ => null,
+      };
+
+  /// Dica (hover) do ícone que avança o pedido a partir do status [c].
+  static String? acaoAvancarLabel(String? c) => switch (c) {
+        statusAguardandoPagamento => 'Sinalizar como pagamento confirmado',
+        statusAguardandoEmbalar => 'Sinalizar como embalado',
+        statusAguardandoDespachar => 'Sinalizar como despachado',
+        _ => null,
+      };
+
+  static IconData acaoAvancarIcon(String? c) => switch (c) {
+        statusAguardandoPagamento => Icons.price_check_rounded,
+        statusAguardandoEmbalar => Icons.inventory_2_rounded,
+        _ => Icons.local_shipping_rounded,
+      };
+
+  /// Etapa anterior, para desfazer um avanço por engano (null = não volta).
+  static String? statusAnterior(String? c) => switch (c) {
+        statusAguardandoEmbalar => statusAguardandoPagamento,
+        statusAguardandoDespachar => statusAguardandoEmbalar,
+        statusDespachado => statusAguardandoDespachar,
+        _ => null,
+      };
+
+  /// Cancela enquanto não despachou (depois do despacho, não cancela mais).
+  static bool podeCancelar(String? c) =>
+      c == statusAguardandoPagamento || c == statusAguardandoEmbalar || c == statusAguardandoDespachar;
+
+  /// Pago e ainda não despachado: o cancelamento devolve o dinheiro ao cliente.
+  static bool cancelaComReembolso(String? c) => c == statusAguardandoEmbalar || c == statusAguardandoDespachar;
+
+  /// Excluir só o pedido ainda não pago; depois, o histórico fica (cancelar).
+  static bool podeExcluir(String? c) => c == null || c == statusAguardandoPagamento;
+
+  /// Só o pedido ainda não pago pode ser editado; depois, só visualização.
+  static bool podeEditar(String? status) => status == null || status == statusAguardandoPagamento;
+
   static String tipoLabel(String? c) => switch (c) {
         tipoBalcao => 'Balcão / WhatsApp',
         tipoDelivery => 'Delivery',
@@ -102,6 +146,9 @@ class PedidoCodigos {
 final ValueNotifier<int> pedidosAlterados = ValueNotifier<int>(0);
 
 /// Data/hora no formato dd/mm/aaaa hh:mm (vazio se nulo).
+/// dd/mm/aaaa (sem hora).
+String formatarDataBr(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
 String formatarDataHoraBr(DateTime? d) {
   if (d == null) return '';
   String two(int v) => v.toString().padLeft(2, '0');

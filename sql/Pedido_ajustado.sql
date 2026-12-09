@@ -123,7 +123,11 @@ CREATE TABLE Pedido
 	empresaDeliveryId bigint NULL,
 	codigoExterno varchar(30) NULL,
 	taxaDelivery decimal(5,2) NULL,
-	formaPagamento char(1) NULL
+	formaPagamento char(1) NULL,
+	dataCancelamento timestamp NULL,
+	motivoCancelamento varchar(300) NULL,
+	valorReembolso decimal(12,2) NULL,
+	dataReembolso timestamp NULL
 );
 
 CREATE TABLE PedidoKit

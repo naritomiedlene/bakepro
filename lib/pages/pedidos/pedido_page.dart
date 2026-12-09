@@ -19,6 +19,9 @@ import 'package:provider/provider.dart';
 /// Nome do cliente genérico usado nos pedidos de aplicativo (Delivery).
 const String kNomeClienteAplicativo = 'Cliente de aplicativo';
 
+/// Fundo dos cards de informação do rodapé (tipo, pagamento, kits): azul-ardósia do app.
+const Color _kCorInfo = AppStatusColors.categoriaBackground;
+
 /// Um kit do pedido (linha de `pedidokit`).
 class _ItemPedido {
   _ItemPedido({this.id, this.kitId, String quantidade = '1', String preco = '', this.precoManual = false})
@@ -76,11 +79,19 @@ class _PedidoPageState extends State<PedidoPage> {
   String? _erro;
 
   /// Aviso de "salvo" na barra de baixo (some ao alterar algo).
-  String? _sucesso;
 
   // Dados do pedido.
   String _tipo = PedidoCodigos.tipoBalcao;
   String _status = PedidoCodigos.statusAguardandoPagamento;
+
+  /// Status gravado no banco: pedido já pago fica só para visualização.
+  String? _statusSalvo;
+
+  /// Dados do cancelamento (pedido cancelado), para o aviso no alto.
+  DateTime? _dataCancelamento;
+  String _motivoCancelamento = '';
+  double? _valorReembolso;
+  DateTime? _dataReembolso;
   String _formaEntrega = PedidoCodigos.entregaRetirada;
   String? _formaPagamento;
   int? _clienteId;
@@ -102,6 +113,7 @@ class _PedidoPageState extends State<PedidoPage> {
   List<Map<String, dynamic>> _enderecos = const [];
   bool _carregandoEnderecos = false;
   Map<int, String> _kitNomes = const {};
+  Map<int, String> _kitDescricoes = const {};
   Set<int> _kitsAtivos = const {};
   Map<int, Map<String, KitPrecoPraticado>> _precos = const {};
   List<_AppDelivery> _apps = const [];
@@ -112,6 +124,9 @@ class _PedidoPageState extends State<PedidoPage> {
 
   bool get _isNovo => _pedidoId == null;
   bool get _isDelivery => _tipo == PedidoCodigos.tipoDelivery;
+
+  /// Pagamento confirmado (ou etapa seguinte): não edita mais, só visualiza.
+  bool get _somenteLeitura => !_isNovo && !PedidoCodigos.podeEditar(_statusSalvo);
 
   @override
   void initState() {
@@ -179,8 +194,9 @@ class _PedidoPageState extends State<PedidoPage> {
       _empresaId = empresaId;
 
       final results = await Future.wait([
-        SupabaseService.select('cliente', select: 'clienteid,nome,dddcel,cel', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 5000),
-        SupabaseService.select('kit', select: 'kitid,nome,status', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 1000),
+        SupabaseService.select('cliente',
+            select: 'clienteid,nome,dddcel,cel', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 5000),
+        SupabaseService.select('kit', select: 'kitid,nome,descricao,status', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 1000),
         SupabaseConfig.client
             .from('empresadelivery')
             .select('empresadeliveryid,deliveryid,taxadelivery,status,delivery:deliveryid(nome,status)')
@@ -209,7 +225,14 @@ class _PedidoPageState extends State<PedidoPage> {
       if (!mounted) return;
       _clientes = List<Map<String, dynamic>>.from(results[0] as List);
       _kitNomes = {for (final k in kits) (k['kitid'] as num).toInt(): (k['nome'] ?? '').toString()};
-      _kitsAtivos = {for (final k in kits) if (k['status']?.toString().toUpperCase() == 'A') (k['kitid'] as num).toInt()};
+      _kitDescricoes = {
+        for (final k in kits)
+          if ((k['descricao']?.toString().trim() ?? '').isNotEmpty) (k['kitid'] as num).toInt(): k['descricao'].toString().trim(),
+      };
+      _kitsAtivos = {
+        for (final k in kits)
+          if (k['status']?.toString().toUpperCase() == 'A') (k['kitid'] as num).toInt()
+      };
       _precos = precos;
       _apps = apps;
       _area = area;
@@ -217,6 +240,11 @@ class _PedidoPageState extends State<PedidoPage> {
       if (pedido != null) {
         _tipo = pedido['tipopedido']?.toString() ?? PedidoCodigos.tipoBalcao;
         _status = pedido['status']?.toString() ?? PedidoCodigos.statusAguardandoPagamento;
+        _statusSalvo = _status;
+        _dataCancelamento = lerDataHora(pedido['datacancelamento']);
+        _motivoCancelamento = pedido['motivocancelamento']?.toString().trim() ?? '';
+        _valorReembolso = parsePtBrNumber(pedido['valorreembolso']);
+        _dataReembolso = lerDataHora(pedido['datareembolso']);
         _formaEntrega = pedido['formaentrega']?.toString() ?? PedidoCodigos.entregaRetirada;
         _formaPagamento = pedido['formapagamento']?.toString();
         _clienteId = (pedido['clienteid'] as num?)?.toInt();
@@ -341,9 +369,8 @@ class _PedidoPageState extends State<PedidoPage> {
     if (_clienteId != null) _carregarEnderecos();
   }
 
-  Map<String, dynamic>? get _clienteAplicativo => _clientes
-      .where((c) => semAcentoMinusculo(c['nome']?.toString() ?? '') == semAcentoMinusculo(kNomeClienteAplicativo))
-      .firstOrNull;
+  Map<String, dynamic>? get _clienteAplicativo =>
+      _clientes.where((c) => semAcentoMinusculo(c['nome']?.toString() ?? '') == semAcentoMinusculo(kNomeClienteAplicativo)).firstOrNull;
 
   Future<void> _criarClienteAplicativo() async {
     final empresaId = _empresaId;
@@ -418,7 +445,10 @@ class _PedidoPageState extends State<PedidoPage> {
     );
     if (ok != true || !mounted) return;
     await _carregarEnderecos();
-    final novo = _enderecos.map((e) => (e['clienteenderecoid'] as num).toInt()).where((id) => !antes.contains(id)).fold<int?>(null, (a, b) => a == null || b > a ? b : a);
+    final novo = _enderecos
+        .map((e) => (e['clienteenderecoid'] as num).toInt())
+        .where((id) => !antes.contains(id))
+        .fold<int?>(null, (a, b) => a == null || b > a ? b : a);
     if (novo != null && mounted) setState(() => _enderecoId = novo);
   }
 
@@ -490,6 +520,7 @@ class _PedidoPageState extends State<PedidoPage> {
   // ----------------------------------------------------------- Totais
 
   num get _totalKits => _itens.fold<num>(0, (s, i) => s + i.subtotal);
+  num get _qtdKits => _itens.where((i) => i.kitId != null).fold<num>(0, (s, i) => s + i.qtd);
   num get _valorFrete => !_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega) ? (parsePtBrNumber(_frete.text) ?? 0) : 0;
 
   /// Pedido do balcão com entregador de aplicativo.
@@ -597,11 +628,14 @@ class _PedidoPageState extends State<PedidoPage> {
           await SupabaseService.update('pedidokit', linha, filters: {'pedidokitid': i.id});
         }
       }
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      setState(() => _sucesso = 'Pedido nº $pedidoId salvo.');
+      // Lista recarrega; volta para ela com o aviso de salvo.
       pedidosAlterados.value++;
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text('Pedido nº $pedidoId salvo.')));
+      _fechar();
+      return;
     } catch (e) {
       debugPrint('Pedido: salvar falhou: $e');
       _falhar('Não foi possível salvar o pedido. Tente novamente.');
@@ -625,7 +659,10 @@ class _PedidoPageState extends State<PedidoPage> {
       );
       if (sair != true) return;
     }
-    if (!mounted) return;
+    if (mounted) _fechar();
+  }
+
+  void _fechar() {
     if (context.canPop()) {
       context.pop();
     } else {
@@ -725,14 +762,27 @@ class _PedidoPageState extends State<PedidoPage> {
                 _aplicarPrecosSugeridos();
               }),
     );
-    final status = SearchableSelectField<String>(
-      options: [for (final s in PedidoCodigos.statusFluxo) SearchableOption(value: s, label: PedidoCodigos.statusLabel(s))],
-      value: _status,
-      onChanged: (v) => setState(() {
-        _status = v;
-        _erro = null;
-      }),
-      decoration: const InputDecoration(labelText: 'Status *'),
+    // Status só exibido: muda pelos ícones da lista (pago, embalado,
+    // despachado, voltar etapa, cancelar).
+    final corStatus = PedidoCodigos.statusColor(context, _status);
+    final status = Tooltip(
+      message: 'O status muda pelos ícones da lista de pedidos.',
+      child: InputDecorator(
+        decoration: const InputDecoration(labelText: 'Status'),
+        child: Row(
+          children: [
+            Icon(PedidoCodigos.statusIcon(_status), size: 18, color: corStatus),
+            const SizedBox(width: AppSpacing.xs),
+            Flexible(
+              child: Text(
+                PedidoCodigos.statusLabel(_status),
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: corStatus, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
     final dataEntrega = InkWell(
       onTap: _salvando ? null : _escolherDataEntrega,
@@ -1024,7 +1074,10 @@ class _PedidoPageState extends State<PedidoPage> {
               inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
               decoration: const InputDecoration(labelText: 'Frete cobrado (R\$)', hintText: '0,00'),
             ),
-          ], flex: const [3, 1]),
+          ], flex: const [
+            3,
+            1
+          ]),
           if (endereco != null) ...[
             const SizedBox(height: AppSpacing.sm),
             _detalheEndereco(context, endereco),
@@ -1061,15 +1114,17 @@ class _PedidoPageState extends State<PedidoPage> {
     final cep = CepService.formatar(e['cep']?.toString() ?? '');
 
     // Entregador de app não depende da nossa área de entrega: sem aviso de raio/cidade.
-    final (String, Color)? aviso = _entregadorApp ? null : switch (situacao) {
-      SituacaoEntrega.foraDaCidade => ('Fora da área de entrega (atendemos: ${_area.descricao}).', cs.error),
-      SituacaoEntrega.foraDoRaio => (distancia == null ? 'Fora do raio de entrega.' : _area.mensagemForaDoRaio(distancia), cs.error),
-      SituacaoEntrega.distanciaNaoVerificada => (
-          'Distância não verificada (endereço sem localização no mapa).',
-          Theme.of(context).brightness == Brightness.dark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
-        ),
-      _ => null,
-    };
+    final (String, Color)? aviso = _entregadorApp
+        ? null
+        : switch (situacao) {
+            SituacaoEntrega.foraDaCidade => ('Fora da área de entrega (atendemos: ${_area.descricao}).', cs.error),
+            SituacaoEntrega.foraDoRaio => (distancia == null ? 'Fora do raio de entrega.' : _area.mensagemForaDoRaio(distancia), cs.error),
+            SituacaoEntrega.distanciaNaoVerificada => (
+                'Distância não verificada (endereço sem localização no mapa).',
+                Theme.of(context).brightness == Brightness.dark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
+              ),
+            _ => null,
+          };
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1129,9 +1184,7 @@ class _PedidoPageState extends State<PedidoPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Text(
-              _formaPagamento == null
-                  ? 'Escolha PIX ou Cartão no alto para adicionar kits.'
-                  : 'Escolha o aplicativo para adicionar kits.',
+              _formaPagamento == null ? 'Escolha PIX ou Cartão no alto para adicionar kits.' : 'Escolha o aplicativo para adicionar kits.',
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
@@ -1147,6 +1200,7 @@ class _PedidoPageState extends State<PedidoPage> {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final sugerido = _precoSugerido(item.kitId);
+    final descricao = item.kitId == null ? null : _kitDescricoes[item.kitId];
     final diferente = item.kitId != null && sugerido != null && (item.valor - sugerido).abs() > 0.004;
 
     final kit = SearchableSelectField<int>(
@@ -1231,6 +1285,24 @@ class _PedidoPageState extends State<PedidoPage> {
                         Expanded(flex: 2, child: preco),
                       ],
                     ),
+              if (descricao != null) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.notes_rounded, size: 16, color: cs.onSurfaceVariant),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        descricao,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 4),
               Row(
                 children: [
@@ -1289,24 +1361,94 @@ class _PedidoPageState extends State<PedidoPage> {
     );
   }
 
+  /// Card pequeno do rodapé (texto branco sobre [fundo]); [borda] destaca totais.
+  Widget _cardResumo(
+    BuildContext context, {
+    required IconData icon,
+    required String rotulo,
+    required String valor,
+    required Color fundo,
+    Color? borda,
+    bool encolhe = true,
+  }) {
+    final t = Theme.of(context).textTheme;
+    const texto = AppStatusColors.onCalculatedValue;
+    final textos = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(rotulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.labelSmall?.copyWith(color: texto.withValues(alpha: 0.85))),
+        Text(
+          valor,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: texto),
+        ),
+      ],
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fundo,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: borda == null ? null : Border.all(color: borda, width: AppStatusColors.totalCalculadoBorderWidth),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: texto, size: 22),
+            const SizedBox(width: AppSpacing.sm),
+            // Sem Flexible quando o card não encolhe (largura livre na linha).
+            encolhe ? Flexible(child: textos) : textos,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _avisoSomenteLeitura(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.secondary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: cs.secondary.withValues(alpha: 0.45)),
+      ),
+      child: Padding(
+        padding: AppSpacing.paddingMd,
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline_rounded, color: cs.secondary),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                _statusSalvo == PedidoCodigos.statusCancelado
+                    ? [
+                        'Pedido cancelado${_dataCancelamento == null ? '' : ' em ${formatarDataHoraBr(_dataCancelamento)}'}: somente visualização.',
+                        if (_motivoCancelamento.isNotEmpty) 'Motivo: $_motivoCancelamento',
+                        if (_valorReembolso != null)
+                          'Reembolso: ${formatPtBrCurrency(_valorReembolso!)}${_dataReembolso == null ? '' : ' em ${formatarDataBr(_dataReembolso!)}'}',
+                      ].join('\n')
+                    : 'Pedido com pagamento confirmado (${PedidoCodigos.statusLabel(_statusSalvo)}): somente visualização. '
+                        'O status muda pelos ícones da lista de pedidos.',
+                style: t.bodyMedium?.copyWith(color: cs.onSurface),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _barraSalvar(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final podeSalvar = !_salvando && (_isNovo || _alterado);
-    final sucesso = _alterado ? null : _sucesso;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (sucesso != null && _erro == null) ...[
-          Row(
-            children: [
-              Icon(Icons.check_circle_rounded, size: 18, color: cs.tertiary),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(child: Text(sucesso, style: t.bodyMedium?.copyWith(color: cs.tertiary, fontWeight: FontWeight.w600))),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-        ],
         if (_erro != null) ...[
           DecoratedBox(
             decoration: BoxDecoration(
@@ -1327,26 +1469,90 @@ class _PedidoPageState extends State<PedidoPage> {
           ),
           const SizedBox(height: AppSpacing.sm),
         ],
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Total: ${formatPtBrCurrency(_total)}',
-                style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+        LayoutBuilder(builder: (context, c) {
+          final largo = c.maxWidth >= 760;
+          final semPagamento = _formaPagamento == null;
+          // Informações do pedido (azul-ardósia): tipo, pagamento e quantidade de kits.
+          final infos = <Widget>[
+            _cardResumo(
+              context,
+              icon: _isDelivery ? Icons.delivery_dining_rounded : Icons.chat_rounded,
+              rotulo: 'Tipo',
+              valor: _isDelivery ? 'Delivery' : (largo ? 'Balcão/WhatsApp' : 'Balcão'),
+              fundo: _kCorInfo,
+              encolhe: false,
+            ),
+            _cardResumo(
+              context,
+              icon: semPagamento ? Icons.help_outline_rounded : (_formaPagamento == PedidoCodigos.pagamentoPix ? Icons.pix_rounded : Icons.credit_card_rounded),
+              rotulo: 'Pagamento',
+              valor: semPagamento ? '—' : PedidoCodigos.pagamentoLabel(_formaPagamento),
+              fundo: _kCorInfo,
+              encolhe: false,
+            ),
+            _cardResumo(
+              context,
+              icon: Icons.card_giftcard_rounded,
+              rotulo: 'Kits',
+              valor: '${_qtdKits.toInt()}',
+              fundo: _kCorInfo,
+              encolhe: false,
+            ),
+          ];
+          // Total calculado (kits + frete): ameixa com borda dourada.
+          final total = _cardResumo(
+            context,
+            icon: Icons.calculate_rounded,
+            rotulo: 'Total calculado',
+            valor: formatPtBrCurrency(_total),
+            fundo: AppStatusColors.calculatedValueBackground,
+            borda: AppStatusColors.totalCalculadoBorder,
+            encolhe: false,
+          );
+          // Só visualização: no lugar de Salvar, botão para voltar à lista.
+          final Widget salvar = _somenteLeitura
+              ? OutlinedButton.icon(
+                  onPressed: _voltar,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  label: const Text('Voltar'),
+                )
+              : FilledButton.icon(
+                  onPressed: podeSalvar ? _salvar : null,
+                  icon: _salvando
+                      ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                      : const Icon(Icons.save_rounded),
+                  label: Text(_salvando ? 'Salvando…' : (_isNovo ? 'Salvar pedido' : 'Salvar')),
+                );
+
+          if (largo) {
+            return Row(
+              children: [
+                for (final w in infos) ...[w, const SizedBox(width: AppSpacing.sm)],
+                total,
+                const Spacer(),
+                const SizedBox(width: AppSpacing.sm),
+                salvar,
+              ],
+            );
+          }
+          // Tela estreita: informações em cima; total e Salvar embaixo.
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: infos),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  total,
+                  const Spacer(),
+                  const SizedBox(width: AppSpacing.sm),
+                  salvar,
+                ],
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            FilledButton.icon(
-              onPressed: podeSalvar ? _salvar : null,
-              icon: _salvando
-                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
-                  : const Icon(Icons.save_rounded),
-              label: Text(_salvando ? 'Salvando…' : (_isNovo ? 'Salvar pedido' : 'Salvar')),
-            ),
-          ],
-        ),
+            ],
+          );
+        }),
       ],
     );
   }
@@ -1357,44 +1563,52 @@ class _PedidoPageState extends State<PedidoPage> {
     final titulo = _isNovo ? 'Novo pedido' : 'Pedido nº $_pedidoId';
 
     return SafeArea(
-        child: Padding(
-          padding: AppSpacing.paddingLg,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  IconButton(onPressed: _voltar, icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar'),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      titulo,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800),
-                    ),
+      child: Padding(
+        padding: AppSpacing.paddingLg,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                IconButton(onPressed: _voltar, icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar'),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    titulo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800),
                   ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Expanded(
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator())
-                    : _loadError != null
-                        ? Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(_loadError!),
-                                const SizedBox(height: AppSpacing.sm),
-                                OutlinedButton(onPressed: _load, child: const Text('Tentar novamente')),
-                              ],
-                            ),
-                          )
-                        : SingleChildScrollView(
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _loadError != null
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_loadError!),
+                              const SizedBox(height: AppSpacing.sm),
+                              OutlinedButton(onPressed: _load, child: const Text('Tentar novamente')),
+                            ],
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          // Só visualização: os campos não respondem a toques,
+                          // mas a tela continua rolando.
+                          child: IgnorePointer(
+                            ignoring: _somenteLeitura,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                if (_somenteLeitura) ...[
+                                  _avisoSomenteLeitura(context),
+                                  const SizedBox(height: AppSpacing.md),
+                                ],
                                 _cardPedido(context),
                                 const SizedBox(height: AppSpacing.md),
                                 _cardCliente(context),
@@ -1408,14 +1622,15 @@ class _PedidoPageState extends State<PedidoPage> {
                               ],
                             ),
                           ),
-              ),
-              if (!_loading && _loadError == null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                _barraSalvar(context),
-              ],
+                        ),
+            ),
+            if (!_loading && _loadError == null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _barraSalvar(context),
             ],
-          ),
+          ],
         ),
+      ),
     );
   }
 }

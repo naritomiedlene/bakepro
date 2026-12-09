@@ -352,6 +352,8 @@ ThemeData get lightTheme => ThemeData(
     ),
   ),
   dialogTheme: _buildDialogTheme(LightModeColors.lightOutline),
+  datePickerTheme: _buildDatePickerTheme(LightModeColors.lightPrimary),
+  timePickerTheme: _buildTimePickerTheme(LightModeColors.lightPrimary),
   textTheme: _buildTextTheme(Brightness.light),
   inputDecorationTheme: _buildInputDecorationTheme(
     primary: AppRotuloCampo.light,
@@ -416,6 +418,8 @@ ThemeData get darkTheme => ThemeData(
     ),
   ),
   dialogTheme: _buildDialogTheme(DarkModeColors.darkOutline),
+  datePickerTheme: _buildDatePickerTheme(DarkModeColors.darkPrimary),
+  timePickerTheme: _buildTimePickerTheme(DarkModeColors.darkPrimary),
   textTheme: _buildTextTheme(Brightness.dark),
   inputDecorationTheme: _buildInputDecorationTheme(
     primary: AppRotuloCampo.dark,
@@ -433,6 +437,17 @@ DialogThemeData _buildDialogTheme(Color outline) => DialogThemeData(
         side: BorderSide(color: outline.withValues(alpha: 0.45)),
       ),
     );
+
+/// Calendário e relógio (showDatePicker/showTimePicker): borda na cor
+/// principal para destacar a janela da tela atrás.
+RoundedRectangleBorder _bordaSeletor(Color primary) => RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.xl),
+      side: BorderSide(color: primary.withValues(alpha: 0.8), width: 1.5),
+    );
+
+DatePickerThemeData _buildDatePickerTheme(Color primary) => DatePickerThemeData(shape: _bordaSeletor(primary));
+
+TimePickerThemeData _buildTimePickerTheme(Color primary) => TimePickerThemeData(shape: _bordaSeletor(primary));
 
 /// Rótulo dos campos (inclusão/edição) em destaque quando flutua acima do
 /// conteúdo: terracota ([AppRotuloCampo]) + seminegrito, para separar visualmente o rótulo

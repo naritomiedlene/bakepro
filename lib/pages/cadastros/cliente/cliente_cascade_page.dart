@@ -190,8 +190,8 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
 
     if (nome.isEmpty) return _falhar('Informe o nome do cliente.');
     if (_tipo == 'F') {
-      if (cpf.isEmpty) return _falhar('Informe o CPF (pessoa física).');
-      if (!DocumentoBr.cpfValido(cpf)) return _falhar('CPF inválido. Confira os números.');
+      // CPF é opcional (muitos clientes não informam), mas se vier precisa ser válido.
+      if (cpf.isNotEmpty && !DocumentoBr.cpfValido(cpf)) return _falhar('CPF inválido. Confira os números ou deixe em branco.');
     } else {
       if (cnpj.isEmpty) return _falhar('Informe o CNPJ (pessoa jurídica).');
       if (!DocumentoBr.cnpjValido(cnpj)) return _falhar('CNPJ inválido. Confira os números.');
@@ -205,18 +205,20 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
       _erro = null;
     });
     try {
-      // Documento único por empresa (o banco também garante).
+      // Documento único por empresa (o banco também garante). Sem CPF, não confere.
       final docColuna = _tipo == 'F' ? 'cpf' : 'cnpj';
       final docValor = _tipo == 'F' ? cpf : cnpj;
-      final existentes = await SupabaseService.select(
-        'cliente',
-        select: 'clienteid,nome',
-        filters: {'empresaid': empresaId, docColuna: docValor},
-        limit: 5,
-      );
-      final outro = existentes.where((r) => (r['clienteid'] as num?)?.toInt() != _clienteId).firstOrNull;
-      if (outro != null) {
-        return _falhar('Já existe um cliente com este ${_tipo == 'F' ? 'CPF' : 'CNPJ'}: ${outro['nome']}.');
+      if (docValor.isNotEmpty) {
+        final existentes = await SupabaseService.select(
+          'cliente',
+          select: 'clienteid,nome',
+          filters: {'empresaid': empresaId, docColuna: docValor},
+          limit: 5,
+        );
+        final outro = existentes.where((r) => (r['clienteid'] as num?)?.toInt() != _clienteId).firstOrNull;
+        if (outro != null) {
+          return _falhar('Já existe um cliente com este ${_tipo == 'F' ? 'CPF' : 'CNPJ'}: ${outro['nome']}.');
+        }
       }
 
       final data = <String, dynamic>{
@@ -224,7 +226,7 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
         'nome': nome,
         'tipo': _tipo,
         // Só o documento do tipo escolhido; o outro fica vazio.
-        'cpf': _tipo == 'F' ? cpf : null,
+        'cpf': _tipo == 'F' && cpf.isNotEmpty ? cpf : null,
         'cnpj': _tipo == 'J' ? cnpj : null,
         'email': email.isEmpty ? null : email,
         'dddcel': ddd,
@@ -391,7 +393,7 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
             controller: _cpf,
             keyboardType: TextInputType.number,
             inputFormatters: const [MascaraInputFormatter.cpf()],
-            decoration: _decoracao('CPF', obrigatorio: true, hint: '000.000.000-00'),
+            decoration: _decoracao('CPF', hint: '000.000.000-00'),
           )
         : TextField(
             key: const ValueKey('cnpj'),
@@ -487,15 +489,25 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
               ),
             ],
             const SizedBox(height: AppSpacing.md),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: podeSalvar ? _salvar : null,
-                icon: _salvando
-                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
-                    : const Icon(Icons.save_rounded),
-                label: Text(_salvando ? 'Salvando…' : (_isNovo ? 'Salvar cliente' : 'Salvar alterações')),
-              ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                // Sai sem salvar (ex.: cadastro aberto pelo pedido com dados incompletos).
+                OutlinedButton.icon(
+                  onPressed: _salvando ? null : _voltar,
+                  icon: const Icon(Icons.close_rounded),
+                  label: Text(_isNovo || _alterado ? 'Cancelar' : 'Voltar'),
+                ),
+                FilledButton.icon(
+                  onPressed: podeSalvar ? _salvar : null,
+                  icon: _salvando
+                      ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                      : const Icon(Icons.save_rounded),
+                  label: Text(_salvando ? 'Salvando…' : (_isNovo ? 'Salvar cliente' : 'Salvar alterações')),
+                ),
+              ],
             ),
           ],
         ),
@@ -700,7 +712,13 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
       if (sair != true) return;
     }
     // Devolve o id para quem abriu o cadastro (ex.: pedido seleciona o cliente criado).
-    if (mounted) context.pop(_clienteId);
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop(_clienteId);
+    } else {
+      // Aberto direto pelo endereço (sem tela anterior): vai para a lista de clientes.
+      context.go('/cadastros/cliente');
+    }
   }
 
   @override
