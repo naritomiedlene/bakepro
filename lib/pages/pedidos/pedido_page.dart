@@ -736,6 +736,40 @@ class _PedidoPageState extends State<PedidoPage> {
     );
   }
 
+  /// Data e hora prevista da entrega/retirada (usada também para agendar a
+  /// cotação do Lalamove).
+  Widget _campoDataEntrega(BuildContext context) {
+    return InkWell(
+      onTap: _salvando ? null : _escolherDataEntrega,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: _formaEntrega == PedidoCodigos.entregaRetirada && !_isDelivery ? 'Retirada prevista (data e hora)' : 'Entrega prevista (data e hora)',
+          suffixIcon: _dataEntrega == null
+              ? const Icon(Icons.event_rounded)
+              : IconButton(
+                  tooltip: 'Limpar',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => setState(() => _dataEntrega = null),
+                ),
+        ),
+        child: Text(_dataEntrega == null ? 'Não definida' : formatarDataHoraBr(_dataEntrega)),
+      ),
+    );
+  }
+
+  /// No computador o campo ocupa metade da linha; no celular, a linha toda.
+  Widget _meiaLargura(BuildContext context, Widget campo) {
+    if (_estreito(context)) return campo;
+    return Row(
+      children: [
+        Expanded(child: campo),
+        const SizedBox(width: AppSpacing.md),
+        const Spacer(),
+      ],
+    );
+  }
+
   Widget _cardPedido(BuildContext context) {
     final curto = _estreito(context);
     // Tipo e pagamento na mesma linha: botões compactos; no celular sem ícone.
@@ -796,24 +830,6 @@ class _PedidoPageState extends State<PedidoPage> {
         ),
       ),
     );
-    final dataEntrega = InkWell(
-      onTap: _salvando ? null : _escolherDataEntrega,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: _formaEntrega == PedidoCodigos.entregaRetirada && !_isDelivery ? 'Data/hora da retirada' : 'Data/hora da entrega',
-          suffixIcon: _dataEntrega == null
-              ? const Icon(Icons.event_rounded)
-              : IconButton(
-                  tooltip: 'Limpar',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => setState(() => _dataEntrega = null),
-                ),
-        ),
-        child: Text(_dataEntrega == null ? 'Não definida' : formatarDataHoraBr(_dataEntrega)),
-      ),
-    );
-
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     return _card(
@@ -829,7 +845,7 @@ class _PedidoPageState extends State<PedidoPage> {
           ],
         ),
         const SizedBox(height: AppSpacing.md),
-        _linha(context, [status, dataEntrega]),
+        _meiaLargura(context, status),
         if (_dataPedido != null || _dataEnvio != null) ...[
           const SizedBox(height: AppSpacing.sm),
           Text(
@@ -942,6 +958,8 @@ class _PedidoPageState extends State<PedidoPage> {
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
+          const SizedBox(height: AppSpacing.md),
+          _meiaLargura(context, _campoDataEntrega(context)),
         ],
       );
     }
@@ -1005,6 +1023,8 @@ class _PedidoPageState extends State<PedidoPage> {
           ),
         ],
       ),
+      const SizedBox(height: AppSpacing.md),
+      _meiaLargura(context, _campoDataEntrega(context)),
     ];
     if (_formaEntrega == PedidoCodigos.entregaRetirada) {
       children.addAll([
@@ -1197,11 +1217,23 @@ class _PedidoPageState extends State<PedidoPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (compl.isNotEmpty) Text('Complemento: $compl', style: t.bodySmall),
-            Text([cidade, if (cep.isNotEmpty) 'CEP $cep'].where((s) => s.isNotEmpty).join(' • '), style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-            if (contato.isNotEmpty) Text('Contato: $contato', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-            if (distancia != null && aviso == null)
-              Text('${AreaEntrega.formatarKm(distancia)} da confeitaria', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            // Informações lado a lado (quebram linha só se não couberem).
+            Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: 2,
+              children: [
+                if (compl.isNotEmpty) _infoEndereco(context, Icons.home_work_outlined, compl, tooltip: 'Complemento'),
+                if (cidade.isNotEmpty || cep.isNotEmpty)
+                  _infoEndereco(
+                    context,
+                    Icons.location_city_rounded,
+                    [cidade, if (cep.isNotEmpty) 'CEP $cep'].where((s) => s.isNotEmpty).join(' • '),
+                  ),
+                if (contato.isNotEmpty) _infoEndereco(context, Icons.person_outline_rounded, contato, tooltip: 'Contato'),
+                if (distancia != null && aviso == null)
+                  _infoEndereco(context, Icons.straighten_rounded, '${AreaEntrega.formatarKm(distancia)} da confeitaria'),
+              ],
+            ),
             if (aviso != null) ...[
               const SizedBox(height: 4),
               Row(
@@ -1217,6 +1249,19 @@ class _PedidoPageState extends State<PedidoPage> {
         ),
       ),
     );
+  }
+
+  Widget _infoEndereco(BuildContext context, IconData icon, String texto, {String? tooltip}) {
+    final cs = Theme.of(context).colorScheme;
+    final w = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: cs.onSurfaceVariant),
+        const SizedBox(width: 4),
+        Flexible(child: Text(texto, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
+      ],
+    );
+    return tooltip == null ? w : Tooltip(message: tooltip, child: w);
   }
 
   Widget _cardKits(BuildContext context) {
