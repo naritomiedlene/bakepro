@@ -14,9 +14,24 @@ class ConfiguracaoService {
   /// Fornecedor: Razão social obrigatória (e exibida) no cadastro. Padrão: sim.
   static const fornecedorRazaoSocialObrigatoria = 'fornecedor.razaosocial_obrigatoria';
 
+  /// Estoque de itens (ingredientes/materiais) com controle: produzir uma
+  /// receita sem estoque suficiente dos itens é barrado. Padrão: sem controle.
+  static const estoqueItensControlado = 'estoque.itens_controle';
+
+  /// Estoque de produtos com controle: montar kits sem estoque suficiente dos
+  /// produtos é barrado. Padrão: sem controle.
+  static const estoqueProdutosControlado = 'estoque.produtos_controle';
+
+  /// Estoque de kits com controle: vender kits sem estoque suficiente é
+  /// barrado. Padrão: sem controle.
+  static const estoqueKitsControlado = 'estoque.kits_controle';
+
   static const Map<String, bool> _padroes = {
     fornecedorCnpjObrigatorio: true,
     fornecedorRazaoSocialObrigatoria: true,
+    estoqueItensControlado: false,
+    estoqueProdutosControlado: false,
+    estoqueKitsControlado: false,
   };
 
   /// Cache por empresa: chave -> valor gravado.

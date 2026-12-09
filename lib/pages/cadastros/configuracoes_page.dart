@@ -43,6 +43,9 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   static const _chaves = [
     ConfiguracaoService.fornecedorCnpjObrigatorio,
     ConfiguracaoService.fornecedorRazaoSocialObrigatoria,
+    ConfiguracaoService.estoqueItensControlado,
+    ConfiguracaoService.estoqueProdutosControlado,
+    ConfiguracaoService.estoqueKitsControlado,
   ];
 
   @override
@@ -380,6 +383,31 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           ),
           const SizedBox(height: AppSpacing.md),
           _SecaoConfiguracao(
+            icon: Icons.inventory_rounded,
+            titulo: 'Controle de estoque',
+            opcoes: [
+              _opcaoEstoque(
+                ConfiguracaoService.estoqueItensControlado,
+                'Estoque de itens',
+                semControle: 'Receitas podem ser produzidas mesmo sem estoque dos ingredientes e materiais.',
+                comControle: 'Produzir uma receita sem estoque suficiente dos ingredientes e materiais é barrado.',
+              ),
+              _opcaoEstoque(
+                ConfiguracaoService.estoqueProdutosControlado,
+                'Estoque de produtos',
+                semControle: 'Kits podem ser montados mesmo sem estoque dos produtos.',
+                comControle: 'Montar kits sem estoque suficiente dos produtos é barrado.',
+              ),
+              _opcaoEstoque(
+                ConfiguracaoService.estoqueKitsControlado,
+                'Estoque de kits',
+                semControle: 'Kits podem ser vendidos mesmo sem estoque.',
+                comControle: 'Vender kits sem estoque suficiente é barrado.',
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _SecaoConfiguracao(
             icon: Icons.delivery_dining_rounded,
             titulo: 'Área de entrega',
             opcoes: [_areaEntrega(context), _raioEntrega(context)],
@@ -413,6 +441,59 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Opção de estoque: "Sem controle" / "Com controle" (padrão: sem controle).
+  Widget _opcaoEstoque(String chave, String titulo, {required String semControle, required String comControle}) {
+    final salvando = _salvando.contains(chave);
+    final controlado = _valores[chave] ?? false;
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    // Tela estreita: sem ícones, para o texto caber numa linha.
+    Widget seletor(bool estreita) => SegmentedButton<bool>(
+          segments: [
+            ButtonSegment(
+              value: false,
+              icon: estreita ? null : const Icon(Icons.lock_open_rounded),
+              label: const Text('SEM CONTROLE', maxLines: 1, softWrap: false),
+            ),
+            ButtonSegment(
+              value: true,
+              icon: estreita ? null : const Icon(Icons.lock_rounded),
+              label: const Text('COM CONTROLE', maxLines: 1, softWrap: false),
+            ),
+          ],
+          selected: {controlado},
+          showSelectedIcon: false,
+          onSelectionChanged: salvando ? null : (v) => _alterar(chave, v.first),
+        );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      child: LayoutBuilder(builder: (context, c) {
+        final texto = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(titulo, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(controlado ? comControle : semControle, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          ],
+        );
+        // Tela estreita: seletor abaixo do texto.
+        if (c.maxWidth < 600) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [texto, const SizedBox(height: AppSpacing.sm), SizedBox(width: double.infinity, child: seletor(true))],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: texto),
+            const SizedBox(width: AppSpacing.md),
+            seletor(false),
+          ],
+        );
+      }),
     );
   }
 
