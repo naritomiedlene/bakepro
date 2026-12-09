@@ -4,6 +4,7 @@ import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
+import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/services/lalamove_service.dart';
@@ -230,7 +231,14 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final status = row['status']?.toString();
     if (id is! num || !PedidoCodigos.podeCancelar(status)) return;
     final tipo = row['tipopedido']?.toString();
-    final r = await mostrarCancelarPedido(context, pedidoId: id.toInt(), status: status, tipo: tipo, totalPedido: _totalDoPedido(row).toDouble());
+    final r = await mostrarCancelarPedido(
+      context,
+      pedidoId: id.toInt(),
+      status: status,
+      tipo: tipo,
+      empresaId: (row['empresaid'] as num?)?.toInt(),
+      totalPedido: _totalDoPedido(row).toDouble(),
+    );
     if (r == null || !mounted) return;
     // Entrega em andamento no Lalamove: cancela lá primeiro (senão o
     // entregador continuaria vindo).
@@ -451,6 +459,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final id = row['pedidoid'];
     if (id is! num) return;
     final cliente = nomeClienteDoPedido(row);
+    final tipo = row['tipopedido']?.toString();
     final ok = await showModalBottomSheet<bool>(
       context: context,
       useSafeArea: true,
@@ -463,7 +472,18 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         confirmColor: cs.error,
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    // Pedido de app (Delivery): a exclusão precisa da senha de um administrador.
+    if (tipo == PedidoCodigos.tipoDelivery) {
+      final admin = await mostrarAutorizacaoAdmin(
+        context,
+        titulo: 'Autorizar exclusão',
+        texto: 'Pedido de aplicativo: a exclusão do pedido nº ${id.toInt()} precisa ser autorizada por um administrador da empresa.',
+        confirmar: 'Excluir',
+        empresaId: (row['empresaid'] as num?)?.toInt(),
+      );
+      if (admin == null || !mounted) return;
+    }
     try {
       await SupabaseService.delete('pedidokit', filters: {'pedidoid': id});
       await SupabaseService.delete('pedido', filters: {'pedidoid': id});

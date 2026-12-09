@@ -1,3 +1,4 @@
+import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
@@ -24,11 +25,19 @@ Future<PedidoCancelamento?> mostrarCancelarPedido(
   required int pedidoId,
   required String? status,
   String? tipo,
+  int? empresaId,
   required double totalPedido,
 }) =>
     showDialog<PedidoCancelamento>(
       context: context,
-      builder: (_) => _CancelarPedidoDialog(pedidoId: pedidoId, status: status, tipo: tipo, totalPedido: totalPedido, soReembolso: false),
+      builder: (_) => _CancelarPedidoDialog(
+        pedidoId: pedidoId,
+        status: status,
+        tipo: tipo,
+        empresaId: empresaId,
+        totalPedido: totalPedido,
+        soReembolso: false,
+      ),
     );
 
 /// Pedido pago já cancelado: registra o valor e a data do reembolso feito.
@@ -43,13 +52,24 @@ Future<PedidoCancelamento?> mostrarRegistrarReembolso(
     );
 
 class _CancelarPedidoDialog extends StatefulWidget {
-  const _CancelarPedidoDialog({required this.pedidoId, required this.status, this.tipo, required this.totalPedido, required this.soReembolso});
+  const _CancelarPedidoDialog({
+    required this.pedidoId,
+    required this.status,
+    this.tipo,
+    this.empresaId,
+    required this.totalPedido,
+    required this.soReembolso,
+  });
 
   final int pedidoId;
   final String? status;
 
-  /// Tipo do pedido: Delivery não tem reembolso pelo BakePro (quem devolve é o app).
+  /// Tipo do pedido: Delivery não tem reembolso pelo BakePro (quem devolve é o app)
+  /// e o cancelamento precisa da senha de um administrador.
   final String? tipo;
+
+  /// Empresa do pedido: o administrador que autoriza tem de ser dela (ou o geral).
+  final int? empresaId;
   final double totalPedido;
   final bool soReembolso;
 
@@ -67,12 +87,21 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
   bool _reembolsoFeito = false;
 
   bool get _pago => widget.soReembolso || PedidoCodigos.cancelaComReembolso(widget.status, tipo: widget.tipo);
+
+  /// Cancelar pedido de app (Delivery) exige e-mail e senha de um administrador.
+  bool get _pedeAutorizacao => !widget.soReembolso && widget.tipo == PedidoCodigos.tipoDelivery;
+  final _adminEmail = TextEditingController();
+  final _adminSenha = TextEditingController();
+  bool _conferindo = false;
+
   bool get _pedeReembolso => widget.soReembolso || (_pago && _reembolsoFeito);
 
   @override
   void dispose() {
     _motivo.dispose();
     _valor.dispose();
+    _adminEmail.dispose();
+    _adminSenha.dispose();
     super.dispose();
   }
 
@@ -87,9 +116,33 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
     if (d != null && mounted) setState(() => _dataReembolso = d);
   }
 
-  void _confirmar() {
-    final motivo = _motivo.text.trim();
+  Future<void> _confirmar() async {
+    if (_conferindo) return;
+    var motivo = _motivo.text.trim();
     if (!widget.soReembolso && motivo.isEmpty) return setState(() => _erro = 'Informe o motivo do cancelamento.');
+    if (_pedeAutorizacao) {
+      setState(() {
+        _conferindo = true;
+        _erro = null;
+      });
+      String admin;
+      try {
+        admin = await conferirAdministrador(email: _adminEmail.text, senha: _adminSenha.text, empresaId: widget.empresaId);
+      } on AutorizacaoAdminException catch (e) {
+        if (mounted) {
+          setState(() {
+            _conferindo = false;
+            _erro = e.mensagem;
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _conferindo = false);
+      // Registra quem autorizou junto do motivo (limite da coluna: 300).
+      final sufixo = ' (autorizado por $admin)';
+      motivo = (motivo.length + sufixo.length > 300 ? motivo.substring(0, 300 - sufixo.length) : motivo) + sufixo;
+    }
     double? valor;
     if (_pedeReembolso) {
       valor = parsePtBrNumber(_valor.text);
@@ -143,6 +196,21 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
                   decoration: const InputDecoration(labelText: 'Motivo *'),
                   onChanged: (_) => setState(() => _erro = null),
                 ),
+              if (_pedeAutorizacao) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Pedido de aplicativo: o cancelamento precisa ser autorizado por um administrador da empresa.',
+                  style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                CamposAutorizacaoAdmin(
+                  email: _adminEmail,
+                  senha: _adminSenha,
+                  habilitado: !_conferindo,
+                  onMudou: () => setState(() => _erro = null),
+                  onEnviar: _confirmar,
+                ),
+              ],
               if (_pago && !widget.soReembolso)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -200,9 +268,9 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
         widget.soReembolso
             ? FilledButton(onPressed: _confirmar, child: const Text('Registrar reembolso'))
             : FilledButton(
-                onPressed: _confirmar,
+                onPressed: _conferindo ? null : _confirmar,
                 style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError),
-                child: const Text('Cancelar pedido'),
+                child: Text(_conferindo ? 'Conferindo…' : 'Cancelar pedido'),
               ),
       ],
     );
