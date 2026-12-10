@@ -18,6 +18,7 @@ import 'package:bakepro/services/relatorios/item_pdf_report.dart';
 import 'package:bakepro/services/relatorios/item_uso_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_lista_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
+import 'package:bakepro/services/relatorios/receita_lista_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_uso_pdf_report.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
@@ -2032,11 +2033,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     // Botão PDF da lista: escolher entre a planilha (uma linha por receita) e o
     // relatório com ingredientes e materiais de cada receita.
     if (escolherTipo) {
-      final planilha = await showDialog<bool>(
+      // 'lista' (nome e descrição), 'planilha' ou 'completo'.
+      final tipo = await showDialog<String>(
         context: context,
         builder: (ctx) {
           final cs = Theme.of(ctx).colorScheme;
-          Widget opcao(bool valor, IconData icon, String titulo, String descricao) => ListTile(
+          Widget opcao(String valor, IconData icon, String titulo, String descricao) => ListTile(
                 leading: Icon(icon, color: cs.primary),
                 title: Text(titulo),
                 subtitle: Text(descricao),
@@ -2051,9 +2053,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  opcao(true, Icons.table_chart_outlined, 'Planilha de receitas',
+                  if (ids.length != 1)
+                    opcao('lista', Icons.format_list_bulleted_rounded, 'Lista de receitas',
+                        'Nome e descrição das receitas, em ordem alfabética.'),
+                  opcao('planilha', Icons.table_chart_outlined, 'Planilha de receitas',
                       'Uma linha por receita: rendimento, custos, situação e se virou item.'),
-                  opcao(false, Icons.list_alt_rounded, 'Relatório completo',
+                  opcao('completo', Icons.list_alt_rounded, 'Relatório completo',
                       'Cada receita com seus ingredientes e materiais.'),
                 ],
               ),
@@ -2064,8 +2069,22 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           );
         },
       );
-      if (planilha == null || !mounted) return;
-      if (planilha) {
+      if (tipo == null || !mounted) return;
+      if (tipo == 'lista') {
+        await _showPdfPreview(
+          titulo: 'Lista de receitas',
+          arquivo: 'receitas_lista',
+          build: (format) async => ReceitaListaPdfReport.build(
+            format: format,
+            empresa: empresa,
+            filtroNome: filtroNome,
+            filtroVirouItem: filtroVirouItem,
+            receitas: await ReceitaListaPdfReport.carregar(ids),
+          ),
+        );
+        return;
+      }
+      if (tipo == 'planilha') {
         await _showPdfPreview(
           titulo: 'Planilha de receitas',
           arquivo: 'receitas_planilha',
