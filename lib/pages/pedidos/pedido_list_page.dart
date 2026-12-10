@@ -870,7 +870,12 @@ class _PedidoCard extends StatelessWidget {
                               'Nº ${id is num ? id.toInt() : ''}${cliente.isEmpty ? '' : ' • $cliente'}',
                               style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
                             ),
-                            _Selo(icon: PedidoCodigos.statusIcon(status), texto: PedidoCodigos.statusLabel(status), cor: corStatus),
+                            _Selo(
+                              icon: PedidoCodigos.statusIcon(status),
+                              texto: PedidoCodigos.statusLabel(status),
+                              cor: corStatus,
+                              preenchimento: PedidoCodigos.statusPreenchimento(status),
+                            ),
                             // Cancelado: em que status estava e se falta reembolsar.
                             if (cancelado && statusAntes != null)
                               _Selo(
@@ -1034,28 +1039,37 @@ List<Widget> _comEspaco(List<Widget> botoes) => [
 
 /// Selo pequeno com ícone e texto (status do pedido e avisos).
 class _Selo extends StatelessWidget {
-  const _Selo({required this.icon, required this.texto, required this.cor});
+  const _Selo({required this.icon, required this.texto, required this.cor, this.preenchimento = 0.12});
 
   final IconData icon;
   final String texto;
   final Color cor;
 
+  /// Fundo: 0 = só contorno; 1 = sólido com texto branco (status mais urgente).
+  final double preenchimento;
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final solido = preenchimento >= 1;
+    // Sólido: escurece um pouco no tema escuro para o texto branco ter contraste.
+    final fundo = solido
+        ? (Theme.of(context).brightness == Brightness.dark ? Color.lerp(cor, Colors.black, 0.25)! : cor)
+        : cor.withValues(alpha: preenchimento);
+    final corTexto = solido ? Colors.white : cor;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: cor.withValues(alpha: 0.12),
+        color: fundo,
         borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(color: cor.withValues(alpha: 0.6)),
+        border: Border.all(color: solido ? fundo : cor.withValues(alpha: 0.6)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: cor),
+          Icon(icon, size: 14, color: corTexto),
           const SizedBox(width: 4),
-          Text(texto, style: t.labelSmall?.copyWith(color: cor, fontWeight: FontWeight.w700)),
+          Text(texto, style: t.labelSmall?.copyWith(color: corTexto, fontWeight: FontWeight.w700)),
         ],
       ),
     );

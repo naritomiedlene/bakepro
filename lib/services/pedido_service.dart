@@ -174,15 +174,30 @@ class PedidoCodigos {
         _ => Icons.help_outline_rounded,
       };
 
-  /// Cor do status (cancelado em vermelho, despachado em verde/terciária).
+  /// Cor do status, do mais calmo ao mais urgente (o que exige ação da
+  /// confeitaria chama mais atenção):
+  ///   Cancelado (cinza) → Despachado (verde) → Aguardando pagamento (azul)
+  ///   → Aguardando embalar (âmbar) → Aguardando despachar (vermelho).
+  /// Tons mais claros no tema escuro, para manter o contraste.
   static Color statusColor(BuildContext context, String? c) {
-    final cs = Theme.of(context).colorScheme;
+    final escuro = Theme.of(context).brightness == Brightness.dark;
     return switch (c) {
-      statusCancelado => cs.error,
-      statusDespachado => cs.tertiary,
-      _ => cs.primary,
+      statusAguardandoPagamento => escuro ? const Color(0xFF64B5F6) : const Color(0xFF1565C0),
+      statusAguardandoEmbalar => escuro ? const Color(0xFFFFB74D) : const Color(0xFFB26A00),
+      statusAguardandoDespachar => escuro ? const Color(0xFFEF5350) : const Color(0xFFC62828),
+      statusDespachado => escuro ? const Color(0xFF66BB6A) : const Color(0xFF2E7D32),
+      _ => Theme.of(context).colorScheme.onSurfaceVariant,
     };
   }
+
+  /// Intensidade do fundo do selo de status (0 = só contorno, 1 = sólido):
+  /// quanto mais urgente, mais preenchido.
+  static double statusPreenchimento(String? c) => switch (c) {
+        statusAguardandoDespachar => 1,
+        statusAguardandoEmbalar => 0.28,
+        statusAguardandoPagamento => 0.14,
+        _ => 0.08,
+      };
 }
 
 /// Avisa as telas que algum pedido foi salvo/excluído (a lista recarrega
