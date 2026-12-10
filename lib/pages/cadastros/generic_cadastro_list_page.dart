@@ -16,6 +16,7 @@ import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/relatorios/item_pdf_report.dart';
 import 'package:bakepro/services/relatorios/item_uso_pdf_report.dart';
+import 'package:bakepro/services/relatorios/kit_lista_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_uso_pdf_report.dart';
@@ -1825,14 +1826,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
   /// Abre a pré-visualização do relatório PDF dos kits (com Imprimir e Salvar),
   /// usando somente os kits visíveis (filtro de classificação aplicado).
-  /// Pergunta antes qual relatório: "Totais dos kits" (produtos, embalagem,
-  /// total e valor de lista do site) ou "Preços dos kits" (com os deliveries).
+  /// Pergunta antes qual relatório: "Lista por classificação" (nome e
+  /// descrição), "Totais dos kits" (produtos, embalagem, total e valor de
+  /// lista do site) ou "Preços dos kits" (com os deliveries).
   Future<void> _openKitPdf(List<Map<String, dynamic>> rows) async {
-    final totais = await showDialog<bool>(
+    // 'lista', 'totais' ou 'precos'.
+    final tipo = await showDialog<String>(
       context: context,
       builder: (ctx) {
         final cs = Theme.of(ctx).colorScheme;
-        Widget opcao(bool valor, IconData icon, String titulo, String descricao) => ListTile(
+        Widget opcao(String valor, IconData icon, String titulo, String descricao) => ListTile(
               leading: Icon(icon, color: cs.primary),
               title: Text(titulo),
               subtitle: Text(descricao),
@@ -1847,9 +1850,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                opcao(true, Icons.table_chart_outlined, 'Totais dos kits',
+                if (rows.length != 1)
+                  opcao('lista', Icons.format_list_bulleted_rounded, 'Lista por classificação',
+                      'Nome e descrição dos kits, agrupados por classificação.'),
+                opcao('totais', Icons.table_chart_outlined, 'Totais dos kits',
                     'Total de produtos, valor total embalagem, valor total do kit e valor de lista e preço praticado do site (PIX e cartão).'),
-                opcao(false, Icons.delivery_dining_rounded, 'Preços dos kits',
+                opcao('precos', Icons.delivery_dining_rounded, 'Preços dos kits',
                     'Valor total do kit e valor de lista do site e de cada delivery (PIX e cartão).'),
               ],
             ),
@@ -1860,7 +1866,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         );
       },
     );
-    if (totais == null || !mounted) return;
+    if (tipo == null || !mounted) return;
+    final totais = tipo == 'totais';
 
     final session = context.read<AppSessionController>();
     final filtroId = _kitClassificacaoFiltroId;
@@ -1871,6 +1878,23 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                 .map((c) => (c['nome'] ?? '').toString())
                 .firstOrNull ??
             '#$filtroId');
+
+    if (tipo == 'lista') {
+      final kits = List<Map<String, dynamic>>.from(rows);
+      final empresa = session.empresaLabel;
+      await _showPdfPreview(
+        titulo: 'Lista de kits',
+        arquivo: 'kits_lista',
+        build: (format) => KitListaPdfReport.build(
+          format: format,
+          empresa: empresa,
+          filtroClassificacao: filtroNome,
+          kits: kits,
+        ),
+      );
+      return;
+    }
+
     final imposto = _empresaSetupImpostoPct;
     final taxaMotoboy = _empresaSetupTaxaMotoboyPct;
     final taxaPix = _empresaSetupTaxaPixPct;

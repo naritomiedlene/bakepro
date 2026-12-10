@@ -17,6 +17,9 @@ enum ProdutoPdfTipo {
 
   /// A ficha e, em cada receita, os ingredientes e materiais.
   completa,
+
+  /// Código, nome e descrição, agrupados por categoria (ProdutoListaPdfReport).
+  lista,
 }
 
 /// Uma receita usada no produto.

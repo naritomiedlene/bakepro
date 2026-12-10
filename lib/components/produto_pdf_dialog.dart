@@ -1,4 +1,5 @@
 import 'package:bakepro/components/pdf_preview_dialog.dart';
+import 'package:bakepro/services/relatorios/produto_lista_pdf_report.dart';
 import 'package:bakepro/services/relatorios/produto_pdf_report.dart';
 import 'package:flutter/material.dart';
 
@@ -37,6 +38,9 @@ Future<void> abrirPdfProdutos(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (!umSo)
+                opcao(ProdutoPdfTipo.lista, Icons.format_list_bulleted_rounded, 'Lista por categoria',
+                    'Código, nome e descrição dos produtos, agrupados por categoria.'),
               opcao(ProdutoPdfTipo.custos, Icons.price_change_outlined, 'Custos e preços',
                   'Planilha com os custos e preços, uma linha por produto.'),
               opcao(ProdutoPdfTipo.ficha, Icons.description_outlined, 'Ficha do produto',
@@ -53,6 +57,23 @@ Future<void> abrirPdfProdutos(
     },
   );
   if (tipo == null || !context.mounted) return;
+
+  // Lista por categoria: uma linha por produto, sem aviso de PDF longo.
+  if (tipo == ProdutoPdfTipo.lista) {
+    await showPdfPreviewDialog(
+      context,
+      titulo: 'Lista de produtos',
+      arquivo: 'produtos_lista',
+      build: (format) async => ProdutoListaPdfReport.build(
+        format: format,
+        empresa: empresa,
+        filtroNome: filtroNome,
+        filtroCategoria: filtroCategoria,
+        produtos: await ProdutoListaPdfReport.carregar(ids),
+      ),
+    );
+    return;
+  }
 
   // Muitos produtos (lista sem filtro): confirmar antes, pois o PDF fica longo.
   // O de custos e preços é uma planilha (uma linha por produto): sem aviso.
@@ -81,7 +102,7 @@ Future<void> abrirPdfProdutos(
   final (titulo, prefixo) = switch (tipo) {
     ProdutoPdfTipo.custos => (umSo ? 'Custos e preços do produto' : 'Custos e preços dos produtos', 'custos'),
     ProdutoPdfTipo.completa => (umSo ? 'Ficha completa do produto' : 'Ficha completa dos produtos', 'completo'),
-    ProdutoPdfTipo.ficha => (umSo ? 'Ficha do produto' : 'Fichas dos produtos', ''),
+    ProdutoPdfTipo.ficha || ProdutoPdfTipo.lista => (umSo ? 'Ficha do produto' : 'Fichas dos produtos', ''),
   };
   await showPdfPreviewDialog(
     context,
