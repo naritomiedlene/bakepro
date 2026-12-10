@@ -12,7 +12,9 @@ Não precisa de SQL: a Uber Direct usa as mesmas colunas de entrega do pedido
 1. Crie a conta empresarial em **direct.uber.com** (conta do **Brasil** — chaves
    de outra região autenticam, mas não devolvem cotação).
 2. No Direct Dashboard, aba **Developer**, copie **Customer ID**, **Client ID** e
-   **Client Secret**. Comece pelas chaves de **teste** (modo Test).
+   **Client Secret**. Comece pelas chaves de **teste**: ligue o modo **Test**
+   no painel antes de copiar. As chaves do modo Live (produção) cotam preços
+   reais e, ao chamar o entregador, chamam um entregador de verdade.
 
 ## 2. Cadastrar a Uber Direct como entrega rápida
 

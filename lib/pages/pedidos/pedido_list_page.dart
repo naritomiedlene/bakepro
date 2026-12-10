@@ -412,6 +412,16 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     try {
       final r = await EntregaAppService.consultar(app, id.toInt());
       if (!mounted) return;
+      final entregaStatus = r['entregastatus']?.toString();
+      // Entregador já coletou: o pedido saiu da confeitaria → Despachado.
+      if (app.coletado(entregaStatus) && row['status']?.toString() == PedidoCodigos.statusAguardandoDespachar) {
+        await _gravarStatus(
+          id.toInt(),
+          {'status': PedidoCodigos.statusDespachado, 'dataenvio': gravarDataHora(DateTime.now())},
+          'Entrega: ${app.statusLabel(entregaStatus)}. Pedido nº ${id.toInt()}: ${PedidoCodigos.statusLabel(PedidoCodigos.statusDespachado)}.',
+        );
+        return;
+      }
       marcarRegistroEditado(id.toInt());
       await _load(silent: true);
       mostrarRegistroEditado();
@@ -766,7 +776,7 @@ class _PedidoCard extends StatelessWidget {
         ),
       if (acao != null)
         AppActionIconButton.avancarStatus(icon: PedidoCodigos.acaoAvancarIcon(status), tooltip: acao, onPressed: onAvancar),
-      if (appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && !appEntrega.ativa(entregaStatus))
+      if (appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && appEntrega.podeChamar(entregaStatus))
         AppActionIconButton.chamarEntregador(tooltip: 'Chamar entregador ${appEntrega.nome}', onPressed: onChamarEntregador),
       if (appEntrega != null && entregaLink.isNotEmpty && status != PedidoCodigos.statusCancelado)
         AppActionIconButton.enviarLink(tooltip: 'Enviar ao cliente o link de acompanhamento (WhatsApp)', onPressed: onEnviarLink),

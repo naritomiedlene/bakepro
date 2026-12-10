@@ -104,13 +104,13 @@ async function uber(metodo: string, caminho: string, dados?: unknown): Promise<a
   }
   if (!resp.ok) {
     console.error(`Uber ${metodo} ${caminho} -> ${resp.status}: ${texto}`);
-    throw new Falha(`Uber Direct: ${traduzirErro(json?.code, json?.message, resp.status)}`);
+    throw new Falha(`Uber Direct: ${traduzirErro(json?.code, json?.message, resp.status, json?.metadata)}`);
   }
   return json;
 }
 
 /** Erros mais comuns da Uber em português; os demais vão como vieram. */
-function traduzirErro(codigo: unknown, mensagem: unknown, http: number): string {
+function traduzirErro(codigo: unknown, mensagem: unknown, http: number, detalhes?: unknown): string {
   const c = `${codigo ?? ""}`.toLowerCase();
   const m = `${mensagem ?? ""}`;
   const ml = m.toLowerCase();
@@ -134,6 +134,17 @@ function traduzirErro(codigo: unknown, mensagem: unknown, http: number): string 
   }
   if (c === "delivery_not_found" || ml.includes("delivery not found")) {
     return "entrega não encontrada na Uber.";
+  }
+  if (JSON.stringify(detalhes ?? "").includes("test_specifications not allowed")) {
+    // UBER_AMBIENTE = teste, mas as chaves são da conta real: não chama
+    // entregador de verdade por engano.
+    return "as chaves cadastradas são de PRODUÇÃO (conta real), mas UBER_AMBIENTE está como teste. " +
+      "Para testar sem custo, cadastre as chaves do modo Test do painel da Uber; para usar de verdade, mude UBER_AMBIENTE para producao.";
+  }
+  if (c === "invalid_params") {
+    // A Uber diz em "metadata" quais campos recusou.
+    const campos = detalhes && typeof detalhes === "object" ? JSON.stringify(detalhes) : "";
+    return `dados da entrega recusados pela Uber${campos ? `: ${campos}` : "."}`;
   }
   if (http === 401 || http === 403) {
     return "acesso negado. Confira UBER_CLIENT_ID, UBER_CLIENT_SECRET e UBER_CUSTOMER_ID.";
@@ -332,7 +343,7 @@ async function acaoChamar(b: any) {
   if (p.tipopedido !== "B" || p.formaentrega !== "A" || !ehUber(p)) {
     throw new Falha('O pedido não é de entrega por "Entregador de app" com a Uber Direct.');
   }
-  if (p.codigoexterno && ATIVAS.includes(`${p.entregastatus ?? ""}`)) {
+  if (p.codigoexterno && [...ATIVAS, "delivered"].includes(`${p.entregastatus ?? ""}`)) {
     throw new Falha(`Este pedido já tem entrega na Uber Direct (nº ${p.codigoexterno}).`);
   }
   if (!p.clienteenderecoid) throw new Falha("O pedido não tem endereço de entrega.");

@@ -68,6 +68,16 @@ enum AppEntrega {
         AppEntrega.lalamove => const ['ASSIGNING_DRIVER', 'ON_GOING', 'PICKED_UP'].contains((status ?? '').toUpperCase()),
         AppEntrega.uberDirect => const ['pending', 'pickup', 'pickup_complete', 'dropoff'].contains((status ?? '').toLowerCase()),
       };
+
+  /// O entregador já coletou o pedido (a caminho do cliente ou entregue).
+  bool coletado(String? status) => switch (this) {
+        AppEntrega.lalamove => const ['PICKED_UP', 'COMPLETED'].contains((status ?? '').toUpperCase()),
+        AppEntrega.uberDirect => const ['pickup_complete', 'dropoff', 'delivered'].contains((status ?? '').toLowerCase()),
+      };
+
+  /// Dá para chamar entregador: ainda não houve entrega, ou a anterior foi
+  /// cancelada/recusada/expirou/devolvida (não depois de coletada ou entregue).
+  bool podeChamar(String? status) => (status ?? '').trim().isEmpty || (!ativa(status) && !coletado(status));
 }
 
 /// Uma opção de entrega cotada (um tipo de veículo).
