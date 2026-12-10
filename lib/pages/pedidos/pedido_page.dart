@@ -5,7 +5,7 @@ import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/cep_service.dart';
-import 'package:bakepro/services/lalamove_service.dart';
+import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -56,7 +56,7 @@ class _AppDelivery {
   final bool ativo;
 }
 
-/// Empresa de entrega rápida da empresa (`entregarapida`), ex.: Lalamove.
+/// Empresa de entrega rápida da empresa (`entregarapida`), ex.: Lalamove, Uber Direct.
 class _EntregaRapida {
   const _EntregaRapida({required this.id, required this.nome, required this.ativo});
   final int id;
@@ -110,7 +110,7 @@ class _PedidoPageState extends State<PedidoPage> {
   /// Empresa de entrega rápida (forma "Entregador de app").
   int? _entregaRapidaId;
 
-  /// Tipo de veículo da cotação Lalamove usada no frete (ex.: LALAGO).
+  /// Tipo de veículo da cotação do app usada no frete (ex.: LALAGO, UBER).
   String? _entregaServico;
   num? _taxaGravada;
   int? _empresaDeliveryGravado;
@@ -616,8 +616,8 @@ class _PedidoPageState extends State<PedidoPage> {
     return c != null && ehClienteAplicativo(c['nome']);
   }
 
-  /// Entregador de app = Lalamove (integrado: cota e chama pelo app).
-  bool get _usaLalamove => _entregadorApp && LalamoveService.ehLalamove(_entregaRapida?.nome);
+  /// Entregador de app integrado (Lalamove, Uber Direct): cota e chama pelo app.
+  AppEntrega? get _appEntrega => _entregadorApp ? AppEntrega.doNome(_entregaRapida?.nome) : null;
   num get _total => _totalKits + _valorFrete;
 
   /// Taxa do app: a gravada no pedido, se o app não mudou; senão a atual.
@@ -697,8 +697,11 @@ class _PedidoPageState extends State<PedidoPage> {
         'dataenvio': dataEnvio == null ? null : gravarDataHora(dataEnvio),
         'observacao': obs.isEmpty ? null : obs,
       };
-      // Veículo da cotação Lalamove (só grava quando houve cotação).
-      if (_entregaServico != null) data['entregaservico'] = comApp && _usaLalamove ? _entregaServico : null;
+      // Veículo da cotação do app (só grava quando houve cotação do mesmo app).
+      if (_entregaServico != null) {
+        final app = _appEntrega;
+        data['entregaservico'] = comApp && app != null && app.servicos.contains(_entregaServico) ? _entregaServico : null;
+      }
 
       if (_isNovo) {
         data['datapedido'] = gravarDataHora(DateTime.now());
@@ -826,7 +829,7 @@ class _PedidoPageState extends State<PedidoPage> {
   }
 
   /// Data e hora prevista da entrega/retirada (usada também para agendar a
-  /// cotação do Lalamove).
+  /// cotação do app de entrega).
   Widget _campoDataEntrega(BuildContext context) {
     return InkWell(
       onTap: _salvando ? null : _escolherDataEntrega,
@@ -1236,9 +1239,9 @@ class _PedidoPageState extends State<PedidoPage> {
             const SizedBox(height: AppSpacing.sm),
             _detalheEndereco(context, endereco),
           ],
-          if (_usaLalamove) ...[
+          if (_appEntrega != null) ...[
             const SizedBox(height: AppSpacing.sm),
-            _cotacaoLalamove(context),
+            _cotacaoApp(context, _appEntrega!),
           ],
           const SizedBox(height: AppSpacing.sm),
           Align(alignment: Alignment.centerLeft, child: novoEndereco),
@@ -1249,8 +1252,9 @@ class _PedidoPageState extends State<PedidoPage> {
     return _card(context, icon: Icons.local_shipping_rounded, titulo: 'Entrega', children: children);
   }
 
-  /// Botão "Cotar Lalamove" (estimativa do frete para passar ao cliente).
-  Widget _cotacaoLalamove(BuildContext context) {
+  /// Botão "Cotar Lalamove" / "Cotar Uber Direct" (estimativa do frete para passar ao cliente).
+  Widget _cotacaoApp(BuildContext context, AppEntrega app) {
+    final cotado = _entregaServico != null && app.servicos.contains(_entregaServico);
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     return Wrap(
@@ -1259,30 +1263,31 @@ class _PedidoPageState extends State<PedidoPage> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         FilledButton.tonalIcon(
-          onPressed: _enderecoId == null || _salvando ? null : _cotarLalamove,
+          onPressed: _enderecoId == null || _salvando ? null : () => _cotarApp(app),
           icon: const Icon(Icons.request_quote_rounded),
-          label: const Text('Cotar Lalamove'),
+          label: Text('Cotar ${app.nome}'),
         ),
         Text(
-          _entregaServico == null
+          !cotado
               ? 'Estimativa do frete para informar ao cliente.'
-              : 'Frete cotado para ${LalamoveService.servicoLabel(_entregaServico)}. O valor final é cotado de novo ao chamar o entregador.',
+              : 'Frete cotado (${app.servicoLabel(_entregaServico)}). O valor final é cotado de novo ao chamar o entregador.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
       ],
     );
   }
 
-  Future<void> _cotarLalamove() async {
+  Future<void> _cotarApp(AppEntrega app) async {
     final empresaId = _empresaId;
     final enderecoId = _enderecoId;
     if (empresaId == null || enderecoId == null) return;
-    final escolha = await showModalBottomSheet<CotacaoLalamove>(
+    final escolha = await showModalBottomSheet<CotacaoEntrega>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      builder: (_) => _CotacaoLalamoveSheet(
-        futuro: LalamoveService.cotar(empresaId: empresaId, clienteEnderecoId: enderecoId, entregaEm: _dataEntrega),
+      builder: (_) => _CotacaoEntregaSheet(
+        app: app,
+        futuro: EntregaAppService.cotar(app, empresaId: empresaId, clienteEnderecoId: enderecoId, entregaEm: _dataEntrega),
       ),
     );
     if (escolha == null || escolha.total == null || !mounted) return;
@@ -1910,11 +1915,12 @@ class _PedidoPageState extends State<PedidoPage> {
   }
 }
 
-/// Opções cotadas no Lalamove (moto, carro...); toque em "Usar no frete".
-class _CotacaoLalamoveSheet extends StatelessWidget {
-  const _CotacaoLalamoveSheet({required this.futuro});
+/// Opções cotadas no app de entrega (moto, carro...); toque em "Usar no frete".
+class _CotacaoEntregaSheet extends StatelessWidget {
+  const _CotacaoEntregaSheet({required this.app, required this.futuro});
 
-  final Future<ResultadoCotacaoLalamove> futuro;
+  final AppEntrega app;
+  final Future<ResultadoCotacaoEntrega> futuro;
 
   @override
   Widget build(BuildContext context) {
@@ -1922,7 +1928,7 @@ class _CotacaoLalamoveSheet extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Padding(
       padding: AppSpacing.paddingLg,
-      child: FutureBuilder<ResultadoCotacaoLalamove>(
+      child: FutureBuilder<ResultadoCotacaoEntrega>(
         future: futuro,
         builder: (context, snap) {
           final Widget corpo;
@@ -1960,7 +1966,14 @@ class _CotacaoLalamoveSheet extends StatelessWidget {
                         padding: AppSpacing.paddingMd,
                         child: Row(
                           children: [
-                            Icon(c.servico.toUpperCase() == 'LALAGO' ? Icons.two_wheeler_rounded : Icons.directions_car_rounded, color: cs.primary),
+                            Icon(
+                              switch (c.servico.toUpperCase()) {
+                                'LALAGO' => Icons.two_wheeler_rounded,
+                                'UBER' => Icons.delivery_dining_rounded,
+                                _ => Icons.directions_car_rounded,
+                              },
+                              color: cs.primary,
+                            ),
                             const SizedBox(width: AppSpacing.sm),
                             Expanded(
                               child: Column(
@@ -1972,6 +1985,7 @@ class _CotacaoLalamoveSheet extends StatelessWidget {
                                         [
                                           formatPtBrCurrency(c.total ?? 0),
                                           if ((c.distanciaMetros ?? 0) > 0) '${formatPtBrMoney(c.distanciaMetros! / 1000, decimalDigits: 1)} km',
+                                          if ((c.duracaoMinutos ?? 0) > 0) '~${c.duracaoMinutos!.round()} min',
                                         ].join(' • '),
                                     style: t.bodyMedium?.copyWith(color: c.erro == null ? cs.onSurface : cs.error),
                                   ),
@@ -1996,7 +2010,7 @@ class _CotacaoLalamoveSheet extends StatelessWidget {
                 children: [
                   Icon(Icons.request_quote_rounded, color: cs.primary),
                   const SizedBox(width: AppSpacing.sm),
-                  Expanded(child: Text('Cotação Lalamove', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+                  Expanded(child: Text('Cotação ${app.nome}', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
                   IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded), tooltip: 'Fechar'),
                 ],
               ),

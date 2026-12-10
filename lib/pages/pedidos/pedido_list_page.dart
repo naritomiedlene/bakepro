@@ -7,7 +7,7 @@ import 'package:bakepro/components/stacked_list_actions.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
-import 'package:bakepro/services/lalamove_service.dart';
+import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -240,15 +240,16 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       totalPedido: _totalDoPedido(row).toDouble(),
     );
     if (r == null || !mounted) return;
-    // Entrega em andamento no Lalamove: cancela lá primeiro (senão o
-    // entregador continuaria vindo).
-    if (LalamoveService.ativa(row['entregastatus']?.toString())) {
+    // Entrega em andamento no app (Lalamove, Uber Direct): cancela lá primeiro
+    // (senão o entregador continuaria vindo).
+    final appEntrega = _appEntrega(row);
+    if (appEntrega != null && appEntrega.ativa(row['entregastatus']?.toString())) {
       try {
-        await LalamoveService.cancelar(id.toInt());
-      } on LalamoveException catch (e) {
+        await EntregaAppService.cancelar(appEntrega, id.toInt());
+      } on EntregaAppException catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Pedido não cancelado: falhou cancelar a entrega no Lalamove. ${e.mensagem}')),
+          SnackBar(content: Text('Pedido não cancelado: falhou cancelar a entrega no ${appEntrega.nome}. ${e.mensagem}')),
         );
         return;
       }
@@ -324,35 +325,52 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     );
   }
 
-  // ------------------------------------------------------------ Lalamove
+  // ------------------------------------------------------------ Entrega por app
 
-  /// Chama o entregador Lalamove (pedido em "Aguardando despachar").
+  /// App de entrega integrado do pedido (Lalamove, Uber Direct), pelo nome da
+  /// empresa de Entrega Rápida.
+  static AppEntrega? _appEntrega(Map<String, dynamic> row) =>
+      row['formaentrega']?.toString() == PedidoCodigos.entregaApp ? AppEntrega.doNome((row['entregarapida'] as Map?)?['nome']?.toString()) : null;
+
+  /// Chama o entregador do app (pedido em "Aguardando despachar").
   Future<void> _chamarEntregador(Map<String, dynamic> row) async {
     final id = row['pedidoid'];
-    if (id is! num) return;
-    var servico = (row['entregaservico']?.toString() ?? 'LALAGO').toUpperCase();
+    final app = _appEntrega(row);
+    if (id is! num || app == null) return;
+    final gravado = (row['entregaservico']?.toString() ?? '').toUpperCase();
+    var servico = app.servicos.contains(gravado) ? gravado : app.servicos.first;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: const Text('Chamar entregador Lalamove?'),
+          title: Text('Chamar entregador ${app.nome}?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'O Lalamove cota a entrega do pedido nº ${id.toInt()} agora e procura um entregador. '
-                'O valor é descontado do saldo da sua conta Lalamove.',
+                switch (app) {
+                  AppEntrega.lalamove => 'O Lalamove cota a entrega do pedido nº ${id.toInt()} agora e procura um entregador. '
+                      'O valor é descontado do saldo da sua conta Lalamove.',
+                  AppEntrega.uberDirect => 'A Uber Direct cota a entrega do pedido nº ${id.toInt()} agora e procura um entregador. '
+                      'O valor é cobrado na forma de pagamento da sua conta Uber Direct.',
+                },
               ),
-              const SizedBox(height: AppSpacing.md),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'LALAGO', icon: Icon(Icons.two_wheeler_rounded), label: Text('Moto')),
-                  ButtonSegment(value: 'CAR', icon: Icon(Icons.directions_car_rounded), label: Text('Carro')),
-                ],
-                selected: {servico == 'CAR' ? 'CAR' : 'LALAGO'},
-                onSelectionChanged: (v) => setD(() => servico = v.first),
-              ),
+              if (app.escolheVeiculo) ...[
+                const SizedBox(height: AppSpacing.md),
+                SegmentedButton<String>(
+                  segments: [
+                    for (final s in app.servicos)
+                      ButtonSegment(
+                        value: s,
+                        icon: Icon(s == 'CAR' ? Icons.directions_car_rounded : Icons.two_wheeler_rounded),
+                        label: Text(app.servicoLabel(s)),
+                      ),
+                  ],
+                  selected: {servico},
+                  onSelectionChanged: (v) => setD(() => servico = v.first),
+                ),
+              ],
             ],
           ),
           actions: [
@@ -364,44 +382,45 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     );
     if (ok != true || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(const SnackBar(content: Text('Chamando entregador no Lalamove…')));
+    messenger.showSnackBar(SnackBar(content: Text('Chamando entregador no ${app.nome}…')));
     try {
-      final r = await LalamoveService.chamarEntregador(id.toInt(), servico: servico);
+      final r = await EntregaAppService.chamarEntregador(app, id.toInt(), servico: app.escolheVeiculo ? servico : null);
       if (!mounted) return;
       marcarRegistroEditado(id.toInt());
       await _load(silent: true);
       mostrarRegistroEditado();
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(
-        content: Text('Entrega Lalamove nº ${r['codigoexterno']} criada (${formatPtBrCurrency(parsePtBrNumber(r['entregavalor']) ?? 0)}).'),
+        content: Text('Entrega ${app.nome} nº ${r['codigoexterno']} criada (${formatPtBrCurrency(parsePtBrNumber(r['entregavalor']) ?? 0)}).'),
       ));
       final link = r['entregalink']?.toString() ?? '';
       if (link.isNotEmpty && mounted) {
         final atual = _rows.where((x) => x['pedidoid'] == id).firstOrNull ?? row;
         await _enviarLink({...atual, 'entregalink': link});
       }
-    } on LalamoveException catch (e) {
+    } on EntregaAppException catch (e) {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text(e.mensagem), duration: const Duration(seconds: 8)));
     }
   }
 
-  /// Atualiza status e link da entrega Lalamove.
+  /// Atualiza status e link da entrega no app.
   Future<void> _atualizarEntrega(Map<String, dynamic> row) async {
     final id = row['pedidoid'];
-    if (id is! num) return;
+    final app = _appEntrega(row);
+    if (id is! num || app == null) return;
     try {
-      final r = await LalamoveService.consultar(id.toInt());
+      final r = await EntregaAppService.consultar(app, id.toInt());
       if (!mounted) return;
       marcarRegistroEditado(id.toInt());
       await _load(silent: true);
       mostrarRegistroEditado();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Entrega: ${LalamoveService.statusLabel(r['entregastatus']?.toString())}.')),
+          SnackBar(content: Text('Entrega: ${app.statusLabel(r['entregastatus']?.toString())}.')),
         );
       }
-    } on LalamoveException catch (e) {
+    } on EntregaAppException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.mensagem)));
     }
   }
@@ -705,8 +724,8 @@ class _PedidoCard extends StatelessWidget {
     final appDelivery = (row['empresadelivery'] as Map?)?['delivery'] as Map?;
     final app = ((forma == PedidoCodigos.entregaApp ? entregaRapida : appDelivery)?['nome'] ?? '').toString().trim();
     final codigo = row['codigoexterno']?.toString().trim() ?? '';
-    // Entrega pelo Lalamove (integrado): chamar entregador, status e link.
-    final lalamove = forma == PedidoCodigos.entregaApp && LalamoveService.ehLalamove(app);
+    // Entrega por app integrado (Lalamove, Uber Direct): chamar entregador, status e link.
+    final appEntrega = forma == PedidoCodigos.entregaApp ? AppEntrega.doNome(app) : null;
     final entregaStatus = row['entregastatus']?.toString();
     final entregaLink = row['entregalink']?.toString().trim() ?? '';
     final entregaValor = parsePtBrNumber(row['entregavalor']);
@@ -747,12 +766,12 @@ class _PedidoCard extends StatelessWidget {
         ),
       if (acao != null)
         AppActionIconButton.avancarStatus(icon: PedidoCodigos.acaoAvancarIcon(status), tooltip: acao, onPressed: onAvancar),
-      if (lalamove && status == PedidoCodigos.statusAguardandoDespachar && !LalamoveService.ativa(entregaStatus))
-        AppActionIconButton.chamarEntregador(tooltip: 'Chamar entregador Lalamove', onPressed: onChamarEntregador),
-      if (lalamove && entregaLink.isNotEmpty && status != PedidoCodigos.statusCancelado)
+      if (appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && !appEntrega.ativa(entregaStatus))
+        AppActionIconButton.chamarEntregador(tooltip: 'Chamar entregador ${appEntrega.nome}', onPressed: onChamarEntregador),
+      if (appEntrega != null && entregaLink.isNotEmpty && status != PedidoCodigos.statusCancelado)
         AppActionIconButton.enviarLink(tooltip: 'Enviar ao cliente o link de acompanhamento (WhatsApp)', onPressed: onEnviarLink),
-      if (lalamove && entregaStatus != null && codigo.isNotEmpty)
-        AppActionIconButton.atualizar(tooltip: 'Atualizar situação da entrega Lalamove', onPressed: onAtualizarEntrega),
+      if (appEntrega != null && entregaStatus != null && codigo.isNotEmpty)
+        AppActionIconButton.atualizar(tooltip: 'Atualizar situação da entrega ${appEntrega.nome}', onPressed: onAtualizarEntrega),
       if (reembolsoPendente) AppActionIconButton.reembolso(onPressed: onReembolso),
       if (podeReativar)
         AppActionIconButton.reativar(
@@ -789,11 +808,11 @@ class _PedidoCard extends StatelessWidget {
       // Valores: kits e frete cobrado (quando há entrega).
       _Chip(icon: Icons.card_giftcard_rounded, texto: 'Kits ${formatPtBrCurrency(totalKits)}'),
       if (comFrete) _Chip(icon: Icons.local_shipping_rounded, texto: 'Frete ${formatPtBrCurrency(frete)}'),
-      if (lalamove && entregaStatus != null)
+      if (appEntrega != null && entregaStatus != null)
         _Chip(
           icon: Icons.delivery_dining_rounded,
           texto: [
-            'Lalamove: ${LalamoveService.statusLabel(entregaStatus)}',
+            '${appEntrega.nome}: ${appEntrega.statusLabel(entregaStatus)}',
             if (entregaValor != null) 'custo ${formatPtBrCurrency(entregaValor)}',
           ].join(' • '),
         ),
