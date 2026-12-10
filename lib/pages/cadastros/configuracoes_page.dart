@@ -1,4 +1,5 @@
 import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/pages/cadastros/cupom_fiscal_config.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:flutter/services.dart';
@@ -491,6 +492,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
             icon: Icons.delivery_dining_rounded,
             titulo: 'Área de entrega',
             opcoes: [_areaEntrega(context), _raioEntrega(context)],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          const _SecaoConfiguracao(
+            icon: Icons.receipt_rounded,
+            titulo: 'Cupom fiscal',
+            opcoes: [CupomFiscalConfig()],
           ),
         ],
       );

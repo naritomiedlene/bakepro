@@ -63,7 +63,7 @@ const Map<String, Map<String, int>> dbColumnMaxLengths = {
     'urlfornecedor': 100,
   },
   'item': {'nome': 60, 'obs': 500},
-  'kit': {'descricao': 500, 'nome': 50},
+  'kit': {'descricao': 500, 'ncm': 8, 'nome': 50},
   'marca': {'nome': 30},
   'pedido': {'observacao': 500},
   'produto': {'codigo': 10, 'descricao': 500, 'nome': 50},

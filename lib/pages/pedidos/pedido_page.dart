@@ -7,6 +7,8 @@ import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
+import 'package:bakepro/pages/pedidos/pedido_cupom_fiscal.dart';
+import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -103,6 +105,9 @@ class _PedidoPageState extends State<PedidoPage> {
   String? _statusCancelamento;
   String _formaEntrega = PedidoCodigos.entregaRetirada;
   String? _formaPagamento;
+
+  /// Cupom fiscal ligado nas Configurações da empresa (mostra o botão).
+  bool _nfceAtivo = false;
   int? _clienteId;
   int? _enderecoId;
   int? _empresaDeliveryId;
@@ -165,6 +170,12 @@ class _PedidoPageState extends State<PedidoPage> {
       c.addListener(_onCampoMudou);
     }
     _load();
+    _carregarNfce();
+  }
+
+  Future<void> _carregarNfce() async {
+    final cfg = await NfceService.carregarConfig(context.read<AppSessionController>().empresaId);
+    if (mounted && (cfg?.ativo ?? false)) setState(() => _nfceAtivo = true);
   }
 
   @override
@@ -1861,6 +1872,12 @@ class _PedidoPageState extends State<PedidoPage> {
                   AppActionIconButton.comanda(
                     tooltip: _alterado ? 'Salve o pedido para emitir a comanda' : 'Comanda de embalagem',
                     onPressed: _alterado || _salvando ? null : () => abrirComandaPedido(context, _pedidoId!),
+                  ),
+                // Cupom fiscal (NFC-e): pedido embalado, com a emissão ligada.
+                if (!_isNovo && !_loading && _loadError == null && _nfceAtivo && pedidoPodeTerCupom(_status))
+                  AppActionIconButton.cupomFiscal(
+                    tooltip: _alterado ? 'Salve o pedido para emitir o cupom fiscal' : 'Cupom fiscal',
+                    onPressed: _alterado || _salvando ? null : () => abrirCupomFiscalPedido(context, _pedidoId!),
                   ),
               ],
             ),

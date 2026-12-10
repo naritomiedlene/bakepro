@@ -7,6 +7,8 @@ import 'package:bakepro/components/stacked_list_actions.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
+import 'package:bakepro/pages/pedidos/pedido_cupom_fiscal.dart';
+import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -45,6 +47,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   /// Pedidos sem data ficam no fim; empate pelo número do pedido (maior primeiro).
   bool _entregaRecentePrimeiro = true;
 
+  /// Cupom fiscal ligado nas Configurações da empresa (mostra o botão).
+  bool _nfceAtivo = false;
+
   @override
   void initState() {
     super.initState();
@@ -78,8 +83,12 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
           );
       if (empresaId != null && !session.isSuperAdmin) q = q.eq('empresaid', empresaId);
       final rows = await q.order('pedidoid', ascending: false).limit(300);
+      final nfce = await NfceService.carregarConfig(empresaId);
       if (!mounted) return;
-      setState(() => _rows = List<Map<String, dynamic>>.from(rows));
+      setState(() {
+        _rows = List<Map<String, dynamic>>.from(rows);
+        _nfceAtivo = nfce?.ativo ?? false;
+      });
     } catch (e) {
       debugPrint('Pedidos: falha ao carregar: $e');
       if (!mounted) return;
@@ -676,6 +685,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   onChamarEntregador: () => _chamarEntregador(row),
                                   onAtualizarEntrega: () => _atualizarEntrega(row),
                                   onEnviarLink: () => _enviarLink(row),
+                                  nfceAtivo: _nfceAtivo,
                                 );
                               },
                             ),
@@ -704,6 +714,7 @@ class _PedidoCard extends StatelessWidget {
     required this.onChamarEntregador,
     required this.onAtualizarEntrega,
     required this.onEnviarLink,
+    this.nfceAtivo = false,
   });
 
   final Map<String, dynamic> row;
@@ -720,6 +731,7 @@ class _PedidoCard extends StatelessWidget {
   final VoidCallback onChamarEntregador;
   final VoidCallback onAtualizarEntrega;
   final VoidCallback onEnviarLink;
+  final bool nfceAtivo;
 
   @override
   Widget build(BuildContext context) {
@@ -798,6 +810,9 @@ class _PedidoCard extends StatelessWidget {
       // Comanda de embalagem (menos no cancelado).
       if (status != PedidoCodigos.statusCancelado && id is num)
         AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, id.toInt())),
+      // Cupom fiscal (NFC-e): depois de embalado.
+      if (nfceAtivo && pedidoPodeTerCupom(status) && id is num)
+        AppActionIconButton.cupomFiscal(onPressed: () => abrirCupomFiscalPedido(context, id.toInt())),
       // Lápis enquanto não pago; depois, olho (só visualização).
       editavel
           ? AppActionIconButton.edit(onPressed: id is num ? () => onOpen(id.toInt()) : null)

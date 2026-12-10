@@ -2329,6 +2329,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
        inputFormatters = const [_CpfFormatter()];
      }
 
+     if (widget.definition.keyName == 'kit' && f.column == 'ncm') {
+       keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
+       inputFormatters = [_DigitsOnlyMaxLengthFormatter(8)];
+     }
+
      final isEmpresaCep = _temBuscaCep && f.column == 'cep';
      if (isEmpresaCep) {
        keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
@@ -3146,6 +3151,21 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         // Empresa/Fornecedor: campos opcionais de endereço apagados na edição gravam null.
         if (raw.isEmpty && _isEdit && _temBuscaCep && _enderecoOpcionais.contains(f.column)) {
           data[f.column] = null;
+          continue;
+        }
+        // Kit: NCM (cupom fiscal) opcional; apagado na edição grava null.
+        if (widget.definition.keyName == 'kit' && f.column == 'ncm') {
+          final digits = raw.replaceAll(RegExp(r'\D'), '');
+          if (digits.isEmpty) {
+            // Só se a coluna já existe no banco (SQL do cupom fiscal rodado).
+            if (_isEdit && widget.initialRow!.containsKey('ncm')) data[f.column] = null;
+            continue;
+          }
+          if (digits.length != 8) {
+            _failSave('NCM inválido: informe os 8 dígitos.');
+            return;
+          }
+          data[f.column] = digits;
           continue;
         }
         if (raw.isEmpty) continue;

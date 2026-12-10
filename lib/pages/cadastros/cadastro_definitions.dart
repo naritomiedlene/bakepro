@@ -688,6 +688,8 @@ class Cadastros {
           type: CadastroFieldType.number,
           fk: CadastroForeignKey(table: 'classificacaokit', idColumn: 'classificacaokitid', labelColumn: 'nome', scopedByEmpresa: true),
         ),
+        // Cupom fiscal (NFC-e): 8 dígitos; opcional (só para quem emite).
+        CadastroField(column: 'ncm', label: 'NCM (cupom fiscal)', type: CadastroFieldType.text),
         CadastroField(column: 'status', label: 'Status (A/I)', type: CadastroFieldType.text, required: true),
       ],
     ),
