@@ -591,7 +591,8 @@ class _PedidoPageState extends State<PedidoPage> {
     final hora = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_dataEntrega ?? DateTime(agora.year, agora.month, agora.day, 14)),
-      helpText: 'Hora da entrega/retirada',
+      // Mostra o dia escolhido no passo anterior (ex.: "seg, 15/12/2026").
+      helpText: 'Hora da entrega/retirada • ${const ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][dia.weekday - 1]}, ${formatarDataBr(dia)}',
     );
     if (hora == null || !mounted) return;
     setState(() {
