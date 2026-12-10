@@ -21,67 +21,31 @@ class SupabaseConfig {
 
 /// Generic database service for CRUD operations
 class SupabaseService {
-  /// Calls the Supabase Edge Function `sync_user_password` to create/update a
-  /// user's password in Supabase Auth.
-  ///
-  /// Authorization rules are enforced server-side:
-  /// - the logged in user can update their own password
-  /// - admin users (tipousuario == 'A') can update any user's password
-  static Future<Map<String, dynamic>> syncUserPasswordInAuth({
-    required String email,
-    required String password,
-  }) async {
+  /// Cria/atualiza a conta de login (Supabase Auth) de um usuário pela Edge
+  /// Function `usuarios-admin` (só administradores). Sem conta: cria com o
+  /// e-mail do cadastro e [senha] (obrigatória). Com conta: atualiza o e-mail
+  /// e, se informada, a senha. Retorna null se deu certo, ou a mensagem de erro.
+  static Future<String?> sincronizarLoginUsuario({required int usuarioId, String? senha}) async {
     try {
-      final session = SupabaseConfig.auth.currentSession;
-      final accessToken = session?.accessToken;
-      if (accessToken == null || accessToken.isEmpty) {
-        return {
-          'ok': false,
-          'error': 'not_authenticated',
-          'hint': 'Missing Supabase session access token',
-        };
-      }
-
       final res = await SupabaseConfig.client.functions.invoke(
-        'sync_user_password',
+        'usuarios-admin',
         body: {
-          'email': email.trim().toLowerCase(),
-          'password': password,
-        },
-        headers: {
-          // Be explicit; on Web the auth header is the #1 cause of 401/403.
-          'Authorization': 'Bearer $accessToken',
-          'apikey': SupabaseConfig.anonKey,
+          'acao': 'sincronizar',
+          'usuarioid': usuarioId,
+          if (senha != null && senha.isNotEmpty) 'senha': senha,
         },
       );
-
       final data = res.data;
-      if (data is Map) {
-        return Map<String, dynamic>.from(data);
-      }
-      return {'ok': false, 'error': 'unexpected_response', 'data': data};
+      if (data is Map && data['ok'] == true) return null;
+      if (data is Map && data['erro'] != null) return data['erro'].toString();
+      return 'Resposta inesperada da função usuarios-admin.';
     } catch (e) {
-      // On Flutter Web, missing Edge Function / CORS issues often surface as
-      // `ClientException: Failed to fetch`.
-      debugPrint('syncUserPasswordInAuth failed: $e');
+      debugPrint('sincronizarLoginUsuario failed: $e');
       final msg = e.toString();
-      if (msg.contains('Failed to fetch')) {
-        return {
-          'ok': false,
-          'error': 'failed_to_fetch',
-          'hint': 'Edge Function not deployed or blocked by CORS/network',
-        };
+      if (msg.contains('404') || msg.contains('NOT_FOUND') || msg.contains('Failed to fetch')) {
+        return 'A função "usuarios-admin" ainda não foi publicada no Supabase (ou não respondeu).';
       }
-
-      if (msg.contains('403') || msg.contains('status: 403')) {
-        return {
-          'ok': false,
-          'error': 'forbidden',
-          'hint': 'Edge Function rejected the request (403). Check permissions/JWT and function deploy.',
-          'details': msg,
-        };
-      }
-      return {'ok': false, 'error': 'exception', 'details': msg};
+      return 'Não foi possível atualizar o login do usuário.';
     }
   }
 

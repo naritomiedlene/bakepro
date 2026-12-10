@@ -23,6 +23,21 @@ class AppUser {
 
   String get fullName => '$nome $sobrenome'.trim();
 
+  /// Nome do tipo de usuário para a tela (A, E ou U).
+  static String? tipoUsuarioLabel(String? raw) {
+    final v = raw?.trim().toUpperCase();
+    switch (v) {
+      case 'A':
+        return 'Administrador Plataforma';
+      case 'E':
+        return 'Administrador da Empresa';
+      case 'U':
+        return 'Usuário';
+      default:
+        return (v == null || v.isEmpty) ? null : v;
+    }
+  }
+
   static String? _readString(Map<String, dynamic> json, List<String> keys) {
     for (final k in keys) {
       final v = json[k];

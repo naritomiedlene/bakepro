@@ -1,3 +1,4 @@
+import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/components/observacao_dialog.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
@@ -2467,7 +2468,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       final session = context.read<AppSessionController>();
       if (!session.isSuperAdmin) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Somente o Administrador (tipo A) pode cadastrar uma empresa.')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Somente o Administrador Plataforma pode cadastrar uma empresa.')));
         return;
       }
     }
@@ -2829,7 +2830,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     if (widget.definition.keyName == 'empresa') {
       if (!session.isSuperAdmin) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Somente o Administrador (tipo A) pode excluir uma empresa.')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Somente o Administrador Plataforma pode excluir uma empresa.')));
         return;
       }
     }
@@ -6761,19 +6762,7 @@ class _RowCard extends StatelessWidget {
     return null;
   }
 
-  String? _tipoUsuarioLabel(String? raw) {
-    final v = raw?.trim().toUpperCase();
-    switch (v) {
-      case 'A':
-        return 'Administrador';
-      case 'E':
-        return 'Administrador da Empresa';
-      case 'U':
-        return 'Usuário';
-      default:
-        return v;
-    }
-  }
+  String? _tipoUsuarioLabel(String? raw) => AppUser.tipoUsuarioLabel(raw);
 
   String _pretty(String col) {
     if (col == 'quantidadegrama') return 'Quantidade';

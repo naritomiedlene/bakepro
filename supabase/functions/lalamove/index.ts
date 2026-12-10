@@ -301,10 +301,35 @@ async function acaoCidades() {
   return { ok: true, ambiente: PRODUCAO ? "producao" : "sandbox", cidades: await lalamove("GET", "/v3/cities") };
 }
 
+// Quem chamou: usuário logado no app (token do Supabase Auth), ativo. Só
+// acessa pedidos/endereços da própria empresa (o tipo A acessa todas).
+async function conferirChamador(req: Request, b: any): Promise<void> {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data } = token ? await db.auth.getUser(token) : { data: null };
+  const authId = data?.user?.id;
+  if (!authId) throw new Falha("Sessão inválida. Entre de novo no app.");
+  const { data: u } = await db
+    .from("usuario")
+    .select("empresaid, tipousuario, status")
+    .eq("authid", authId)
+    .maybeSingle();
+  if (!u || `${u.status ?? "A"}`.trim().toUpperCase() !== "A") throw new Falha("Usuário sem acesso.");
+  if (`${u.tipousuario ?? ""}`.trim().toUpperCase() === "A") return;
+  let empresa = Number(b?.empresaId);
+  if (b?.pedidoId != null) {
+    const { data: p } = await db.from("pedido").select("empresaid").eq("pedidoid", Number(b.pedidoId)).maybeSingle();
+    empresa = Number(p?.empresaid);
+  }
+  if (b?.acao !== "cidades" && (!Number.isFinite(empresa) || empresa !== Number(u.empresaid))) {
+    throw new Falha("Sem permissão para esta empresa.");
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
     const b = await req.json().catch(() => ({}));
+    await conferirChamador(req, b);
     switch (b.acao) {
       case "cotar":
         return responder(await acaoCotar(b));

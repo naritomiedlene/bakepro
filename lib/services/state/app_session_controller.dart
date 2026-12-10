@@ -6,6 +6,7 @@ import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AppSessionController extends ChangeNotifier {
   bool _initialized = false;
@@ -16,8 +17,10 @@ class AppSessionController extends ChangeNotifier {
   Uint8List? _empresaLogoBytes;
   String? _empresaLogoMime;
 
-  static const _prefsKeyEmail = 'session_email';
+  /// Chave do login antigo (email salvo no aparelho); só é apagada.
+  static const _prefsKeyEmailAntigo = 'session_email';
   String? _email;
+  StreamSubscription<AuthState>? _authSub;
 
   bool get isInitialized => _initialized;
   bool get isSignedIn => _profile != null;
@@ -53,13 +56,21 @@ class AppSessionController extends ChangeNotifier {
   bool get isAdministrador => isAdminEmpresa;
   bool get mustChangePassword => _mustChangePassword;
 
+  /// Login pelo Supabase Auth: a sessão (token) fica guardada pelo próprio
+  /// Supabase no aparelho e é renovada sozinha. O perfil vem de `usuario`
+  /// pela coluna `authid`.
   Future<void> start() async {
     try {
+      _authSub ??= SupabaseConfig.auth.onAuthStateChange.listen((data) {
+        // Sessão encerrada/expirada (ou saída em outra aba): limpa o perfil.
+        if (data.event == AuthChangeEvent.signedOut && _profile != null) {
+          _limparEstado();
+          notifyListeners();
+        }
+      });
       final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getString(_prefsKeyEmail);
-      final normalized = stored?.trim().toLowerCase();
-      if (normalized != null && normalized.isNotEmpty) {
-        _email = normalized;
+      await prefs.remove(_prefsKeyEmailAntigo);
+      if (SupabaseConfig.auth.currentSession != null) {
         await _refreshProfile();
       }
     } catch (e) {
@@ -77,30 +88,26 @@ class AppSessionController extends ChangeNotifier {
     }
 
     try {
-      final row = await SupabaseService.selectSingle(
-        'usuario',
-        select: 'usuarioid, empresaid, tipousuario, nome, sobrenome, email, status, dataprimeiroacesso, senha',
-        filters: {'email': normalizedEmail},
-      );
-
-      if (row == null) {
+      try {
+        await SupabaseConfig.auth.signInWithPassword(email: normalizedEmail, password: password);
+      } on AuthException catch (e) {
+        debugPrint('signInWithPassword failed: ${e.message} (${e.statusCode})');
         throw Exception('Email/senha inválidos.');
+      }
+
+      final row = await _carregarUsuarioLogado();
+      if (row == null) {
+        await _encerrarSessaoAuth();
+        throw Exception('Usuário sem cadastro no BakePro. Fale com o administrador.');
       }
 
       final status = (row['status']?.toString() ?? '').trim().toUpperCase();
       if (status.isNotEmpty && status != 'A') {
+        await _encerrarSessaoAuth();
         throw Exception('Usuário inativo.');
       }
 
-      final storedPw = (row['senha']?.toString() ?? '');
-      if (storedPw != password) {
-        throw Exception('Email/senha inválidos.');
-      }
-
       _email = normalizedEmail;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefsKeyEmail, normalizedEmail);
-
       _profile = AppUser.fromJson(row);
       _mustChangePassword = _profile?.dataPrimeiroAcesso == null;
       await _refreshEmpresaHeader(_profile);
@@ -114,20 +121,43 @@ class AppSessionController extends ChangeNotifier {
 
   Future<void> signOut() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_prefsKeyEmail);
-      _email = null;
-      _profile = null;
-      _mustChangePassword = false;
-      _empresaNome = null;
-      _empresaLogoUrl = null;
-      _empresaLogoBytes = null;
-      _empresaLogoMime = null;
+      _limparEstado();
       notifyListeners();
+      await _encerrarSessaoAuth();
     } catch (e) {
       debugPrint('AppSessionController.signOut failed: $e');
       rethrow;
     }
+  }
+
+  void _limparEstado() {
+    _email = null;
+    _profile = null;
+    _mustChangePassword = false;
+    _empresaNome = null;
+    _empresaLogoUrl = null;
+    _empresaLogoBytes = null;
+    _empresaLogoMime = null;
+  }
+
+  Future<void> _encerrarSessaoAuth() async {
+    try {
+      await SupabaseConfig.auth.signOut();
+    } catch (e) {
+      // Sem rede: a sessão local é apagada mesmo assim.
+      debugPrint('Supabase signOut failed: $e');
+    }
+  }
+
+  /// Linha de `usuario` ligada à conta logada no Supabase Auth.
+  Future<Map<String, dynamic>?> _carregarUsuarioLogado() async {
+    final authId = SupabaseConfig.auth.currentUser?.id;
+    if (authId == null) return null;
+    return SupabaseService.selectSingle(
+      'usuario',
+      select: 'usuarioid, empresaid, tipousuario, nome, sobrenome, email, status, dataprimeiroacesso',
+      filters: {'authid': authId},
+    );
   }
 
   Future<void> reloadProfile() async => _refreshProfile();
@@ -138,48 +168,30 @@ class AppSessionController extends ChangeNotifier {
   }
 
   Future<void> _refreshProfile() async {
-    final email = _email;
-    if (email == null || email.isEmpty) {
-      _profile = null;
-      _mustChangePassword = false;
-      _empresaNome = null;
-      _empresaLogoUrl = null;
-      _empresaLogoBytes = null;
-      _empresaLogoMime = null;
+    if (SupabaseConfig.auth.currentSession == null) {
+      _limparEstado();
       notifyListeners();
       return;
     }
 
     try {
-      final row = await SupabaseService.selectSingle(
-        'usuario',
-        filters: {'email': email},
-      );
+      final row = await _carregarUsuarioLogado();
 
       if (row == null) {
-        debugPrint('No usuario row found for email=$email; signing out.');
+        debugPrint('No usuario row for the signed-in account; signing out.');
         await signOut();
-        _profile = null;
-        _mustChangePassword = false;
-        _empresaNome = null;
-        _empresaLogoUrl = null;
-        notifyListeners();
         return;
       }
 
       final user = AppUser.fromJson(row);
-      debugPrint('Loaded usuario profile: email=$email usuarioId=${user.usuarioId} empresaId=${user.empresaId} tipousuario=${user.tipoUsuario}');
+      debugPrint('Loaded usuario profile: usuarioId=${user.usuarioId} empresaId=${user.empresaId} tipousuario=${user.tipoUsuario}');
       if ((user.status ?? '').toUpperCase() != 'A') {
         debugPrint('User is not active (status=${user.status}); signing out.');
         await signOut();
-        _profile = null;
-        _mustChangePassword = false;
-        _empresaNome = null;
-        _empresaLogoUrl = null;
-        notifyListeners();
         return;
       }
 
+      _email = user.email.trim().toLowerCase();
       _profile = user;
       _mustChangePassword = user.dataPrimeiroAcesso == null;
       await _refreshEmpresaHeader(user);
@@ -263,6 +275,7 @@ class AppSessionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _authSub?.cancel();
     super.dispose();
   }
 }

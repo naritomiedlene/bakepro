@@ -1,3 +1,4 @@
+import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -2150,10 +2151,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
              style: AppDropdownStyle.menuTextStyle(context),
       autofocus: _autoFocusFor(f),
       value: value,
-      items: const [
-        DropdownMenuItem(value: 'A', child: Text('Administrador')),
-        DropdownMenuItem(value: 'E', child: Text('Administrador da Empresa')),
-        DropdownMenuItem(value: 'U', child: Text('Usuário')),
+      items: [
+        for (final t in const ['A', 'E', 'U']) DropdownMenuItem(value: t, child: Text(AppUser.tipoUsuarioLabel(t)!)),
       ],
       onChanged: readOnly
           ? null
@@ -3073,6 +3072,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       }
 
       final data = <String, dynamic>{};
+      String? senhaUsuario;
       for (final f in widget.definition.fields) {
         if (_isHidden(f.column)) {
           // Hidden fields may still be enforced via [forcedValues].
@@ -3116,9 +3116,19 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           continue;
         }
 
-        // Usuário: `senha` é NOT NULL no BD, mas na edição deve ser opcional.
-        // Se estiver vazio na edição, não valida nem envia.
-        if (_isUsuario && _isSenhaField(f) && _isEdit && raw.isEmpty) {
+        // Usuário: a senha não é gravada na tabela; vai para o Supabase Auth
+        // depois de salvar (Edge Function usuarios-admin). Obrigatória no
+        // cadastro; na edição, vazio = manter a senha atual.
+        if (_isUsuario && _isSenhaField(f)) {
+          if (raw.isEmpty && !_isEdit) {
+            _failSave('Preencha: ${f.label}');
+            return;
+          }
+          if (raw.isNotEmpty && raw.length < 8) {
+            _failSave('A senha deve ter pelo menos 8 caracteres.');
+            return;
+          }
+          senhaUsuario = raw.isEmpty ? null : raw;
           continue;
         }
 
@@ -3592,6 +3602,15 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         // Kits usam imposto/taxa adm do empresasetup em cache.
         if (widget.definition.table == 'empresasetup') KitService.clearEmpresaSetupCache();
 
+        // Usuário: e-mail/senha do login (Supabase Auth) acompanham o cadastro.
+        if (_isUsuario && id is int) {
+          final erro = await SupabaseService.sincronizarLoginUsuario(usuarioId: id, senha: senhaUsuario);
+          if (erro != null) {
+            _failSave('Dados salvos, mas o login não foi atualizado: $erro');
+            return;
+          }
+        }
+
         if (_isEmpresa) {
           try {
             await context.read<AppSessionController>().reloadProfile();
@@ -3628,6 +3647,26 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         final inserted = await SupabaseService.insert(widget.definition.table, data);
         final first = inserted.isNotEmpty ? inserted.first : null;
         if (widget.definition.table == 'empresasetup') KitService.clearEmpresaSetupCache();
+
+        // Usuário novo: cria a conta de login. Se falhar, desfaz o cadastro
+        // (usuário sem login não conseguiria entrar).
+        if (_isUsuario) {
+          final novoId = (first?['usuarioid'] as num?)?.toInt();
+          final erro = novoId == null
+              ? 'Cadastro sem id.'
+              : await SupabaseService.sincronizarLoginUsuario(usuarioId: novoId, senha: senhaUsuario);
+          if (erro != null) {
+            if (novoId != null) {
+              try {
+                await SupabaseService.delete('usuario', filters: {'usuarioid': novoId});
+              } catch (e) {
+                debugPrint('Failed to undo usuario insert after login error: $e');
+              }
+            }
+            _failSave('Não foi possível criar o login do usuário: $erro');
+            return;
+          }
+        }
 
         if (_isEmpresa) {
           try {

@@ -18,29 +18,27 @@ Future<String> conferirAdministrador({required String email, required String sen
   if (e.isEmpty || senha.isEmpty) {
     throw const AutorizacaoAdminException('Informe o e-mail e a senha de um administrador para autorizar.');
   }
-  final Map<String, dynamic>? u;
+  // A senha é conferida no banco (função app_conferir_senha_admin), contra a
+  // conta do Supabase Auth; o app nunca lê senha de ninguém.
+  final Map<String, dynamic> r;
   try {
-    u = await SupabaseService.selectSingle(
-      'usuario',
-      select: 'nome, sobrenome, email, empresaid, tipousuario, status, senha',
-      filters: {'email': e},
+    final res = await SupabaseConfig.client.rpc(
+      'app_conferir_senha_admin',
+      params: {'p_email': e, 'p_senha': senha, 'p_empresaid': empresaId},
     );
+    r = res is Map ? Map<String, dynamic>.from(res) : const {};
   } catch (err) {
-    debugPrint('Autorização de administrador: falha ao consultar usuário: $err');
+    debugPrint('Autorização de administrador: falha ao conferir a senha: $err');
     throw const AutorizacaoAdminException('Não foi possível conferir a senha agora. Tente novamente.');
   }
-  if (u == null || (u['senha']?.toString() ?? '') != senha) {
-    throw const AutorizacaoAdminException('E-mail ou senha do administrador inválidos.');
+  if (r['ok'] == true) {
+    final nome = r['nome']?.toString().trim() ?? '';
+    return nome.isEmpty ? e : nome;
   }
-  final status = (u['status']?.toString() ?? '').trim().toUpperCase();
-  final tipo = (u['tipousuario']?.toString() ?? '').trim().toUpperCase();
-  final empresa = (u['empresaid'] as num?)?.toInt();
-  final daEmpresa = tipo == 'A' || (tipo == 'E' && (empresaId == null || empresa == empresaId));
-  if ((status.isNotEmpty && status != 'A') || !daEmpresa) {
+  if (r['motivo'] == 'nao_admin') {
     throw const AutorizacaoAdminException('Este usuário não é administrador da empresa: não pode autorizar.');
   }
-  final nome = [u['nome'], u['sobrenome']].map((v) => v?.toString().trim() ?? '').where((x) => x.isNotEmpty).join(' ');
-  return nome.isEmpty ? e : nome;
+  throw const AutorizacaoAdminException('E-mail ou senha do administrador inválidos.');
 }
 
 /// Campos de e-mail e senha do administrador (o e-mail do administrador

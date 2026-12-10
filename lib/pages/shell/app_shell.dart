@@ -1,3 +1,4 @@
+import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/nav.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
@@ -38,6 +39,7 @@ class AppShell extends StatelessWidget {
             profileChipBuilder: (logoSize) => _ProfileChip(
               name: user?.fullName ?? user?.email ?? 'Usuário',
               subtitle: session.empresaLabel,
+              tipo: AppUser.tipoUsuarioLabel(user?.tipoUsuario),
               logoUrl: session.empresaLogoUrl,
               logoBytes: session.empresaLogoBytes,
               logoSize: logoSize,
@@ -262,10 +264,12 @@ class _SvgAssetLogoOrFallback extends StatelessWidget {
 }
 
 class _ProfileChip extends StatelessWidget {
-  const _ProfileChip({required this.name, required this.subtitle, required this.logoUrl, required this.logoBytes, required this.logoSize});
+  const _ProfileChip({required this.name, required this.subtitle, required this.tipo, required this.logoUrl, required this.logoBytes, required this.logoSize});
 
   final String name;
   final String subtitle;
+  /// Tipo do usuário (ex.: "Administrador da Empresa").
+  final String? tipo;
   final String? logoUrl;
   final Uint8List? logoBytes;
 
@@ -344,7 +348,7 @@ class _ProfileChip extends StatelessWidget {
     final logo = _logo(logoSize) ?? (estreito ? _iniciais(context, logoSize) : null);
     if (estreito && logo != null) {
       return Tooltip(
-        message: '$name · $subtitle',
+        message: [name, subtitle, if (tipo != null) tipo!].join(' · '),
         child: DecoratedBox(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -386,6 +390,15 @@ class _ProfileChip extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant.withValues(alpha: 0.85), height: 1.0),
                   ),
+                  if (tipo != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      tipo!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(color: cs.primary, height: 1.0),
+                    ),
+                  ],
                 ],
               ),
             ),

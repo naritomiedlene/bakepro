@@ -72,7 +72,7 @@ const Map<String, Map<String, int>> dbColumnMaxLengths = {
   'tipoitem': {'nome': 30},
   'uf': {'nome': 50},
   'unidade': {'unidade': 10},
-  'usuario': {'email': 40, 'nome': 25, 'senha': 20, 'sobrenome': 30},
+  'usuario': {'email': 40, 'nome': 25, 'sobrenome': 30},
 };
 
 /// Limite da coluna [column] da tabela [table], ou null se não houver.

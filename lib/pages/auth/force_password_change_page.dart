@@ -1,7 +1,7 @@
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/components/bakepro_centered_logo.dart';
-import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:bakepro/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +15,8 @@ class ForcePasswordChangePage extends StatefulWidget {
 }
 
 class _ForcePasswordChangePageState extends State<ForcePasswordChangePage> with SingleTickerProviderStateMixin {
+  /// Limite do bcrypt usado pelo Supabase Auth.
+  static const _senhaMaxima = 72;
   final _password1 = TextEditingController();
   final _password2 = TextEditingController();
   bool _isLoading = false;
@@ -74,28 +76,24 @@ class _ForcePasswordChangePageState extends State<ForcePasswordChangePage> with 
         return;
       }
 
-      // Nesta versão simplificada (sem supabase.auth), atualizamos a senha direto
-      // no cadastro do usuário.
-      await SupabaseService.update(
-        'usuario',
-        {'senha': p1},
-        filters: {'usuarioid': usuarioId},
-      );
-
-      // Mark first access as completed.
-      if (usuarioId != null) {
-        // IMPORTANT: In this project the column `usuario.dataprimeiroacesso` is stored as
-        // `timestamp without time zone` in Postgres. If we send an UTC ISO string (e.g. with `Z`),
-        // Postgres will drop the timezone info and store the UTC clock time, which will look
-        // "a few hours ahead" when you read it as local time.
-        //
-        // Therefore we persist local time here.
-        await SupabaseService.update(
-          'usuario',
-          {'dataprimeiroacesso': DateTime.now().toIso8601String()},
-          filters: {'usuarioid': usuarioId},
-        );
+      // A senha fica só no Supabase Auth (criptografada); depois marca o
+      // primeiro acesso como concluído (função do banco, hora de Brasília).
+      try {
+        await SupabaseConfig.auth.updateUser(UserAttributes(password: p1));
+      } on AuthException catch (e) {
+        debugPrint('updateUser(password) failed: ${e.message} (${e.code})');
+        final code = (e.code ?? '').toLowerCase();
+        final msg = e.message.toLowerCase();
+        if (code == 'same_password' || msg.contains('different from the old')) {
+          setState(() => _error = 'A nova senha precisa ser diferente da atual.');
+        } else if (code == 'weak_password' || msg.contains('weak') || msg.contains('should be at least')) {
+          setState(() => _error = 'Senha fraca: use uma senha mais forte.');
+        } else {
+          setState(() => _error = 'Não foi possível atualizar a senha.');
+        }
+        return;
       }
+      await SupabaseConfig.client.rpc('app_marcar_senha_trocada');
 
       await controller.reloadProfile();
       await controller.markPasswordChanged();
@@ -173,8 +171,7 @@ class _ForcePasswordChangePageState extends State<ForcePasswordChangePage> with 
                                   controller: _password1,
                                   // Cursor no primeiro campo ao abrir.
                                   autofocus: true,
-                                  // usuario.senha é varchar(20) no banco.
-                                  maxLength: dbColumnMaxLength('usuario', 'senha'),
+                                  maxLength: _senhaMaxima,
                                   obscureText: _obscurePassword1,
                                   textInputAction: TextInputAction.next,
                                   onTap: _clearErrorOnUserInteraction,
@@ -199,7 +196,7 @@ class _ForcePasswordChangePageState extends State<ForcePasswordChangePage> with 
                                 const SizedBox(height: AppSpacing.md),
                                 TextField(
                                   controller: _password2,
-                                  maxLength: dbColumnMaxLength('usuario', 'senha'),
+                                  maxLength: _senhaMaxima,
                                   obscureText: _obscurePassword2,
                                   textInputAction: TextInputAction.done,
                                   onTap: _clearErrorOnUserInteraction,

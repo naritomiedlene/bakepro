@@ -282,8 +282,9 @@ class Cadastros {
         CadastroField(column: 'nome', label: 'Nome', type: CadastroFieldType.text, required: true),
         CadastroField(column: 'sobrenome', label: 'Sobrenome', type: CadastroFieldType.text, required: true),
         CadastroField(column: 'email', label: 'Email', type: CadastroFieldType.text, required: true),
-        // NOT NULL no BD. Na edição, o campo fica opcional (preencher = alterar a senha).
-        CadastroField(column: 'senha', label: 'Senha', type: CadastroFieldType.text, required: true),
+        // Não é coluna da tabela: a senha vai para o Supabase Auth (Edge Function
+        // usuarios-admin). Obrigatória no cadastro; na edição, preencher = alterar.
+        CadastroField(column: 'senha', label: 'Senha', type: CadastroFieldType.text, required: true, maxLength: 72),
         CadastroField(column: 'tipousuario', label: 'Tipo de usuário', type: CadastroFieldType.text, required: true),
         CadastroField(column: 'status', label: 'Status (A/I)', type: CadastroFieldType.text, required: true),
       ],
