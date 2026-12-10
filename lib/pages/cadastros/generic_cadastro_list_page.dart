@@ -156,9 +156,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   final TextEditingController _kitSearchController = TextEditingController();
   String _kitSearchQuery = '';
 
-  // Cliente: filtro pelo nome (filtra _rows em memória).
-  final TextEditingController _clienteSearchController = TextEditingController();
-  String _clienteSearchQuery = '';
+  // Cliente/Usuário: filtro pelo nome (filtra _rows em memória).
+  static const _listasComFiltroNome = {'cliente': 'clientes', 'usuario': 'usuários'};
+  final TextEditingController _nomeSearchController = TextEditingController();
+  String _nomeSearchQuery = '';
 
   // Fornecedor: filtro por nome fantasia, razão social, CNPJ ou CPF (em memória).
   final TextEditingController _fornecedorSearchController = TextEditingController();
@@ -835,7 +836,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _marcaSearchController.addListener(_onMarcaSearchChanged);
     _fornecedorSearchController.addListener(_onFornecedorSearchChanged);
     _kitSearchController.addListener(_onKitSearchChanged);
-    _clienteSearchController.addListener(_onClienteSearchChanged);
+    _nomeSearchController.addListener(_onNomeSearchChanged);
     // This page is used by many cadastros. For Receita, the filter must always
     // start blank when the user opens the cadastro list.
     _resetReceitaSearchIfNeeded();
@@ -915,8 +916,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _fornecedorSearchController.dispose();
     _kitSearchController.removeListener(_onKitSearchChanged);
     _kitSearchController.dispose();
-    _clienteSearchController.removeListener(_onClienteSearchChanged);
-    _clienteSearchController.dispose();
+    _nomeSearchController.removeListener(_onNomeSearchChanged);
+    _nomeSearchController.dispose();
     super.dispose();
   }
 
@@ -934,8 +935,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _fornecedorSearchQuery = '';
       _kitSearchController.text = '';
       _kitSearchQuery = '';
-      _clienteSearchController.text = '';
-      _clienteSearchQuery = '';
+      _nomeSearchController.text = '';
+      _nomeSearchQuery = '';
       _produtoCategoriaFiltroId = null;
       _destaqueRowId = null;
       _ultimoEditadoRowId = null;
@@ -1019,8 +1020,13 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       case 'fornecedor':
         return _fornecedorFilteredRows;
       case 'cliente':
-        if (_clienteSearchQuery.isEmpty) return _rows;
-        return _rows.where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_clienteSearchQuery))).toList(growable: false);
+        if (_nomeSearchQuery.isEmpty) return _rows;
+        return _rows.where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_nomeSearchQuery))).toList(growable: false);
+      case 'usuario':
+        // Nome completo (nome + sobrenome).
+        if (_nomeSearchQuery.isEmpty) return _rows;
+        final palavras = _palavrasDaBusca(_nomeSearchQuery);
+        return _rows.where((r) => _nomeBate('${r['nome'] ?? ''} ${r['sobrenome'] ?? ''}', palavras)).toList(growable: false);
       default:
         return _rows;
     }
@@ -1050,8 +1056,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _kitClassificacaoFiltroId = null;
       _kitSearchQuery = '';
       _kitSearchController.text = '';
-      _clienteSearchQuery = '';
-      _clienteSearchController.text = '';
+      _nomeSearchQuery = '';
+      _nomeSearchController.text = '';
       _marcaSearchQuery = '';
       _marcaSearchController.text = '';
       _fornecedorSearchQuery = '';
@@ -1170,11 +1176,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     setState(() => _kitSearchQuery = q);
   }
 
-  void _onClienteSearchChanged() {
-    if (widget.definition.keyName != 'cliente') return;
-    final q = _clienteSearchController.text.trim();
-    if (q == _clienteSearchQuery) return;
-    setState(() => _clienteSearchQuery = q);
+  void _onNomeSearchChanged() {
+    if (!_listasComFiltroNome.containsKey(widget.definition.keyName)) return;
+    final q = _nomeSearchController.text.trim();
+    if (q == _nomeSearchQuery) return;
+    setState(() => _nomeSearchQuery = q);
   }
 
   void _onFornecedorSearchChanged() {
@@ -3610,8 +3616,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ),
           );
 
-    // Cliente: filtro pelo nome (mesmo visual do filtro de Kit/Marca).
-    final clienteFilterField = widget.definition.keyName != 'cliente'
+    // Cliente/Usuário: filtro pelo nome (mesmo visual do filtro de Kit/Marca).
+    final nomeFilterPlural = _listasComFiltroNome[widget.definition.keyName];
+    final nomeFilterField = nomeFilterPlural == null || _contextReceitaId != null
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.sm),
@@ -3629,10 +3636,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
-                        controller: _clienteSearchController,
+                        controller: _nomeSearchController,
                         textInputAction: TextInputAction.search,
                         decoration: InputDecoration(
-                          hintText: 'Filtrar clientes pelo nome',
+                          hintText: 'Filtrar $nomeFilterPlural pelo nome',
                           border: InputBorder.none,
                           isDense: true,
                           hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
@@ -3640,11 +3647,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                     ),
-                    if (_clienteSearchQuery.isNotEmpty)
+                    if (_nomeSearchQuery.isNotEmpty)
                       IconButton(
                         tooltip: 'Limpar filtro',
                         onPressed: () {
-                          _clienteSearchController.text = '';
+                          _nomeSearchController.text = '';
                           FocusScope.of(context).unfocus();
                         },
                         icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant, size: 18),
@@ -4042,7 +4049,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             itemOrigemFilterField,
             kitNomeFilterField,
             kitFilterField,
-            clienteFilterField,
+            nomeFilterField,
             const SizedBox(height: AppSpacing.xs),
             itemsCountLine,
             const SizedBox(height: AppSpacing.md),
