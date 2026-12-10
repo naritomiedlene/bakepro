@@ -156,6 +156,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   final TextEditingController _kitSearchController = TextEditingController();
   String _kitSearchQuery = '';
 
+  // Cliente: filtro pelo nome (filtra _rows em memória).
+  final TextEditingController _clienteSearchController = TextEditingController();
+  String _clienteSearchQuery = '';
+
   // Fornecedor: filtro por nome fantasia, razão social, CNPJ ou CPF (em memória).
   final TextEditingController _fornecedorSearchController = TextEditingController();
   String _fornecedorSearchQuery = '';
@@ -831,6 +835,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _marcaSearchController.addListener(_onMarcaSearchChanged);
     _fornecedorSearchController.addListener(_onFornecedorSearchChanged);
     _kitSearchController.addListener(_onKitSearchChanged);
+    _clienteSearchController.addListener(_onClienteSearchChanged);
     // This page is used by many cadastros. For Receita, the filter must always
     // start blank when the user opens the cadastro list.
     _resetReceitaSearchIfNeeded();
@@ -910,6 +915,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _fornecedorSearchController.dispose();
     _kitSearchController.removeListener(_onKitSearchChanged);
     _kitSearchController.dispose();
+    _clienteSearchController.removeListener(_onClienteSearchChanged);
+    _clienteSearchController.dispose();
     super.dispose();
   }
 
@@ -927,6 +934,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _fornecedorSearchQuery = '';
       _kitSearchController.text = '';
       _kitSearchQuery = '';
+      _clienteSearchController.text = '';
+      _clienteSearchQuery = '';
       _produtoCategoriaFiltroId = null;
       _destaqueRowId = null;
       _ultimoEditadoRowId = null;
@@ -1009,6 +1018,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         return _rows.where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_marcaSearchQuery))).toList(growable: false);
       case 'fornecedor':
         return _fornecedorFilteredRows;
+      case 'cliente':
+        if (_clienteSearchQuery.isEmpty) return _rows;
+        return _rows.where((r) => _nomeBate(r['nome'], _palavrasDaBusca(_clienteSearchQuery))).toList(growable: false);
       default:
         return _rows;
     }
@@ -1038,6 +1050,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _kitClassificacaoFiltroId = null;
       _kitSearchQuery = '';
       _kitSearchController.text = '';
+      _clienteSearchQuery = '';
+      _clienteSearchController.text = '';
       _marcaSearchQuery = '';
       _marcaSearchController.text = '';
       _fornecedorSearchQuery = '';
@@ -1154,6 +1168,13 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final q = _kitSearchController.text.trim();
     if (q == _kitSearchQuery) return;
     setState(() => _kitSearchQuery = q);
+  }
+
+  void _onClienteSearchChanged() {
+    if (widget.definition.keyName != 'cliente') return;
+    final q = _clienteSearchController.text.trim();
+    if (q == _clienteSearchQuery) return;
+    setState(() => _clienteSearchQuery = q);
   }
 
   void _onFornecedorSearchChanged() {
@@ -3589,6 +3610,54 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ),
           );
 
+    // Cliente: filtro pelo nome (mesmo visual do filtro de Kit/Marca).
+    final clienteFilterField = widget.definition.keyName != 'cliente'
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.sm),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(AppRadius.xl),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 18, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _clienteSearchController,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: 'Filtrar clientes pelo nome',
+                          border: InputBorder.none,
+                          isDense: true,
+                          hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                    if (_clienteSearchQuery.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Limpar filtro',
+                        onPressed: () {
+                          _clienteSearchController.text = '';
+                          FocusScope.of(context).unfocus();
+                        },
+                        icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant, size: 18),
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                        padding: EdgeInsets.zero,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
     // Kit: filtro por classificação (TODOS = sem filtro). Fica logo abaixo do
     // filtro de nome, como Categoria abaixo do filtro de Produto.
     final kitFilterField = !isKit || _contextReceitaId != null
@@ -3973,6 +4042,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             itemOrigemFilterField,
             kitNomeFilterField,
             kitFilterField,
+            clienteFilterField,
             const SizedBox(height: AppSpacing.xs),
             itemsCountLine,
             const SizedBox(height: AppSpacing.md),
