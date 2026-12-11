@@ -49,8 +49,17 @@ class FkDeleteGuard {
     'cliente': {'clienteendereco'},
   };
 
+  /// Referências que não aparecem como campo nas definições (colunas que o
+  /// formulário não mostra).
+  static const Map<String, List<FkReference>> _extraInboundReferences = {
+    // Receita que virou item: o item ligado aponta para a receita (item.receitaid).
+    'receita': [
+      FkReference(referencingTable: 'item', referencingColumn: 'receitaid', referencingTitle: 'Item feito pela receita'),
+    ],
+  };
+
   static List<FkReference> _buildInboundReferences({required String table}) {
-    final refs = <FkReference>[];
+    final refs = <FkReference>[...?_extraInboundReferences[table]];
     for (final def in Cadastros.all) {
       for (final f in def.fields) {
         final fk = f.fk;

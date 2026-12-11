@@ -14,14 +14,16 @@ class ItemService {
       final filters = <String, dynamic>{'tipoitemid': tipoItemId};
       if (empresaId != null && !session.isSuperAdmin) filters['empresaid'] = empresaId;
 
-      return await SupabaseService.select(
+      final rows = await SupabaseService.select(
         'item',
-        select: 'itemid,nome,tipoitemid',
+        select: 'itemid,nome,tipoitemid,receitaid',
         filters: filters,
         orderBy: 'nome',
         ascending: true,
         limit: 2000,
       );
+      // Item feito por uma receita (receita que virou item) não é comprado.
+      return rows.where((r) => r['receitaid'] == null).toList();
     } catch (e) {
       debugPrint('ItemService.listForCompraImport failed: $e');
       rethrow;

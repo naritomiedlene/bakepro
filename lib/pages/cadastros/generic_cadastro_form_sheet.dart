@@ -252,6 +252,7 @@ class GenericCadastroFormSheet extends StatefulWidget {
     this.readOnlyColumns = const <String>{},
     this.prefillValues,
     this.parentLabel,
+    this.aviso,
   });
 
   final CadastroDefinition definition;
@@ -276,6 +277,10 @@ class GenericCadastroFormSheet extends StatefulWidget {
 
   /// Columns that should render but not be editable.
   final Set<String> readOnlyColumns;
+
+  /// Aviso no topo do formulário (ex.: item feito por uma receita, com os
+  /// campos de custo e unidade travados).
+  final String? aviso;
 
   @override
   State<GenericCadastroFormSheet> createState() => _GenericCadastroFormSheetState();
@@ -2964,6 +2969,30 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   List<Widget> _buildFormChildren(BuildContext context) {
     final children = <Widget>[];
 
+    final aviso = widget.aviso;
+    if (aviso != null && aviso.isNotEmpty) {
+      final cs = Theme.of(context).colorScheme;
+      children.add(DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.primaryContainer.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.link_rounded, color: cs.primary),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text(aviso, style: Theme.of(context).textTheme.bodyMedium)),
+            ],
+          ),
+        ),
+      ));
+      children.add(const SizedBox(height: AppSpacing.md));
+    }
+
     if (_isEmpresa) {
       children.add(_buildEmpresaLogoCard(context));
       children.add(const SizedBox(height: AppSpacing.md));
@@ -3752,6 +3781,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     }
 
     bool containsConstraint(String name) => raw.contains(name) || (details?.contains(name) ?? false);
+
+    // Receita que virou item: mensagens do banco (trava de ciclo, ligação) já em português.
+    if (error is PostgrestException && pgCode == 'BK001') return error.message;
 
     final isUniqueViolation = pgCode == '23505' || raw.contains('duplicate key value violates unique constraint');
     if (!isUniqueViolation) return null;

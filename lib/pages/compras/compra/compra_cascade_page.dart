@@ -415,14 +415,19 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
 
       final rows = await SupabaseService.select(
         'item',
-        select: 'itemid,nome',
+        select: 'itemid,nome,receitaid',
         filters: filters.isEmpty ? null : filters,
         orderBy: 'nome',
         ascending: true,
         limit: 1000,
       );
       if (!mounted) return;
-      setState(() => _itemOptions = rows);
+      // Item feito por uma receita (receita que virou item) não é comprado;
+      // fica só se já for o item deste registro.
+      final atual = int.tryParse(_itemCtrl.text);
+      setState(() => _itemOptions = rows
+          .where((r) => r['receitaid'] == null || (r['itemid'] is num && (r['itemid'] as num).toInt() == atual))
+          .toList(growable: false));
     } catch (e) {
       debugPrint('Load item options failed: $e');
       if (!mounted) return;

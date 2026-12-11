@@ -41,6 +41,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:bakepro/route_observer.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 /// Campo dos filtros do topo (Tipo, Categoria, Classificação): sem borda, porque
 /// a caixa arredondada em volta já delimita o filtro.
@@ -1512,9 +1513,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         // - Unidade to show "(gr)", "(ml)", etc on the 1st line
         // + unidade de compra (relatório PDF: "Qtde comprada 2,00 Kg").
         // + fornecedor (nome fantasia) para o card da lista e o relatório PDF.
-        select = '*, marca:marcaid(nome), tipoitem:tipoitemid(nome), unidade:unidadeid(unidade), compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade), fornecedor:fornecedorid(nomefantasia)';
+        // + receita que faz o item (receita que virou item), pela FK fk_item_receita.
+        select = '*, marca:marcaid(nome), tipoitem:tipoitemid(nome), unidade:unidadeid(unidade), compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade), fornecedor:fornecedorid(nomefantasia), receitaorigem:receita!fk_item_receita(nome)';
       } else if (shouldEmbedUnidadeForReceita) {
-        select = '*, unidade:unidadeid(unidade)';
+        // + item ligado (receita que virou item). A FK é nomeada porque
+        // ingrediente/material também ligam receita e item.
+        select = '*, unidade:unidadeid(unidade), itemligado:item!fk_item_receita(itemid,nome)';
       } else if (shouldEmbedCategoriaForProduto) {
         // + rateio/lucro/produção mensal da categoria (cards de despesa por unidade e preço).
         select = '*, categoria:categoriaid(nome,percentualrateiodespesa,percentuallucro,quantidadeproducaomes)';
@@ -2185,45 +2189,96 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     );
   }
 
-  /// Receita que virou item: abre o Novo Item preenchido com a receita
-  /// (nome, origem Produzido, unidade de uso/compra/conteúdo, rendimento como conteúdo e custo da
-  /// receita como valor, descrição como observação), para o custo unitário
-  /// sair custo ÷ rendimento.
-  /// Tipo e marca ficam para o usuário escolher; tudo pode ser alterado.
+  /// Receita marcada como "Virou item" e ainda sem item: cadastrar um item
+  /// novo ou ligar a um item já cadastrado.
+  Future<void> _virarItem(Map<String, dynamic> row) async {
+    final rendimento = parsePtBrNumber(row['qtdreceita']);
+    final custo = parsePtBrNumber(row['custoreceita'] ?? row['_custo_total_receita']);
+    if (rendimento == null || rendimento <= 0 || custo == null || custo <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Para virar item, a receita precisa de rendimento (Qtd receita) e de custo: cadastre os ingredientes antes.'),
+      ));
+      return;
+    }
+    final escolha = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        Widget opcao(bool valor, IconData icon, String titulo, String descricao) => ListTile(
+              leading: Icon(icon, color: cs.primary),
+              title: Text(titulo),
+              subtitle: Text(descricao),
+              onTap: () => Navigator.of(ctx).pop(valor),
+            );
+        return AlertDialog(
+          icon: const Icon(Icons.inventory_2_rounded),
+          title: const Text('Receita vira item'),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                opcao(true, Icons.add_box_outlined, 'Cadastrar novo item', 'Cria o item com o nome, a unidade e o custo da receita.'),
+                opcao(false, Icons.link_rounded, 'Ligar a item existente',
+                    'Escolhe um item "Produzido pela empresa" já cadastrado.'),
+              ],
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar'))],
+        );
+      },
+    );
+    if (escolha == null || !mounted) return;
+    if (escolha) return _cadastrarReceitaComoItem(row);
+    return _escolherItemParaLigar(row);
+  }
+
+  /// Receita que virou item: abre o Novo Item preenchido com a receita e já
+  /// ligado a ela (`item.receitaid`). Custo, unidade e rendimento vêm da
+  /// receita (travados); tipo, marca e o restante ficam com o usuário.
   Future<void> _cadastrarReceitaComoItem(Map<String, dynamic> row) async {
     final session = context.read<AppSessionController>();
     final empresaRaw = row['empresaid'];
     final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
+    final receitaId = (row['receitaid'] as num?)?.toInt();
     final nome = (row['nome'] ?? '').toString().trim();
     final itemDef = Cadastros.byKey('item');
-    if (itemDef == null || nome.isEmpty) return;
+    if (itemDef == null || nome.isEmpty || receitaId == null) return;
 
     // Já existe item com o mesmo nome (sem diferenciar maiúsculas e acentos):
-    // avisar antes de cadastrar outro.
+    // oferecer ligar a receita a ele em vez de cadastrar outro.
     try {
-      var q = SupabaseConfig.client.from('item').select('nome');
+      var q = SupabaseConfig.client.from('item').select('itemid,nome,receitaid');
       if (empresaId != null) q = q.eq('empresaid', empresaId);
       final itens = await q;
       if (!mounted) return;
       final chave = semAcentoMinusculo(nome);
-      final existente = itens
-          .map((r) => (r['nome'] ?? '').toString().trim())
-          .where((n) => semAcentoMinusculo(n) == chave)
-          .firstOrNull;
+      final existente = itens.where((r) => semAcentoMinusculo((r['nome'] ?? '').toString().trim()) == chave).firstOrNull;
       if (existente != null) {
-        final continuar = await showDialog<bool>(
+        final nomeExistente = (existente['nome'] ?? '').toString().trim();
+        if (existente['receitaid'] != null) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Já existe um item chamado "$nomeExistente", feito por outra receita. Renomeie a receita ou o item.'),
+          ));
+          return;
+        }
+        final ligar = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             icon: const Icon(Icons.inventory_2_rounded),
             title: const Text('Item já cadastrado'),
-            content: Text('Já existe um item chamado "$existente". Cadastrar outro item mesmo assim?'),
+            content: Text('Já existe um item chamado "$nomeExistente". Ligar a receita a esse item?'),
             actions: [
               TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
-              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Cadastrar')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Ligar')),
             ],
           ),
         );
-        if (continuar != true || !mounted) return;
+        if (ligar == true && mounted && existente['itemid'] is num) {
+          await _ligarItem(row, (existente['itemid'] as num).toInt(), nomeExistente);
+        }
+        return;
       }
     } catch (e) {
       debugPrint('Receita -> item: checagem de nome falhou: $e');
@@ -2246,6 +2301,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       backgroundColor: Colors.transparent,
       builder: (_) => GenericCadastroFormSheet(
         definition: itemDef,
+        // Ligação com a receita: o banco grava custo, unidade e rendimento dela.
+        forcedValues: {'receitaid': receitaId},
+        readOnlyColumns: _itemColunasDaReceita,
+        aviso: 'Item feito pela receita "$nome". Custo, unidade e rendimento vêm da receita e são atualizados sozinhos.',
         prefillValues: {
           'nome': nome,
           'origem': 'P',
@@ -2267,13 +2326,132 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _formulariosAbertos--;
       return;
     }
-    if (result is Map) {
+    if (result is Map || result == true) {
+      await _reloadSilently();
+      if (!mounted) {
+        _formulariosAbertos--;
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Item "${(result['nome'] ?? nome).toString().trim()}" cadastrado.')),
+        SnackBar(content: Text('Item "${(result is Map ? result['nome'] ?? nome : nome).toString().trim()}" cadastrado e ligado à receita.')),
       );
     }
     _aoVoltarDaEdicao();
     _formulariosAbertos--;
+  }
+
+  /// Receita: escolher um item "Produzido pela empresa" ainda sem receita para ligar.
+  Future<void> _escolherItemParaLigar(Map<String, dynamic> row) async {
+    final session = context.read<AppSessionController>();
+    final empresaRaw = row['empresaid'];
+    final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
+    final messenger = ScaffoldMessenger.of(context);
+    List<Map<String, dynamic>> itens;
+    try {
+      var q = SupabaseConfig.client
+          .from('item')
+          .select('itemid,nome,unidade:unidadeid(unidade)')
+          .eq('origem', 'P')
+          .isFilter('receitaid', null);
+      if (empresaId != null) q = q.eq('empresaid', empresaId);
+      itens = await q.order('nome', ascending: true);
+    } catch (e) {
+      debugPrint('Itens para ligar à receita: falhou: $e');
+      messenger.showSnackBar(const SnackBar(content: Text('Não foi possível carregar os itens.')));
+      return;
+    }
+    if (!mounted) return;
+    if (itens.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Não há item "Produzido pela empresa" sem receita ligada. Use "Cadastrar novo item".'),
+      ));
+      return;
+    }
+
+    final nomeReceita = (row['nome'] ?? '').toString().trim();
+    final unidadeReceita = _rel(row['unidade'], 'unidade');
+    int? escolhido;
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final item = itens.where((r) => (r['itemid'] as num?)?.toInt() == escolhido).firstOrNull;
+          final unidadeItem = item == null ? null : _rel(item['unidade'], 'unidade');
+          final mudaUnidade = item != null && unidadeReceita != null && unidadeItem != unidadeReceita;
+          return AlertDialog(
+            icon: const Icon(Icons.link_rounded),
+            title: const Text('Ligar a item existente'),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Receita: $nomeReceita'),
+                  const SizedBox(height: AppSpacing.md),
+                  SearchableSelectField<int>(
+                    value: escolhido,
+                    decoration: const InputDecoration(labelText: 'Item produzido pela empresa'),
+                    options: [
+                      for (final r in itens)
+                        if (r['itemid'] is num)
+                          SearchableOption<int>(
+                            value: (r['itemid'] as num).toInt(),
+                            label: [
+                              (r['nome'] ?? '').toString().trim(),
+                              if (_rel(r['unidade'], 'unidade') case final u?) '($u)',
+                            ].join(' '),
+                          ),
+                    ],
+                    onChanged: (v) => setLocal(() => escolhido = v),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'O custo, a unidade e o rendimento do item passam a vir da receita.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  if (mudaUnidade) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'Atenção: a unidade do item muda de "${unidadeItem ?? '-'}" para "$unidadeReceita". '
+                      'Confira as quantidades nas receitas que usam este item.',
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: Theme.of(ctx).colorScheme.error),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+              FilledButton(onPressed: escolhido == null ? null : () => Navigator.of(ctx).pop(true), child: const Text('Ligar')),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmado != true || escolhido == null || !mounted) return;
+    final nomeItem = (itens.firstWhere((r) => (r['itemid'] as num?)?.toInt() == escolhido)['nome'] ?? '').toString().trim();
+    await _ligarItem(row, escolhido!, nomeItem);
+  }
+
+  /// Grava a ligação item → receita. O banco atualiza custo/unidade do item,
+  /// marca "Virou item" e recusa ciclos (mensagem BK001).
+  Future<void> _ligarItem(Map<String, dynamic> row, int itemId, String nomeItem) async {
+    final receitaId = (row['receitaid'] as num?)?.toInt();
+    if (receitaId == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await SupabaseConfig.client.from('item').update({'receitaid': receitaId}).eq('itemid', itemId);
+      if (!mounted) return;
+      _marcarRegistroEditado(row);
+      await _reloadSilently();
+      messenger.showSnackBar(SnackBar(content: Text('Item "$nomeItem" ligado à receita "${(row['nome'] ?? '').toString().trim()}".')));
+    } catch (e) {
+      debugPrint('Ligar item à receita falhou: $e');
+      messenger.showSnackBar(SnackBar(content: Text(_mensagemErroLigacao(e, 'Não foi possível ligar o item à receita.'))));
+    } finally {
+      _aoVoltarDaEdicao();
+    }
   }
 
   /// Botão PDF do card da receita: escolher entre o relatório da receita
@@ -2692,6 +2870,15 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
     final isDespesaVariavel = widget.definition.keyName == 'despesavariavel';
 
+    // Item feito por uma receita: custo, unidade e rendimento vêm da receita.
+    final itemDaReceita = widget.definition.keyName == 'item' && row['receitaid'] != null;
+    final receitaDoItem = itemDaReceita ? (_rel(row['receitaorigem'], 'nome') ?? 'ligada') : null;
+
+    // Receita: dados antes da edição, para tratar o item ligado na volta.
+    final receitaAntes = widget.definition.keyName == 'receita'
+        ? (nome: (row['nome'] ?? '').toString().trim(), status: (row['status'] ?? '').toString().trim().toUpperCase())
+        : null;
+
     _formulariosAbertos++;
     try {
       final updated = await showModalBottomSheet<bool>(
@@ -2708,26 +2895,32 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         hiddenColumns: const {},
         // Para Despesa Variável, permitir editar o valor mensal manualmente se necessário.
         // (O app ainda tenta sugerir/recalcular automaticamente quando possível.)
-        readOnlyColumns: const {},
+        readOnlyColumns: itemDaReceita ? _itemColunasDaReceita : const {},
+        aviso: itemDaReceita
+            ? 'Item feito pela receita "$receitaDoItem". Custo, unidade e rendimento vêm da receita e são atualizados sozinhos.'
+            : null,
       ),
     );
       if (updated == true) {
         await _reloadSilently();
+        if (receitaAntes != null && mounted) await _aposEditarReceita(row, receitaAntes);
       }
     } finally {
       _formulariosAbertos--;
     }
   }
 
-  /// Copia a receita para uma nova (dados, ingredientes e materiais), pedindo
-  /// o nome da nova. Depois a nova receita fica em destaque na lista.
   /// Receita: true quando marcada como "Virou item" (`receita.virouitem`).
   static bool _receitaVirouItem(Map<String, dynamic> row) => row['virouitem'] == true;
 
-  /// Receita: alterna "Virou item" e atualiza o card sem recarregar a lista.
+  /// Receita: botão "Virou item".
+  /// - Não marcada: marca (o item é cadastrado ou ligado pelo botão ao lado do selo).
+  /// - Marcada com item ligado: desliga o item (o item continua cadastrado).
+  /// - Marcada sem item: desmarca.
   Future<void> _alternarVirouItem(Map<String, dynamic> row) async {
     final receitaId = (row['receitaid'] as num?)?.toInt();
     if (receitaId == null) return;
+    if (_receitaItemLigado(row) != null) return _desligarReceitaItem(row);
     final novo = !_receitaVirouItem(row);
     final nome = (row['nome'] ?? '').toString().trim();
     final messenger = ScaffoldMessenger.of(context);
@@ -2739,7 +2932,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         _applyReceitaFilter();
       });
       messenger.showSnackBar(SnackBar(
-        content: Text(novo ? 'Receita "$nome" marcada como "Virou item".' : 'Receita "$nome" não está mais como "Virou item".'),
+        content: Text(novo
+            ? 'Receita "$nome" marcada como "Virou item". Use o botão ao lado do selo para cadastrar ou ligar o item.'
+            : 'Receita "$nome" não está mais como "Virou item".'),
       ));
     } catch (e) {
       debugPrint('Virou item: update failed receitaId=$receitaId: $e');
@@ -2748,6 +2943,162 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
   }
 
+  /// Campos do item que vêm da receita quando o item é feito por ela
+  /// (o banco grava esses valores; no formulário ficam travados).
+  static const Set<String> _itemColunasDaReceita = {
+    'origem',
+    'unidadeid',
+    'compraunidadeid',
+    'conteudounidadeid',
+    'qtdembalagem',
+    'qtditemporembalagem',
+    'conteudoitem',
+    'qtdecomprada',
+    'fatorconversao',
+    'valorcompra',
+    'custounitario',
+  };
+
+  /// Campo de uma relação embutida (objeto, ou lista com um objeto).
+  static String? _rel(Object? rel, String campo) {
+    final m = rel is List ? (rel.isEmpty ? null : rel.first) : rel;
+    if (m is! Map) return null;
+    final v = (m[campo] ?? '').toString().trim();
+    return v.isEmpty ? null : v;
+  }
+
+  /// Receita: item ligado (itemid e nome), ou null.
+  static ({int id, String nome})? _receitaItemLigado(Map<String, dynamic> row) {
+    final rel = row['itemligado'];
+    final m = rel is List ? (rel.isEmpty ? null : rel.first) : rel;
+    if (m is! Map || m['itemid'] is! num) return null;
+    return (id: (m['itemid'] as num).toInt(), nome: (m['nome'] ?? '').toString().trim());
+  }
+
+  /// Mensagem de erro do banco para a ligação receita ↔ item (BK001 já vem em português).
+  static String _mensagemErroLigacao(Object e, String padrao) {
+    if (e is PostgrestException) {
+      if (e.code == 'BK001') return e.message;
+      if (e.code == '23505' && e.message.contains('uk_item_receitaid')) return 'Esta receita já tem um item ligado.';
+    }
+    return padrao;
+  }
+
+  /// Receita: em quantas receitas o item é usado (ingredientes e materiais).
+  Future<int> _contarReceitasQueUsamItem(int itemId) async {
+    final res = await Future.wait([
+      SupabaseConfig.client.from('ingrediente').select('receitaid').eq('itemid', itemId),
+      SupabaseConfig.client.from('material').select('receitaid').eq('itemid', itemId),
+    ]);
+    return {for (final lista in res) for (final r in lista) r['receitaid']}.length;
+  }
+
+  /// Receita com item ligado: desligar (o item continua, com o último custo).
+  Future<void> _desligarReceitaItem(Map<String, dynamic> row) async {
+    final item = _receitaItemLigado(row);
+    if (item == null) return;
+    final nome = (row['nome'] ?? '').toString().trim();
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.link_off_rounded),
+        title: const Text('Desligar item'),
+        content: Text(
+          'A receita "$nome" deixa de fazer o item "${item.nome}".\n\n'
+          'O item continua cadastrado e nas receitas que o usam, com o último custo, '
+          'mas o custo não acompanha mais a receita e passa a ser editado no item.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Desligar')),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      // O banco desmarca "Virou item" da receita ao desligar.
+      await SupabaseConfig.client.from('item').update({'receitaid': null}).eq('itemid', item.id);
+      if (!mounted) return;
+      _marcarRegistroEditado(row);
+      await _reloadSilently();
+      messenger.showSnackBar(SnackBar(content: Text('Item "${item.nome}" desligado da receita "$nome".')));
+    } catch (e) {
+      debugPrint('Desligar item da receita falhou: $e');
+      messenger.showSnackBar(SnackBar(content: Text(_mensagemErroLigacao(e, 'Não foi possível desligar o item.'))));
+    } finally {
+      _aoVoltarDaEdicao();
+    }
+  }
+
+  /// Depois de editar uma receita com item ligado: oferecer renomear o item e
+  /// avisar quando a receita foi inativada.
+  Future<void> _aposEditarReceita(Map<String, dynamic> antiga, ({String nome, String status}) antes) async {
+    final id = antiga['receitaid'];
+    final row = _rows.where((r) => r['receitaid'] == id).firstOrNull;
+    if (row == null) return;
+    final item = _receitaItemLigado(row);
+    if (item == null) return;
+    final nome = (row['nome'] ?? '').toString().trim();
+    final status = (row['status'] ?? '').toString().trim().toUpperCase();
+
+    if (nome.isNotEmpty && nome != antes.nome && nome != item.nome) {
+      final renomear = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.drive_file_rename_outline_rounded),
+          title: const Text('Renomear o item também?'),
+          content: Text('A receita agora se chama "$nome". O item ligado se chama "${item.nome}". Renomear o item para "$nome"?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Manter')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Renomear')),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (renomear == true) {
+        final messenger = ScaffoldMessenger.of(context);
+        try {
+          await SupabaseConfig.client.from('item').update({'nome': nome}).eq('itemid', item.id);
+          if (!mounted) return;
+          await _reloadSilently();
+          messenger.showSnackBar(SnackBar(content: Text('Item renomeado para "$nome".')));
+        } catch (e) {
+          debugPrint('Renomear item da receita falhou: $e');
+          final dup = e is PostgrestException && e.code == '23505';
+          messenger.showSnackBar(SnackBar(
+            content: Text(dup ? 'Já existe um item chamado "$nome". O item não foi renomeado.' : 'Não foi possível renomear o item.'),
+          ));
+        }
+      }
+    }
+
+    if (!mounted) return;
+    if (status == 'I' && antes.status != 'I') {
+      var usos = 0;
+      try {
+        usos = await _contarReceitasQueUsamItem(item.id);
+      } catch (e) {
+        debugPrint('Contar receitas que usam o item falhou: $e');
+      }
+      if (!mounted || usos == 0) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.info_outline_rounded),
+          title: const Text('Receita inativada'),
+          content: Text(
+            'O item "${item.nome}", feito por esta receita, é usado em $usos receita(s). '
+            'Ele continua ligado e com o custo desta receita.',
+          ),
+          actions: [FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+        ),
+      );
+    }
+  }
+
+  /// Copia a receita para uma nova (dados, ingredientes e materiais), pedindo
+  /// o nome da nova. Depois a nova receita fica em destaque na lista.
   Future<void> _copiarReceita(Map<String, dynamic> row) async {
     final receitaId = (row['receitaid'] as num?)?.toInt();
     if (receitaId == null) return;
@@ -4101,8 +4452,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onVirouItem: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _alternarVirouItem(row)
                                       : null,
-                                  onCadastrarItem: widget.definition.keyName == 'receita' && _receitaVirouItem(row)
-                                      ? () => _cadastrarReceitaComoItem(row)
+                                  onCadastrarItem: widget.definition.keyName == 'receita' && _receitaVirouItem(row) && _receitaItemLigado(row) == null
+                                      ? () => _virarItem(row)
                                       : null,
                                   onAbrirTela: widget.definition.keyName == 'receita' ? (rota) => _abrirTelaDaReceita(row, rota) : null,
                                   onDestacar: () => _marcarRegistroEditado(row),
@@ -7155,11 +7506,25 @@ class _RowActions extends StatelessWidget {
             dense: true,
             outlined: true,
           ),
+          // Item feito por uma receita (receita que virou item).
+          if (row['receitaid'] != null) ...[
+            const SizedBox(height: 4),
+            Tooltip(
+              message: 'Feito pela receita "${_GenericCadastroListPageState._rel(row['receitaorigem'], 'nome') ?? '?'}"',
+              child: const CountBadge('Da receita', dense: true, outlined: true),
+            ),
+          ],
         ],
         if (receitaVirouItem) ...[
           const SizedBox(height: 4),
-          // Ao lado do selo: cadastrar a receita como item.
-          if (onCadastrarItem == null)
+          // Item ligado: selo com o nome do item no balão.
+          if (_GenericCadastroListPageState._receitaItemLigado(row) case final ligado?)
+            Tooltip(
+              message: 'Faz o item "${ligado.nome}"',
+              child: const CountBadge('Item ligado', dense: true, outlined: true),
+            )
+          // Ao lado do selo: cadastrar ou ligar o item.
+          else if (onCadastrarItem == null)
             const CountBadge('Virou item', dense: true, outlined: true)
           else
             // Mesma altura: o botão estica até a altura do selo.
@@ -7431,7 +7796,7 @@ class _CadastrarItemButton extends StatelessWidget {
     final alturaTexto = (estilo?.fontSize ?? 11) * (estilo?.height ?? 1.45);
     final raio = BorderRadius.circular(AppRadius.lg);
     return Tooltip(
-      message: 'Cadastrar item',
+      message: 'Cadastrar ou ligar o item',
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
