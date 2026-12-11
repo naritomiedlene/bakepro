@@ -33,6 +33,7 @@ const Map<String, Map<String, int>> dbColumnMaxLengths = {
     'nomecontato': 30,
     'numero': 20,
   },
+  'cartaopagamento': {'bandeira': 20, 'emissor': 50, 'finalcartao': 4},
   'compra': {'numeronf': 35},
   'delivery': {'nome': 12},
   'despesafixa': {'nome': 30},

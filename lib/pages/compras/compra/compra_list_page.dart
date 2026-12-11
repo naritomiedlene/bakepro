@@ -1,6 +1,7 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
+import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/services/fk_delete_guard.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -49,7 +50,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
 
       final rows = await SupabaseService.select(
         'compra',
-        select: '*, fornecedor:fornecedorid(nomefantasia)',
+        select: '*, fornecedor:fornecedorid(nomefantasia), cartao:cartaopagamentoid(bandeira,finalcartao,emissor)',
         filters: filters.isEmpty ? null : filters,
         orderBy: 'datacompra',
         ascending: false,
@@ -254,6 +255,7 @@ class _CompraCard extends StatelessWidget {
     final numeroNf = row['numeronf']?.toString().trim();
     final data = _formatBrDate(row['datacompra']);
     final valor = _formatPtBrCurrency(row['valorcompra']);
+    final pagamento = compraPagamentoResumo(row);
 
     return InkWell(
       onTap: (id is num) ? () => onOpen(id.toInt()) : null,
@@ -280,6 +282,10 @@ class _CompraCard extends StatelessWidget {
                       Text('NF: $numeroNf', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(height: 2),
                     Text(valor, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    if (pagamento != null) ...[
+                      const SizedBox(height: 2),
+                      Text(pagamento, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    ],
                   ],
                 ),
               ),

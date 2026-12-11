@@ -1,3 +1,11 @@
+-- =============================================================================
+-- ATENÇÃO: JÁ APLICADO NO BANCO EM 2026-12-10. NÃO RODE DE NOVO.
+-- Este arquivo fica só como registro. Rodar de novo dá erro (a coluna
+-- usuario.senha não existe mais) e, se passasse, a parte 6 obrigaria TODOS os
+-- usuários a trocar a senha. Para ligar RLS numa tabela nova, coloque as regras
+-- no próprio SQL que cria a tabela (ex.: sql/compras_2_cartao_e_pagamento.sql).
+-- =============================================================================
+--
 -- Login seguro — fase 2: regras de acesso (RLS) (2026-12-10).
 --
 -- Rode SÓ depois da fase 1 (sql/login_seguro_1_contas.sql), das funções
@@ -44,7 +52,7 @@ DECLARE
 	t text;
 BEGIN
 	FOREACH t IN ARRAY ARRAY[
-		'categoria', 'classificacaokit', 'cliente', 'clienteendereco', 'compra',
+		'cartaopagamento', 'categoria', 'classificacaokit', 'cliente', 'clienteendereco', 'compra',
 		'configuracao', 'despesafixa', 'despesavariavel', 'empresadelivery',
 		'empresasetup', 'entregarapida', 'estoque', 'estoqueprod', 'fornecedor',
 		'item', 'kit', 'kitimagem', 'kitpreco', 'marca', 'pedido', 'pedidokit',
@@ -75,7 +83,6 @@ BEGIN
 		SELECT * FROM (VALUES
 			-- filha,             coluna,          mãe,           id da mãe
 			('compraitem',         'compraid',      'compra',      'compraid'),
-			('pagamentoparcelado', 'compraid',      'compra',      'compraid'),
 			('estoquelote',        'estoqueid',     'estoque',     'estoqueid'),
 			('ingrediente',        'receitaid',     'receita',     'receitaid'),
 			('material',           'receitaid',     'receita',     'receitaid'),

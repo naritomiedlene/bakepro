@@ -4,6 +4,7 @@ import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_item_import_sheet.dart';
+import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -58,7 +59,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     try {
       final compra = await SupabaseService.selectSingle(
         'compra',
-        select: '*, fornecedor:fornecedorid(nomefantasia)',
+        select: '*, fornecedor:fornecedorid(nomefantasia), cartao:cartaopagamentoid(bandeira,finalcartao,emissor)',
         filters: {'compraid': compraId},
       );
       final itens = await SupabaseService.select(
@@ -805,6 +806,11 @@ class _CompraHeaderCard extends StatelessWidget {
     final fornecedor = ((compra['fornecedor'] as Map?)?['nomefantasia'] ?? '').toString().trim();
     final nf = (compra['numeronf'] ?? '').toString().trim();
     final valor = _formatPtBrCurrency(compra['valorcompra']);
+    final forma = compraFormaPagamentoNome(compra['formapagamento']);
+    final parcelas = compraParcelasResumo(compra);
+    final cartao = compra['cartao'] is Map ? cartaoPagamentoRotulo(Map<String, dynamic>.from(compra['cartao'] as Map)) : '';
+    final dataPagamento = _formatBrDate(compra['datapagamento']);
+    final parcelado = ((compra['qtdparcelas'] as num?) ?? 1) > 1;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -841,6 +847,11 @@ class _CompraHeaderCard extends StatelessWidget {
                 _InfoPill(icon: Icons.storefront_rounded, label: fornecedor.isEmpty ? '-' : fornecedor),
                 _InfoPill(icon: Icons.receipt_long_rounded, label: nf.isEmpty ? 'NF: -' : 'NF: $nf'),
                 _InfoPill(icon: Icons.payments_rounded, label: valor),
+                _InfoPill(icon: Icons.account_balance_wallet_rounded, label: forma ?? 'Pagamento: -'),
+                if (parcelas != null) _InfoPill(icon: Icons.calendar_view_month_rounded, label: parcelas),
+                if (cartao.isNotEmpty) _InfoPill(icon: Icons.credit_card_rounded, label: cartao),
+                if (dataPagamento.isNotEmpty)
+                  _InfoPill(icon: Icons.event_available_rounded, label: '${parcelado ? '1ª parcela' : 'Pagto'}: $dataPagamento'),
               ],
             ),
           ],

@@ -809,6 +809,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       'usuario',
       'marca',
       'fornecedor',
+      'cartaopagamento',
       'unidade',
       'rateiodespesa',
       'despesavariavel',

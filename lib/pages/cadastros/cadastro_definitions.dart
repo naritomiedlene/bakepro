@@ -8,6 +8,43 @@ class CadastroOption {
   final String label;
 }
 
+/// Formas de pagamento da compra (`compra.formapagamento`).
+const List<CadastroOption> compraFormasPagamento = [
+  CadastroOption(value: '1', label: 'PIX'),
+  CadastroOption(value: '2', label: 'Cartão de débito'),
+  CadastroOption(value: '3', label: 'Cartão de crédito'),
+  CadastroOption(value: '4', label: 'Dinheiro'),
+];
+
+/// Nome da forma de pagamento da compra; null se vazia/desconhecida.
+String? compraFormaPagamentoNome(Object? codigo) {
+  final c = codigo?.toString().trim();
+  for (final o in compraFormasPagamento) {
+    if (o.value == c) return o.label;
+  }
+  return null;
+}
+
+/// Tipo de cartão exigido pela forma de pagamento: 'D' (débito), 'C' (crédito)
+/// ou null (PIX/Dinheiro não usam cartão).
+String? compraTipoCartaoDaForma(Object? codigo) => switch (codigo?.toString().trim()) {
+      '2' => 'D',
+      '3' => 'C',
+      _ => null,
+    };
+
+/// Cartão em uma linha: "Visa •••• 1234 · Itaú".
+String cartaoPagamentoRotulo(Map<String, dynamic> row) {
+  final bandeira = (row['bandeira'] ?? '').toString().trim();
+  final fim = (row['finalcartao'] ?? '').toString().trim();
+  final emissor = (row['emissor'] ?? '').toString().trim();
+  final partes = <String>[
+    [if (bandeira.isNotEmpty) bandeira, if (fim.isNotEmpty) '•••• $fim'].join(' '),
+    if (emissor.isNotEmpty) emissor,
+  ].where((s) => s.isNotEmpty);
+  return partes.join(' · ');
+}
+
 class CadastroForeignKey {
   const CadastroForeignKey({
     required this.table,
@@ -232,6 +269,63 @@ class Cadastros {
         CadastroField(column: 'datacompra', label: 'Data da compra', type: CadastroFieldType.text, required: true),
         // UI usa máscara 99.999,99 (pt-BR)
         CadastroField(column: 'valorcompra', label: 'Valor da compra', type: CadastroFieldType.number, required: true),
+        // Pagamento. Regras no formulário (generic_cadastro_form_sheet.dart):
+        // - Cartão só aparece (e é obrigatório) em Débito/Crédito, filtrado pelo tipo do cartão;
+        // - Parcelas e valor da parcela só aparecem no Crédito; nas demais formas é 1x;
+        // - Valor da parcela = valor da compra / parcelas (calculado, não editável).
+        CadastroField(
+          column: 'formapagamento',
+          label: 'Forma de pagamento',
+          type: CadastroFieldType.option,
+          required: true,
+          options: compraFormasPagamento,
+        ),
+        CadastroField(
+          column: 'cartaopagamentoid',
+          label: 'Cartão',
+          type: CadastroFieldType.number,
+          fk: CadastroForeignKey(table: 'cartaopagamento', idColumn: 'cartaopagamentoid', labelColumn: 'emissor', scopedByEmpresa: true),
+        ),
+        CadastroField(column: 'qtdparcelas', label: 'Parcelas', type: CadastroFieldType.number),
+        CadastroField(column: 'valorparcela', label: 'Valor da parcela', type: CadastroFieldType.number),
+        // dd/MM/aaaa na tela; ISO no banco. Data da 1ª parcela (ou da única).
+        CadastroField(column: 'datapagamento', label: 'Data do pagamento', type: CadastroFieldType.text, required: true),
+      ],
+    ),
+
+    // Cartões de crédito/débito usados para pagar as compras da empresa.
+    // Guarda só os 4 últimos dígitos (o número completo não é guardado).
+    CadastroDefinition(
+      keyName: 'cartaopagamento',
+      title: 'Cartão de Pagamento',
+      table: 'cartaopagamento',
+      idColumn: 'cartaopagamentoid',
+      scopedByEmpresa: true,
+      displayColumns: ['emissor', 'bandeira', 'finalcartao', 'tipo', 'status'],
+      fields: [
+        CadastroField(column: 'emissor', label: 'Emissor (banco)', type: CadastroFieldType.text, required: true),
+        CadastroField(
+          column: 'tipo',
+          label: 'Tipo',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'C', label: 'Crédito'),
+            CadastroOption(value: 'D', label: 'Débito'),
+          ],
+        ),
+        CadastroField(column: 'bandeira', label: 'Bandeira', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'finalcartao', label: 'Últimos 4 dígitos', type: CadastroFieldType.text, required: true),
+        CadastroField(
+          column: 'status',
+          label: 'Status',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'A', label: 'Ativo'),
+            CadastroOption(value: 'I', label: 'Inativo'),
+          ],
+        ),
       ],
     ),
 
@@ -990,6 +1084,7 @@ class Cadastros {
     'material': Icons.all_inbox_rounded,
     'ingrediente': Icons.science_rounded,
     'fornecedor': Icons.local_shipping_rounded,
+    'cartaopagamento': Icons.credit_card_rounded,
     'delivery': Icons.delivery_dining_rounded,
     'empresadelivery': Icons.handshake_rounded,
     'entregarapida': Icons.moped_rounded,

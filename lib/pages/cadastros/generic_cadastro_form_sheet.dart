@@ -589,6 +589,42 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   bool get _isCompraItem => widget.definition.keyName == 'compraitem';
 
+  bool get _isCartaoPagamento => widget.definition.keyName == 'cartaopagamento';
+
+  /// Compra: forma de pagamento escolhida ('1' PIX, '2' débito, '3' crédito, '4' dinheiro).
+  String get _compraForma => _ctrls['formapagamento']?.text.trim() ?? '';
+
+  /// Compra: crédito permite parcelar; nas demais formas é sempre 1x.
+  bool get _compraParcelada => _compraForma == '3';
+
+  /// Compra: tipo de cartão exigido pela forma ('D'/'C'), ou null sem cartão.
+  String? get _compraTipoCartao => compraTipoCartaoDaForma(_compraForma);
+
+  /// Compra: valor da parcela = valor da compra / parcelas (2 casas).
+  num? _compraValorParcela() {
+    final valor = _parsePtBrNumber(_ctrls['valorcompra']?.text.trim() ?? '');
+    final qtd = _compraParcelada ? int.tryParse(_ctrls['qtdparcelas']?.text.trim() ?? '') : 1;
+    if (valor == null || qtd == null || qtd <= 0) return null;
+    return (valor / qtd * 100).roundToDouble() / 100;
+  }
+
+  /// Compra: ao trocar a forma de pagamento, limpa o cartão de outro tipo e
+  /// volta para 1x fora do crédito.
+  void _onCompraFormaChanged() {
+    final tipo = _compraTipoCartao;
+    final cartaoCtrl = _ctrls['cartaopagamentoid'];
+    if (cartaoCtrl != null && cartaoCtrl.text.trim().isNotEmpty) {
+      final id = int.tryParse(cartaoCtrl.text.trim());
+      final row = (_fkOptions['cartaopagamentoid'] ?? const <Map<String, dynamic>>[])
+          .where((r) => (r['cartaopagamentoid'] as num?)?.toInt() == id)
+          .firstOrNull;
+      if (tipo == null || row == null || (row['tipo'] ?? '').toString().trim().toUpperCase() != tipo) {
+        cartaoCtrl.clear();
+      }
+    }
+    if (!_compraParcelada) _ctrls['qtdparcelas']?.text = '1';
+  }
+
   bool get _isDespesaVariavel => widget.definition.keyName == 'despesavariavel';
 
   bool get _hasStatusField => _ctrls.containsKey('status');
@@ -931,8 +967,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         return _formatPtBrThousands(parsed, 2);
       }
 
-      if (_isCompra && f.column == 'valorcompra') {
+      if (_isCompra && (f.column == 'valorcompra' || f.column == 'valorparcela')) {
         return _formatPtBrThousands(parsed, 2);
+      }
+      if (_isCompra && f.column == 'qtdparcelas') {
+        return parsed.toInt().toString();
       }
       if (_isCompraItem && (f.column == 'quantidade' || f.column == 'valorunitario')) {
         return _formatPtBrThousands(parsed, 2);
@@ -948,7 +987,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     }
 
     // Date fields (stored as ISO date / DateTime on DB; shown as dd/MM/yyyy in UI).
-    if ((_isCompra && f.column == 'datacompra') || (_isCompraItem && f.column == 'datavalidade')) {
+    if ((_isCompra && (f.column == 'datacompra' || f.column == 'datapagamento')) || (_isCompraItem && f.column == 'datavalidade')) {
       return _formatBrDate(initial);
     }
 
@@ -1019,6 +1058,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     if (!_isEdit && _hasStatusField) {
       final ctrl = _ctrls['status']!;
       if (ctrl.text.trim().isEmpty) ctrl.text = 'A';
+    }
+
+    // Compra: 1 parcela por padrão (compras antigas também, sem valor gravado).
+    if (_isCompra) {
+      final ctrl = _ctrls['qtdparcelas'];
+      if (ctrl != null && ctrl.text.trim().isEmpty) ctrl.text = '1';
     }
 
     // Item: origem padrão "Comprado" (C) — no novo item e em item antigo sem valor.
@@ -1625,12 +1670,23 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     if (key == 'kitembalagem' && f.column == 'itemid' && fk.table == 'item') {
       return '$base, custounitario, unidade:unidadeid(unidade)';
     }
+
+    // Compra -> Cartão: tipo (para filtrar débito/crédito), status e os dados do rótulo.
+    if (key == 'compra' && f.column == 'cartaopagamentoid' && fk.table == 'cartaopagamento') {
+      return '$base, tipo, bandeira, finalcartao, status';
+    }
     return base;
   }
 
   /// FKs que permitem cadastrar o registro referenciado sem sair do formulário,
   /// no formato `cadastro.coluna`. Para liberar em outro campo, inclua aqui.
-  static const _inlineCreateFks = {'item.fornecedorid', 'item.marcaid', 'ingrediente.itemid', 'kitembalagem.itemid'};
+  static const _inlineCreateFks = {
+    'item.fornecedorid',
+    'item.marcaid',
+    'ingrediente.itemid',
+    'kitembalagem.itemid',
+    'compra.cartaopagamentoid',
+  };
 
   /// Valores fixos do registro criado pelo combobox (`cadastro.coluna`): o
   /// item cadastrado a partir do ingrediente já nasce como ingrediente; o
@@ -1654,7 +1710,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     final fk = f.fk!;
     final nomeOrigem = _ctrls['nome']?.text.trim() ?? '';
     final parentLabel = nomeOrigem.isEmpty ? _entityTitle : '$_entityTitle: $nomeOrigem';
-    final forced = _inlineCreateForced['${widget.definition.keyName}.${f.column}'];
+    var forced = _inlineCreateForced['${widget.definition.keyName}.${f.column}'];
+    // Compra -> Cartão: o cartão novo já nasce do tipo da forma escolhida (débito/crédito).
+    if (_isCompra && f.column == 'cartaopagamentoid' && _compraTipoCartao != null) {
+      forced = {'tipo': _compraTipoCartao};
+    }
 
     final result = await showModalBottomSheet<Object?>(
       context: context,
@@ -2056,11 +2116,15 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           : (v) {
               _clearErrorOnUserInteraction();
               _ctrls[f.column]!.text = v ?? '';
+              if (_isCompra && f.column == 'formapagamento') _onCompraFormaChanged();
               setState(() {});
             },
       decoration: InputDecoration(
         labelText: f.required ? '${f.label} *' : f.label,
-        prefixIcon: Icon(Icons.list_alt_rounded, color: cs.onSurfaceVariant),
+        prefixIcon: Icon(
+          _isCompra && f.column == 'formapagamento' ? Icons.payments_rounded : Icons.list_alt_rounded,
+          color: cs.onSurfaceVariant,
+        ),
         suffixIcon: readOnly ? const Icon(Icons.lock_rounded) : null,
       ),
     );
@@ -2233,8 +2297,22 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         lockedEmpresaTaxasEmpresa ||
         _empresaCampoTravadoPeloCep(f.column);
 
-    final options = _fkOptions[f.column] ?? const <Map<String, dynamic>>[];
+    var options = _fkOptions[f.column] ?? const <Map<String, dynamic>>[];
     final isLoading = _fkLoading.contains(f.column);
+
+    // Compra -> Cartão: só cartões do tipo da forma (débito/crédito) e ativos;
+    // o cartão já gravado continua na lista mesmo se inativo.
+    final isCompraCartao = _isCompra && f.column == 'cartaopagamentoid';
+    if (isCompraCartao) {
+      final tipo = _compraTipoCartao;
+      final atual = int.tryParse(_ctrls[f.column]!.text.trim());
+      options = options
+          .where((r) => (r['tipo'] ?? '').toString().trim().toUpperCase() == tipo)
+          .where((r) =>
+              (r['status'] ?? 'A').toString().trim().toUpperCase() == 'A' ||
+              (r['cartaopagamentoid'] as num?)?.toInt() == atual)
+          .toList(growable: false);
+    }
 
     final showNoAvailableItemsHint =
         !_isEdit && _isDespesaVariavel && f.column == 'itemid' && !isLoading && options.isEmpty;
@@ -2254,12 +2332,16 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       value: value,
       createLabel: inlineCreateDef == null ? null : 'Cadastrar ${inlineCreateDef.title.toLowerCase()}',
       onCreate: inlineCreateDef == null ? null : (query) => _createFkInline(f, inlineCreateDef, query),
-      hint: showNoAvailableItemsHint ? 'Nenhum item disponível' : (isLoading ? 'Carregando...' : 'Selecione...'),
+      hint: showNoAvailableItemsHint
+          ? 'Nenhum item disponível'
+          : (isLoading
+              ? 'Carregando...'
+              : (isCompraCartao && options.isEmpty ? 'Nenhum cartão cadastrado' : 'Selecione...')),
       options: options
           .map((row) {
             final id = row[fk.idColumn];
             if (id is! num) return null;
-            final label = (row[fk.labelColumn] ?? id).toString();
+            final label = isCompraCartao ? cartaoPagamentoRotulo(row) : (row[fk.labelColumn] ?? id).toString();
             return SearchableOption<num>(value: id, label: label);
           })
           .whereType<SearchableOption<num>>()
@@ -2339,6 +2421,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
        inputFormatters = [_DigitsOnlyMaxLengthFormatter(8)];
      }
 
+     // Cartão de pagamento: só os 4 últimos dígitos.
+     if (_isCartaoPagamento && f.column == 'finalcartao') {
+       keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
+       inputFormatters = [_DigitsOnlyMaxLengthFormatter(4)];
+     }
+
      final isEmpresaCep = _temBuscaCep && f.column == 'cep';
      if (isEmpresaCep) {
        keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
@@ -2346,7 +2434,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
      }
 
        // Compra: prefer calendar picker to avoid typing issues.
-       if (_isCompra && f.column == 'datacompra') {
+       if (_isCompra && (f.column == 'datacompra' || f.column == 'datapagamento')) {
          return _buildCompraDateField(context, f);
        }
 
@@ -2399,6 +2487,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           } else
            if (_isCompra && f.column == 'valorcompra') {
              inputFormatters = const [_PtBrDecimalFormatter(maxIntDigits: 5, decimalDigits: 2, useThousandsSeparator: true)];
+           } else if (_isCompra && f.column == 'qtdparcelas') {
+             keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
+             inputFormatters = [_DigitsOnlyMaxLengthFormatter(2)];
            } else if (_isCompraItem && (f.column == 'quantidade' || f.column == 'valorunitario')) {
              inputFormatters = const [_PtBrDecimalFormatter(maxIntDigits: 5, decimalDigits: 2, useThousandsSeparator: true)];
           } else if (_isEmpresaTaxas && _empresaTaxasValueColumns.contains(f.column)) {
@@ -2598,6 +2689,45 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     return isCalculatedItemQtdeComprada ? ExcludeFocus(child: textField) : textField;
   }
 
+  /// Compra (crédito): Parcelas + Valor da parcela (calculado, bloqueado).
+  /// Em tela estreita os dois ficam um abaixo do outro.
+  Widget _buildCompraParcelasRow(BuildContext context, CadastroField f) {
+    final cs = Theme.of(context).colorScheme;
+    final parcelas = _buildDefaultField(context, f);
+    final valorParcela = ListenableBuilder(
+      listenable: Listenable.merge([_ctrls['valorcompra'], _ctrls['qtdparcelas']]),
+      builder: (context, _) {
+        final v = _compraValorParcela();
+        return InputDecorator(
+          decoration: InputDecoration(
+            labelText: 'Valor da parcela',
+            prefixIcon: Icon(Icons.calculate_rounded, color: cs.onSurfaceVariant),
+            suffixIcon: const Icon(Icons.lock_rounded),
+          ),
+          child: Text(
+            v == null ? '-' : 'R\$ ${_formatPtBrThousands(v, 2)}',
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        );
+      },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 420) {
+          return Column(children: [parcelas, const SizedBox(height: AppSpacing.md), valorParcela]);
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 140, child: parcelas),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(child: valorParcela),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildCompraDateField(BuildContext context, CadastroField f) {
     final cs = Theme.of(context).colorScheme;
     final ctrl = _ctrls[f.column]!;
@@ -2620,22 +2750,30 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         initialDate: initialDate,
         firstDate: DateTime(2000, 1, 1),
         lastDate: DateTime(now.year + 20, 12, 31),
-        helpText: 'Selecione a data da compra',
+        helpText: f.column == 'datapagamento' ? 'Selecione a data do pagamento' : 'Selecione a data da compra',
       );
       if (picked == null) return;
       final dd = picked.day.toString().padLeft(2, '0');
       final mm = picked.month.toString().padLeft(2, '0');
       final yyyy = picked.year.toString().padLeft(4, '0');
       ctrl.text = '$dd/$mm/$yyyy';
+      // Pagamento começa igual à data da compra (o usuário pode mudar).
+      final pagamento = _ctrls['datapagamento'];
+      if (f.column == 'datacompra' && pagamento != null && pagamento.text.trim().isEmpty) {
+        pagamento.text = ctrl.text;
+      }
       if (mounted) setState(() {});
     }
+
+    // No crédito parcelado, a data é a da 1ª parcela.
+    final label = f.column == 'datapagamento' && _compraParcelada ? 'Data da 1ª parcela' : f.label;
 
     return TextField(
       controller: ctrl,
       readOnly: true,
       onTap: pick,
       decoration: InputDecoration(
-        labelText: f.required ? '${f.label} *' : f.label,
+        labelText: f.required ? '$label *' : label,
         prefixIcon: Icon(Icons.event_rounded, color: cs.onSurfaceVariant),
         suffixIcon: IconButton(
           tooltip: 'Selecionar data',
@@ -3020,6 +3158,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           // Item: o custo unitário aparece no card ao lado do Valor da compra.
           (_isItem && f.column == 'custounitario') ||
           (_isStatusField(f) && !_isEdit) ||
+          // Compra: cartão só em débito/crédito; parcelas só no crédito (linha
+          // própria com o valor da parcela, montada em `qtdparcelas`).
+          (_isCompra && f.column == 'cartaopagamentoid' && _compraTipoCartao == null) ||
+          (_isCompra && f.column == 'qtdparcelas' && !_compraParcelada) ||
+          (_isCompra && f.column == 'valorparcela') ||
           // Pedido: no cadastramento de uma nova despesa fixa, não exibir a data de atualização.
           // Porém, o campo continua sendo preenchido automaticamente no save via `updatedAtColumn`.
           (_isRateioDespesa && !_isEdit && f.column.toLowerCase() == 'dataatualizacao');
@@ -3028,6 +3171,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           'qtdecomprada' when _isItem => _buildItemQtdeCompradaRow(context, f),
           'valorcompra' when _isItem => _buildItemValorCompraRow(context, f),
           'quantidade' when widget.definition.keyName == 'kitembalagem' => _buildKitEmbalagemQuantidadeRow(context, f),
+          'qtdparcelas' when _isCompra => _buildCompraParcelasRow(context, f),
           _ => _buildField(context, f),
         });
 
@@ -3125,7 +3269,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
             : (_shouldNormalizeCadastroText(f) ? normalizeCollapsedSpaces(rawInput) : rawInput.trim());
 
         // Compra / CompraItem: date parsing (dd/MM/yyyy -> yyyy-MM-dd)
-        if (_isCompra && f.column == 'datacompra') {
+        if (_isCompra && (f.column == 'datacompra' || f.column == 'datapagamento')) {
           if (raw.isEmpty) {
             _failSave('Preencha: ${f.label}');
             return;
@@ -3198,6 +3342,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           continue;
         }
         if (raw.isEmpty) continue;
+
+        if (_isCartaoPagamento && f.column == 'finalcartao' && !RegExp(r'^\d{4}$').hasMatch(raw)) {
+          _failSave('Informe os 4 últimos dígitos do cartão.');
+          return;
+        }
 
         if (_temBuscaCep && f.column == 'cep') {
           final digits = CepService.somenteDigitos(raw);
@@ -3297,6 +3446,38 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           }
           data[f.column] = raw;
         }
+      }
+
+      // Compra: cartão, parcelas e valor da parcela seguem a forma de pagamento.
+      if (_isCompra) {
+        if (_compraTipoCartao != null) {
+          final cartaoId = int.tryParse(_ctrls['cartaopagamentoid']?.text.trim() ?? '');
+          if (cartaoId == null) {
+            _failSave('Selecione: Cartão');
+            return;
+          }
+          data['cartaopagamentoid'] = cartaoId;
+        } else {
+          data['cartaopagamentoid'] = null;
+        }
+
+        var parcelas = 1;
+        if (_compraParcelada) {
+          final qtd = int.tryParse(_ctrls['qtdparcelas']?.text.trim() ?? '');
+          if (qtd == null || qtd < 1) {
+            _failSave('Informe a quantidade de parcelas (1 ou mais).');
+            return;
+          }
+          parcelas = qtd;
+        }
+        data['qtdparcelas'] = parcelas;
+
+        final valorParcela = _compraValorParcela();
+        if (valorParcela == null) {
+          _failSave('Não foi possível calcular o valor da parcela.');
+          return;
+        }
+        data['valorparcela'] = valorParcela;
       }
 
       // Item: custo unitário sempre recalculado a partir dos dados da compra.
@@ -3833,6 +4014,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
     if (widget.definition.table == 'tipoitem' && containsConstraint('tipoitem_nome_unique')) {
       return 'Já existe um tipo de item com este nome. Informe um nome diferente.';
+    }
+
+    if (widget.definition.table == 'cartaopagamento' && containsConstraint('uk_cartaopagamento_empresa_cartao')) {
+      return 'Este cartão (mesmo tipo, bandeira, emissor e final) já está cadastrado.';
     }
 
     if (widget.definition.table == 'unidade' && containsConstraint('unidade_unidade_unique')) {
