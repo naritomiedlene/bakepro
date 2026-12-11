@@ -157,10 +157,43 @@ class _PedidoPageState extends State<PedidoPage> {
   bool _ajustandoPreco = false;
 
   bool get _isNovo => _pedidoId == null;
+
+  /// Nº da entrega/pedido no app como está gravado (para travar o endereço).
+  String _codigoExternoSalvo = '';
   bool get _isDelivery => _tipo == PedidoCodigos.tipoDelivery;
 
-  /// Pagamento confirmado (ou etapa seguinte): não edita mais, só visualiza.
-  bool get _somenteLeitura => !_isNovo && !PedidoCodigos.podeEditar(_statusSalvo, tipo: _tipoSalvo);
+  /// Pago e ainda não despachado: edição parcial (data/hora prevista,
+  /// endereço, nº da entrega, nome no app e observação).
+  bool get _edicaoParcial => !_isNovo && PedidoCodigos.podeEditarParcial(_statusSalvo, tipo: _tipoSalvo);
+
+  /// Despachado ou cancelado: só visualização.
+  bool get _somenteLeitura => !_isNovo && !PedidoCodigos.podeEditar(_statusSalvo, tipo: _tipoSalvo) && !_edicaoParcial;
+
+  /// Edição parcial: o campo não responde e, ao tocar, explica por quê.
+  /// [frase]: "A forma de pagamento não pode ser alterada" (concordância certa).
+  Widget _travado(Widget campo, String frase) {
+    if (!_edicaoParcial) return campo;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _avisarTravado(frase),
+      child: IgnorePointer(child: campo),
+    );
+  }
+
+  void _avisarTravado(String frase) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text(
+          '$frase: o pagamento já foi confirmado. '
+          'Para mudar, volte o pedido para "Aguardando pagamento" pela lista de pedidos.',
+        ),
+      ));
+  }
+
+  /// Entregador de app já chamado (há nº da entrega gravado): o endereço não muda.
+  bool get _entregaJaChamada => _entregadorApp && _codigoExternoSalvo.isNotEmpty;
 
   @override
   void initState() {
@@ -326,6 +359,7 @@ class _PedidoPageState extends State<PedidoPage> {
         final frete = parsePtBrNumber(pedido['valorfrete']);
         _frete.text = frete == null ? '' : formatPtBrMoney(frete);
         _codigoExterno.text = pedido['codigoexterno']?.toString() ?? '';
+        _codigoExternoSalvo = _codigoExterno.text.trim();
         _nomeClienteApp.text = pedido['nomeclienteapp']?.toString() ?? '';
         _observacao.text = pedido['observacao']?.toString() ?? '';
         for (final i in _itens) {
@@ -409,15 +443,45 @@ class _PedidoPageState extends State<PedidoPage> {
     return _precos[kitId]?[kitPrecoChave(deliveryId, forma)]?.valor;
   }
 
-  /// Atualiza o preço dos kits que não foram digitados à mão.
-  void _aplicarPrecosSugeridos() {
+  /// Atualiza o preço dos kits pela tabela de preços praticados.
+  ///
+  /// [todos]: usado quando muda o canal (Balcão/Delivery, aplicativo) ou a
+  /// forma de pagamento — todos os kits passam ao preço da tabela, inclusive
+  /// os digitados à mão e os de um pedido já salvo. Kit sem preço na tabela
+  /// para a nova combinação mantém o preço atual. Sem [todos], só os kits com
+  /// preço automático são atualizados.
+  ///
+  /// Retorna quantos preços digitados/gravados foram trocados.
+  int _aplicarPrecosSugeridos({bool todos = false}) {
+    var trocados = 0;
     _ajustandoPreco = true;
     for (final i in _itens) {
-      if (i.precoManual) continue;
+      if (i.kitId == null) continue;
       final p = _precoSugerido(i.kitId);
-      i.preco.text = p == null ? '' : formatPtBrMoney(p);
+      if (!i.precoManual) {
+        i.preco.text = p == null ? '' : formatPtBrMoney(p);
+      } else if (todos && p != null) {
+        if ((i.valor - p).abs() > 0.004) trocados++;
+        i.preco.text = formatPtBrMoney(p);
+        i.precoManual = false;
+      }
     }
     _ajustandoPreco = false;
+    return trocados;
+  }
+
+  /// Mudou o canal ou a forma de pagamento: reprecifica todos os kits e avisa
+  /// se algum preço digitado ou gravado foi trocado.
+  void _reprecificarKits() {
+    final trocados = _aplicarPrecosSugeridos(todos: true);
+    if (trocados == 0) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(trocados == 1
+            ? 'O preço de 1 kit foi atualizado pela tabela de preços.'
+            : 'Os preços de $trocados kits foram atualizados pela tabela de preços.'),
+      ));
   }
 
   void _setTipo(String tipo) {
@@ -447,7 +511,7 @@ class _PedidoPageState extends State<PedidoPage> {
         if (_formaPagamento == PedidoCodigos.pagamentoApp) _formaPagamento = null;
         _empresaDeliveryId = null;
       }
-      _aplicarPrecosSugeridos();
+      _reprecificarKits();
     });
     if (_clienteId != null) {
       _carregarEnderecos();
@@ -925,7 +989,7 @@ class _PedidoPageState extends State<PedidoPage> {
                       if (s.isEmpty) return;
                       _formaPagamento = s.first;
                       _erro = null;
-                      _aplicarPrecosSugeridos();
+                      _reprecificarKits();
                     }),
           );
     // Status só exibido: muda pelos ícones da lista (pago, embalado,
@@ -959,9 +1023,9 @@ class _PedidoPageState extends State<PedidoPage> {
       children: [
         Row(
           children: [
-            Expanded(flex: curto ? 6 : 3, child: tipo),
+            Expanded(flex: curto ? 6 : 3, child: _travado(tipo, 'O tipo do pedido não pode ser alterado')),
             SizedBox(width: curto ? AppSpacing.sm : AppSpacing.md),
-            Expanded(flex: curto ? 5 : 2, child: pagamento),
+            Expanded(flex: curto ? 5 : 2, child: _travado(pagamento, 'A forma de pagamento não pode ser alterada')),
           ],
         ),
         const SizedBox(height: AppSpacing.md),
@@ -997,19 +1061,22 @@ class _PedidoPageState extends State<PedidoPage> {
       icon: Icons.person_rounded,
       titulo: 'Cliente',
       children: [
-        SearchableSelectField<int>(
-          options: [
-            for (final c in _clientes)
-              if (c['clienteid'] is num) SearchableOption(value: (c['clienteid'] as num).toInt(), label: rotulo(c)),
-          ],
-          value: _clienteId,
-          onChanged: _salvando ? null : _setCliente,
-          decoration: const InputDecoration(labelText: 'Cliente *'),
-          hint: 'Selecione o cliente',
-          // Busca sempre visível: o texto digitado vira o nome em "Cadastrar cliente".
-          searchThreshold: 0,
-          createLabel: 'Cadastrar cliente',
-          onCreate: _novoCliente,
+        _travado(
+          SearchableSelectField<int>(
+            options: [
+              for (final c in _clientes)
+                if (c['clienteid'] is num) SearchableOption(value: (c['clienteid'] as num).toInt(), label: rotulo(c)),
+            ],
+            value: _clienteId,
+            onChanged: _salvando ? null : _setCliente,
+            decoration: const InputDecoration(labelText: 'Cliente *'),
+            hint: 'Selecione o cliente',
+            // Busca sempre visível: o texto digitado vira o nome em "Cadastrar cliente".
+            searchThreshold: 0,
+            createLabel: 'Cadastrar cliente',
+            onCreate: _novoCliente,
+          ),
+          'O cliente não pode ser alterado',
         ),
         if (_isDelivery) ...[
           if (_usaNomeClienteApp) ...[
@@ -1069,18 +1136,21 @@ class _PedidoPageState extends State<PedidoPage> {
             )
           else
             _linha(context, [
-              SearchableSelectField<int>(
-                options: [for (final a in opcoes) SearchableOption(value: a.id, label: a.nome)],
-                value: _empresaDeliveryId,
-                onChanged: _salvando
-                    ? null
-                    : (v) => setState(() {
-                          _empresaDeliveryId = v;
-                          _erro = null;
-                          _aplicarPrecosSugeridos();
-                        }),
-                decoration: const InputDecoration(labelText: 'Aplicativo *'),
-                hint: 'Selecione',
+              _travado(
+                SearchableSelectField<int>(
+                  options: [for (final a in opcoes) SearchableOption(value: a.id, label: a.nome)],
+                  value: _empresaDeliveryId,
+                  onChanged: _salvando
+                      ? null
+                      : (v) => setState(() {
+                            _empresaDeliveryId = v;
+                            _erro = null;
+                            _reprecificarKits();
+                          }),
+                  decoration: const InputDecoration(labelText: 'Aplicativo *'),
+                  hint: 'Selecione',
+                ),
+                'O aplicativo não pode ser alterado',
               ),
               TextField(
                 controller: _codigoExterno,
@@ -1146,7 +1216,7 @@ class _PedidoPageState extends State<PedidoPage> {
     );
 
     final children = <Widget>[
-      SizedBox(width: double.infinity, child: forma),
+      SizedBox(width: double.infinity, child: _travado(forma, 'A forma de entrega não pode ser alterada')),
       const SizedBox(height: AppSpacing.xs),
       Row(
         children: [
@@ -1182,17 +1252,20 @@ class _PedidoPageState extends State<PedidoPage> {
             Text('Nenhuma entrega rápida ativa para a empresa. Cadastre em "Entrega Rápida".', style: t.bodyMedium?.copyWith(color: cs.error))
           else
             _linha(context, [
-              SearchableSelectField<int>(
-                options: [for (final e in opcoes) SearchableOption(value: e.id, label: e.nome)],
-                value: _entregaRapidaId,
-                onChanged: _salvando
-                    ? null
-                    : (v) => setState(() {
-                          _entregaRapidaId = v;
-                          _erro = null;
-                        }),
-                decoration: const InputDecoration(labelText: 'Empresa de entrega *'),
-                hint: 'Selecione',
+              _travado(
+                SearchableSelectField<int>(
+                  options: [for (final e in opcoes) SearchableOption(value: e.id, label: e.nome)],
+                  value: _entregaRapidaId,
+                  onChanged: _salvando
+                      ? null
+                      : (v) => setState(() {
+                            _entregaRapidaId = v;
+                            _erro = null;
+                          }),
+                  decoration: const InputDecoration(labelText: 'Empresa de entrega *'),
+                  hint: 'Selecione',
+                ),
+                'A empresa de entrega não pode ser alterada',
               ),
               TextField(
                 controller: _codigoExterno,
@@ -1223,25 +1296,33 @@ class _PedidoPageState extends State<PedidoPage> {
       } else {
         children.addAll([
           _linha(context, [
-            SearchableSelectField<int>(
-              options: [
-                for (final e in ativos) SearchableOption(value: (e['clienteenderecoid'] as num).toInt(), label: _rotuloEndereco(e)),
-              ],
-              value: _enderecoId,
-              onChanged: _salvando
-                  ? null
-                  : (v) => setState(() {
-                        _enderecoId = v;
-                        _erro = null;
-                      }),
-              decoration: const InputDecoration(labelText: 'Endereço de entrega *'),
-              hint: 'Selecione o endereço',
+            // Pago: o endereço ainda muda (o frete não), salvo se o entregador
+            // de app já foi chamado para o endereço atual.
+            (_entregaJaChamada ? _travado : (Widget w, String _) => w)(
+              SearchableSelectField<int>(
+                options: [
+                  for (final e in ativos) SearchableOption(value: (e['clienteenderecoid'] as num).toInt(), label: _rotuloEndereco(e)),
+                ],
+                value: _enderecoId,
+                onChanged: _salvando
+                    ? null
+                    : (v) => setState(() {
+                          _enderecoId = v;
+                          _erro = null;
+                        }),
+                decoration: const InputDecoration(labelText: 'Endereço de entrega *'),
+                hint: 'Selecione o endereço',
+              ),
+              'O endereço não pode ser alterado (o entregador já foi chamado para ele)',
             ),
-            TextField(
-              controller: _frete,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-              decoration: const InputDecoration(labelText: 'Frete cobrado (R\$)', hintText: '0,00'),
+            _travado(
+              TextField(
+                controller: _frete,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                decoration: const InputDecoration(labelText: 'Frete cobrado (R\$)', hintText: '0,00'),
+              ),
+              'O frete não pode ser alterado',
             ),
           ], flex: const [
             3,
@@ -1253,7 +1334,7 @@ class _PedidoPageState extends State<PedidoPage> {
           ],
           if (_appEntrega != null) ...[
             const SizedBox(height: AppSpacing.sm),
-            _cotacaoApp(context, _appEntrega!),
+            _travado(_cotacaoApp(context, _appEntrega!), 'O frete não pode ser alterado'),
           ],
           const SizedBox(height: AppSpacing.sm),
           Align(alignment: Alignment.centerLeft, child: novoEndereco),
@@ -1713,8 +1794,12 @@ class _PedidoPageState extends State<PedidoPage> {
                         if (_valorReembolso != null)
                           'Reembolso: ${formatPtBrCurrency(_valorReembolso!)}${_dataReembolso == null ? '' : ' em ${formatarDataBr(_dataReembolso!)}'}',
                       ].join('\n')
-                    : 'Pedido com pagamento confirmado (${PedidoCodigos.statusLabel(_statusSalvo)}): somente visualização. '
-                        'O status muda pelos ícones da lista de pedidos.',
+                    : _edicaoParcial
+                        ? 'Pagamento confirmado (${PedidoCodigos.statusLabel(_statusSalvo)}): até o despacho, dá para mudar só '
+                            'a data/hora prevista, o endereço, o nº da entrega e a observação. '
+                            'Tipo, pagamento, cliente, kits e valores ficam travados.'
+                        : 'Pedido ${PedidoCodigos.statusLabel(_statusSalvo).toLowerCase()}: somente visualização. '
+                            'O status muda pelos ícones da lista de pedidos.',
                 style: t.bodyMedium?.copyWith(color: cs.onSurface),
               ),
             ),
@@ -1904,7 +1989,7 @@ class _PedidoPageState extends State<PedidoPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (_somenteLeitura) ...[
+                                if (_somenteLeitura || _edicaoParcial) ...[
                                   _avisoSomenteLeitura(context),
                                   const SizedBox(height: AppSpacing.md),
                                 ],
@@ -1914,7 +1999,7 @@ class _PedidoPageState extends State<PedidoPage> {
                                 const SizedBox(height: AppSpacing.md),
                                 _cardEntrega(context),
                                 const SizedBox(height: AppSpacing.md),
-                                _cardKits(context),
+                                _travado(_cardKits(context), 'Os kits não podem ser alterados'),
                                 const SizedBox(height: AppSpacing.md),
                                 _cardTotais(context),
                                 const SizedBox(height: AppSpacing.md),

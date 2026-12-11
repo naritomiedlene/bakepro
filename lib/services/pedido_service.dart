@@ -124,6 +124,12 @@ class PedidoCodigos {
       status == statusAguardandoPagamento ||
       (tipo == tipoDelivery && status == statusAguardandoEmbalar);
 
+  /// Pago e ainda não despachado: edição parcial — só data/hora prevista,
+  /// endereço, nº da entrega/pedido no app, nome no app e observação.
+  /// Tipo, pagamento, cliente, kits e valores ficam travados.
+  static bool podeEditarParcial(String? status, {String? tipo}) =>
+      !podeEditar(status, tipo: tipo) && (status == statusAguardandoEmbalar || status == statusAguardandoDespachar);
+
   static String tipoLabel(String? c) => switch (c) {
         tipoBalcao => 'Balcão / WhatsApp',
         tipoDelivery => 'Delivery',

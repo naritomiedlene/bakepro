@@ -21,6 +21,13 @@
       "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8095", "--web-hostname", "localhost"],
       "port": 8095,
       "autoPort": false
+    },
+    {
+      "name": "bakepro-web-8097",
+      "runtimeExecutable": "C:\\src\\flutter\\bin\\flutter.bat",
+      "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8097", "--web-hostname", "localhost"],
+      "port": 8097,
+      "autoPort": false
     }
   ]
 }

@@ -164,7 +164,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         title: Text('$acao?'),
         content: Text(
           'O pedido nº ${id.toInt()} passa para "${PedidoCodigos.statusLabel(proximo)}".'
-          '${travaEdicao ? '\n\nDepois disso, o pedido não poderá mais ser editado, só visualizado.' : ''}',
+          '${travaEdicao ? '\n\nDepois disso, tipo, pagamento, cliente, kits e valores não poderão mais ser alterados. '
+              'Até o despacho, ainda dá para mudar a data/hora prevista, o endereço e a observação.' : ''}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
@@ -217,7 +218,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         title: const Text('Voltar etapa?'),
         content: Text(
           'O pedido nº ${id.toInt()} volta de "${PedidoCodigos.statusLabel(atual)}" para "${PedidoCodigos.statusLabel(anterior)}".'
-          '${volta ? '\n\nO pedido volta a ser editável.' : ''}'
+          '${volta ? '\n\nO pedido volta a ser editável por inteiro.' : ''}'
           '${atual == PedidoCodigos.statusDespachado ? '\n\nA data de envio registrada será apagada.' : ''}',
         ),
         actions: [
@@ -755,7 +756,8 @@ class _PedidoCard extends StatelessWidget {
     final dataPedido = lerDataHora(row['datapedido']);
     final acao = PedidoCodigos.acaoAvancarLabel(status);
     final tipoPedido = row['tipopedido']?.toString();
-    final editavel = PedidoCodigos.podeEditar(status, tipo: tipoPedido);
+    // Lápis também no pago e não despachado (edição parcial: data, endereço, observação).
+    final editavel = PedidoCodigos.podeEditar(status, tipo: tipoPedido) || PedidoCodigos.podeEditarParcial(status, tipo: tipoPedido);
 
     final totalKits = _totalKits(row);
     final frete = parsePtBrNumber(row['valorfrete']) ?? 0;
