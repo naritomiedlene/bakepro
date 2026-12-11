@@ -5,6 +5,8 @@ import 'package:bakepro/pages/auth/login_page.dart';
 import 'package:bakepro/pages/auth/force_password_change_page.dart';
 import 'package:bakepro/pages/shell/app_shell.dart';
 import 'package:bakepro/pages/placeholder/placeholder_page.dart';
+import 'package:bakepro/pages/relatorios/composicao_kits_page.dart';
+import 'package:bakepro/pages/relatorios/relatorios_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_router_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/configuracoes_page.dart';
@@ -266,7 +268,14 @@ class AppRouter {
           GoRoute(
             path: AppRoutes.relatorios,
             name: 'relatorios',
-            pageBuilder: (context, state) => const NoTransitionPage(child: PlaceholderPage(title: 'Relatórios')),
+            pageBuilder: (context, state) => const NoTransitionPage(child: RelatoriosPage()),
+            routes: [
+              GoRoute(
+                path: 'composicao-kits',
+                name: 'relatorio_composicao_kits',
+                pageBuilder: (context, state) => const NoTransitionPage(child: ComposicaoKitsPage()),
+              ),
+            ],
           ),
           GoRoute(
             path: AppRoutes.listas,
@@ -355,6 +364,7 @@ class AppRoutes {
   static const String pcp = '/pcp';
   static const String vendas = '/vendas';
   static const String relatorios = '/relatorios';
+  static const String relatorioComposicaoKits = '/relatorios/composicao-kits';
   static const String listas = '/listas';
   static const String listasItens = '/listas/itens';
   static const String listasPrecificacaoProdutos = '/listas/precificacao-produtos';
