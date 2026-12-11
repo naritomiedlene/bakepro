@@ -428,19 +428,103 @@ class _PedidoPageState extends State<PedidoPage> {
   /// Preço sugerido do kit pela tabela de preços praticados: canal (Site para
   /// Balcão; o aplicativo para Delivery) + forma de pagamento (no Delivery,
   /// sempre "Pago no app": um preço só por app).
-  num? _precoSugerido(int? kitId) {
+  num? _precoSugerido(int? kitId) =>
+      _precoTabela(kitId, delivery: _isDelivery, formaPagamento: _formaPagamento, empresaDeliveryId: _empresaDeliveryId);
+
+  /// Preço da tabela para uma combinação de canal/pagamento/aplicativo (a
+  /// atual ou uma que o usuário está para escolher).
+  num? _precoTabela(int? kitId, {required bool delivery, required String? formaPagamento, required int? empresaDeliveryId}) {
     if (kitId == null) return null;
-    final forma = KitFormaPagamento.fromCodigo(_formaPagamento);
+    final forma = KitFormaPagamento.fromCodigo(formaPagamento);
     if (forma == null) return null;
-    final int? deliveryId;
-    if (_isDelivery) {
-      final app = _app;
+    int? deliveryId;
+    if (delivery) {
+      final app = _apps.where((a) => a.id == empresaDeliveryId).firstOrNull;
       if (app == null) return null;
       deliveryId = app.deliveryId;
-    } else {
-      deliveryId = null;
     }
     return _precos[kitId]?[kitPrecoChave(deliveryId, forma)]?.valor;
+  }
+
+  /// Antes de mudar canal, pagamento ou aplicativo: se o preço de algum kit
+  /// vai mudar, mostra de quanto para quanto e pede confirmação.
+  /// Retorna false se o usuário cancelar (a mudança não é feita).
+  Future<bool> _confirmarNovosPrecos({required bool delivery, required String? formaPagamento, required int? empresaDeliveryId}) async {
+    final mudancas = <({String kit, num? de, num? para})>[];
+    for (final i in _itens) {
+      if (i.kitId == null) continue;
+      final novo = _precoTabela(i.kitId, delivery: delivery, formaPagamento: formaPagamento, empresaDeliveryId: empresaDeliveryId);
+      final atual = parsePtBrNumber(i.preco.text);
+      final kit = _kitNomes[i.kitId] ?? 'Kit';
+      if (novo == null) {
+        // Sem preço na tabela: o digitado/gravado fica; o automático some.
+        if (!i.precoManual && atual != null) mudancas.add((kit: kit, de: atual, para: null));
+      } else if (atual == null || (atual - novo).abs() > 0.004) {
+        mudancas.add((kit: kit, de: atual, para: novo));
+      }
+    }
+    if (mudancas.isEmpty) return true;
+    final semPreco = mudancas.any((m) => m.para == null);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final t = Theme.of(ctx).textTheme;
+        final cs = Theme.of(ctx).colorScheme;
+        String valor(num? v) => v == null ? 'sem preço' : formatPtBrCurrency(v);
+        return AlertDialog(
+          title: const Text('Os preços dos kits vão mudar'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 360),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    mudancas.length == 1
+                        ? 'Com essa mudança, 1 kit passa ao preço da tabela:'
+                        : 'Com essa mudança, ${mudancas.length} kits passam ao preço da tabela:',
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  for (final m in mudancas)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Builder(builder: (_) {
+                        final nome = Text(m.kit, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600));
+                        final precos = Text(
+                          '${valor(m.de)}  →  ${valor(m.para)}',
+                          style: t.bodyMedium?.copyWith(color: m.para == null ? cs.error : null, fontWeight: FontWeight.w600),
+                        );
+                        // Tela estreita: preços embaixo do nome do kit.
+                        if (_estreito(context)) {
+                          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [nome, precos]);
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [Expanded(child: nome), const SizedBox(width: AppSpacing.sm), precos],
+                        );
+                      }),
+                    ),
+                  if (semPreco) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      '"Sem preço": a tabela não tem preço para essa combinação (ex.: falta escolher o aplicativo). '
+                      'O preço fica em branco até você escolher ou digitar.',
+                      style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Alterar preços')),
+          ],
+        );
+      },
+    );
+    return ok == true && mounted;
   }
 
   /// Atualiza o preço dos kits pela tabela de preços praticados.
@@ -470,21 +554,22 @@ class _PedidoPageState extends State<PedidoPage> {
     return trocados;
   }
 
-  /// Mudou o canal ou a forma de pagamento: reprecifica todos os kits e avisa
-  /// se algum preço digitado ou gravado foi trocado.
-  void _reprecificarKits() {
-    final trocados = _aplicarPrecosSugeridos(todos: true);
-    if (trocados == 0) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(trocados == 1
-            ? 'O preço de 1 kit foi atualizado pela tabela de preços.'
-            : 'Os preços de $trocados kits foram atualizados pela tabela de preços.'),
-      ));
-  }
+  /// Mudou o canal ou a forma de pagamento (já confirmado em
+  /// [_confirmarNovosPrecos]): reprecifica todos os kits pela tabela.
+  void _reprecificarKits() => _aplicarPrecosSugeridos(todos: true);
 
-  void _setTipo(String tipo) {
+  Future<void> _setTipo(String tipo) async {
+    // Mesma regra do setState abaixo, para mostrar antes os preços que mudam.
+    final delivery = tipo == PedidoCodigos.tipoDelivery;
+    final ativos = _apps.where((a) => a.ativo).toList();
+    final ok = await _confirmarNovosPrecos(
+      delivery: delivery,
+      formaPagamento: delivery
+          ? PedidoCodigos.pagamentoApp
+          : (_formaPagamento == PedidoCodigos.pagamentoApp ? null : _formaPagamento),
+      empresaDeliveryId: delivery ? (_empresaDeliveryId ?? (ativos.length == 1 ? ativos.first.id : null)) : null,
+    );
+    if (!ok) return;
     setState(() {
       _tipo = tipo;
       // Antes de embalar, o status acompanha o tipo: Delivery já vem pago
@@ -985,12 +1070,20 @@ class _PedidoPageState extends State<PedidoPage> {
             showSelectedIcon: false,
             onSelectionChanged: _salvando
                 ? null
-                : (s) => setState(() {
-                      if (s.isEmpty) return;
+                : (s) async {
+                    if (s.isEmpty) return;
+                    final ok = await _confirmarNovosPrecos(
+                      delivery: _isDelivery,
+                      formaPagamento: s.first,
+                      empresaDeliveryId: _empresaDeliveryId,
+                    );
+                    if (!ok) return;
+                    setState(() {
                       _formaPagamento = s.first;
                       _erro = null;
                       _reprecificarKits();
-                    }),
+                    });
+                  },
           );
     // Status só exibido: muda pelos ícones da lista (pago, embalado,
     // despachado, voltar etapa, cancelar).
@@ -1142,11 +1235,19 @@ class _PedidoPageState extends State<PedidoPage> {
                   value: _empresaDeliveryId,
                   onChanged: _salvando
                       ? null
-                      : (v) => setState(() {
+                      : (v) async {
+                          final ok = await _confirmarNovosPrecos(
+                            delivery: true,
+                            formaPagamento: _formaPagamento,
+                            empresaDeliveryId: v,
+                          );
+                          if (!ok) return;
+                          setState(() {
                             _empresaDeliveryId = v;
                             _erro = null;
                             _reprecificarKits();
-                          }),
+                          });
+                        },
                   decoration: const InputDecoration(labelText: 'Aplicativo *'),
                   hint: 'Selecione',
                 ),
