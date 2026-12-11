@@ -10,10 +10,11 @@ import 'package:pdf/widgets.dart' as pw;
 
 /// Kit escolhido na tela do relatório, com a quantidade a produzir.
 class ComposicaoKitPedido {
-  const ComposicaoKitPedido({required this.kitId, required this.nome, required this.quantidade});
+  const ComposicaoKitPedido({required this.kitId, required this.nome, required this.quantidade, this.classificacao});
   final int kitId;
   final String nome;
   final num quantidade;
+  final String? classificacao;
 }
 
 /// Produto dentro de um kit: quantidade por kit e total para os kits pedidos.
@@ -332,7 +333,7 @@ class ComposicaoKitsReport {
   static Future<Uint8List> build({
     required PdfPageFormat format,
     required String empresa,
-    String? classificacao,
+    List<String> classificacoes = const [],
     required ComposicaoKitsDados dados,
   }) {
     String qtde(num? v, [String? unidade]) => v == null ? '-' : _comUnidade(ReceitaPdfReport.qtdeTexto(v), unidade);
@@ -379,7 +380,7 @@ class ComposicaoKitsReport {
       paisagem: false,
       infoLinhas: [
         'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
-        '${classificacao == null ? '' : 'Classificação: $classificacao   |   '}'
+        '${switch (classificacoes.length) { 0 => '', 1 => 'Classificação: ${classificacoes.first}   |   ', _ => 'Classificações: ${classificacoes.join(', ')}   |   ' }}'
             '${dados.kits.length} kit(s) diferente(s), ${inteiro(totalKits)} kit(s) no total',
       ],
       conteudo: [
@@ -389,12 +390,13 @@ class ComposicaoKitsReport {
           // 1. Kits pedidos
           RelatorioPdfBase.tituloGrupo('1. Kits'),
           RelatorioPdfBase.tabela(
-            headers: const ['Kit', 'Quantidade'],
+            headers: const ['Kit', 'Classificação', 'Quantidade'],
             data: [
-              for (final k in dados.kits) [k.nome, inteiro(k.quantidade)],
-              if (dados.kits.length > 1) ['Total', inteiro(totalKits)],
+              for (final k in dados.kits) [k.nome, k.classificacao ?? '-', inteiro(k.quantidade)],
+              if (dados.kits.length > 1) ['Total', '', inteiro(totalKits)],
             ],
-            larguras: {0: const pw.FlexColumnWidth(4)},
+            colunasEsquerda: const {0, 1},
+            larguras: {0: const pw.FlexColumnWidth(3), 1: const pw.FlexColumnWidth(2.2)},
             linhasDestaque: dados.kits.length > 1 ? {dados.kits.length} : const {},
           ),
 
