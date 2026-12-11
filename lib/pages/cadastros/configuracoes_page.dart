@@ -1,5 +1,6 @@
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cupom_fiscal_config.dart';
+import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:flutter/services.dart';
@@ -464,18 +465,21 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
               _opcaoEstoque(
                 ConfiguracaoService.estoqueItensControlado,
                 'Estoque de itens',
+                movimentados: 'ingredientes e materiais',
                 semControle: 'Receitas podem ser produzidas mesmo sem estoque dos ingredientes e materiais.',
                 comControle: 'Produzir uma receita sem estoque suficiente dos ingredientes e materiais é barrado.',
               ),
               _opcaoEstoque(
                 ConfiguracaoService.estoqueProdutosControlado,
                 'Estoque de produtos',
+                movimentados: 'produtos',
                 semControle: 'Kits podem ser montados mesmo sem estoque dos produtos.',
                 comControle: 'Montar kits sem estoque suficiente dos produtos é barrado.',
               ),
               _opcaoEstoque(
                 ConfiguracaoService.estoqueKitsControlado,
                 'Estoque de kits',
+                movimentados: 'kits',
                 semControle: 'Kits podem ser vendidos mesmo sem estoque.',
                 comControle: 'Vender kits sem estoque suficiente é barrado.',
               ),
@@ -531,8 +535,33 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     );
   }
 
+  /// Passar de COM CONTROLE para SEM CONTROLE: avisa o que muda e só grava
+  /// depois de conferir e-mail e senha de um administrador.
+  Future<void> _desligarControleEstoque(String chave, String titulo, String movimentados) async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    final admin = await mostrarAutorizacaoAdmin(
+      context,
+      titulo: '$titulo: passar para SEM CONTROLE',
+      texto: 'Atenção: com SEM CONTROLE, o estoque de $movimentados não será mais atualizado nas movimentações '
+          'de entrada e saída, e o saldo deixará de acompanhar o que acontece de fato.\n\n'
+          'Para autorizar esta mudança, informe o e-mail e a senha de um administrador.',
+      confirmar: 'Autorizar',
+      empresaId: empresaId,
+    );
+    if (admin == null || !mounted) return;
+    await _alterar(chave, false);
+  }
+
   /// Opção de estoque: "Sem controle" / "Com controle" (padrão: sem controle).
-  Widget _opcaoEstoque(String chave, String titulo, {required String semControle, required String comControle}) {
+  /// [movimentados] entra no aviso ao desligar o controle (ex.: "kits").
+  Widget _opcaoEstoque(
+    String chave,
+    String titulo, {
+    required String movimentados,
+    required String semControle,
+    required String comControle,
+  }) {
     final salvando = _salvando.contains(chave);
     final controlado = _valores[chave] ?? false;
     final t = Theme.of(context).textTheme;
@@ -553,7 +582,9 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           ],
           selected: {controlado},
           showSelectedIcon: false,
-          onSelectionChanged: salvando ? null : (v) => _alterar(chave, v.first),
+          onSelectionChanged: salvando
+              ? null
+              : (v) => controlado && !v.first ? _desligarControleEstoque(chave, titulo, movimentados) : _alterar(chave, v.first),
         );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
