@@ -917,6 +917,17 @@ class _PedidoCard extends StatelessWidget {
                             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                           ),
                         ],
+                        Builder(builder: (_) {
+                          final qtd = _qtdKits(row);
+                          final n = formatPtBrMoney(qtd).replaceFirst(RegExp(r',0+$'), '');
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Total de kits do pedido: ${qtd == 1 ? '1 kit' : '$n kits'}',
+                              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600),
+                            ),
+                          );
+                        }),
                         // Celular: etiquetas aqui, ao lado dos ícones, uma embaixo da outra.
                         if (estreito) ...[
                           const SizedBox(height: AppSpacing.xs),
@@ -1034,6 +1045,15 @@ num _totalKits(Map<String, dynamic> row) {
   for (final k in (row['pedidokit'] as List? ?? const [])) {
     if (k is! Map) continue;
     total += (parsePtBrNumber(k['quantidade']) ?? 0) * (parsePtBrNumber(k['precounitario']) ?? 0);
+  }
+  return total;
+}
+
+/// Quantidade de kits do pedido: soma das quantidades.
+num _qtdKits(Map<String, dynamic> row) {
+  num total = 0;
+  for (final k in (row['pedidokit'] as List? ?? const [])) {
+    if (k is Map) total += parsePtBrNumber(k['quantidade']) ?? 0;
   }
   return total;
 }

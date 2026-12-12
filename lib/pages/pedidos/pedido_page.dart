@@ -6,6 +6,7 @@ import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
+import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/pages/pedidos/pedido_cupom_fiscal.dart';
 import 'package:bakepro/services/nfce_service.dart';
@@ -118,6 +119,18 @@ class _PedidoPageState extends State<PedidoPage> {
   /// Tipo de veículo da cotação do app usada no frete (ex.: LALAGO, UBER).
   String? _entregaServico;
   num? _taxaGravada;
+
+  /// Percentuais de `empresasetup` que entram no preço dos kits (imposto,
+  /// taxa motoboy, taxa PIX e taxa do cartão): usados para estimar o líquido.
+  num? _impostoPct;
+  num? _taxaMotoboyPct;
+  num? _taxaPixPct;
+  num? _taxaCartaoPct;
+
+  /// "Valor total do kit" (produtos + embalagens com taxa adm), o mesmo do PDF
+  /// "Preços dos kits", por kitid. Carregado sob demanda; null = sem valor.
+  final Map<int, num?> _valorKit = {};
+  final Set<int> _valorKitCarregando = {};
   int? _empresaDeliveryGravado;
   DateTime? _dataEntrega;
   DateTime? _dataPedido;
@@ -282,6 +295,16 @@ class _PedidoPageState extends State<PedidoPage> {
             select: 'classificacaokitid,nome', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true),
       ]);
       final precos = await carregarPrecosPraticados(empresaId);
+      Map<String, dynamic>? setup;
+      try {
+        setup = await SupabaseService.selectSingle(
+          'empresasetup',
+          select: 'imposto,taxamotoboy,taxapix,taxacartaocredito',
+          filters: {'empresaid': empresaId},
+        );
+      } catch (e) {
+        debugPrint('Pedido: load empresasetup failed: $e');
+      }
       final area = await AreaEntrega.carregar(empresaId, forcar: true);
 
       final kits = List<Map<String, dynamic>>.from(results[1] as List);
@@ -330,6 +353,10 @@ class _PedidoPageState extends State<PedidoPage> {
             (c['classificacaokitid'] as num).toInt(): (c['nome'] ?? '').toString().trim(),
       };
       _precos = precos;
+      _impostoPct = parsePtBrNumber(setup?['imposto']);
+      _taxaMotoboyPct = parsePtBrNumber(setup?['taxamotoboy']);
+      _taxaPixPct = parsePtBrNumber(setup?['taxapix']);
+      _taxaCartaoPct = parsePtBrNumber(setup?['taxacartaocredito']);
       _apps = apps;
       _entregas = entregas;
       _area = area;
@@ -382,6 +409,7 @@ class _PedidoPageState extends State<PedidoPage> {
       if (!mounted) return;
       _salvo = _snapshot();
       setState(() => _loading = false);
+      _carregarValoresKits();
     } catch (e) {
       debugPrint('Pedido: falha ao carregar: $e');
       if (!mounted) return;
@@ -735,6 +763,46 @@ class _PedidoPageState extends State<PedidoPage> {
       _ajustandoPreco = false;
       _erro = null;
     });
+    _carregarValoresKits();
+  }
+
+  /// Busca o "Valor total do kit" dos kits do pedido que ainda não foram lidos.
+  Future<void> _carregarValoresKits() async {
+    final faltam = {
+      for (final i in _itens)
+        if (i.kitId != null && !_valorKit.containsKey(i.kitId) && !_valorKitCarregando.contains(i.kitId)) i.kitId!,
+    };
+    if (faltam.isEmpty) return;
+    _valorKitCarregando.addAll(faltam);
+    final valores = await Future.wait(faltam.map((id) async {
+      try {
+        return (await KitService().loadTotals(id, empresaId: _empresaId)).totalKitComTaxa;
+      } catch (e) {
+        debugPrint('Pedido: loadTotals kit $id failed: $e');
+        return null;
+      }
+    }));
+    if (!mounted) return;
+    setState(() {
+      var n = 0;
+      for (final id in faltam) {
+        _valorKit[id] = valores[n++];
+      }
+      _valorKitCarregando.removeAll(faltam);
+    });
+  }
+
+  /// Soma de quantidade x "Valor total do kit". Null enquanto carrega ou se
+  /// algum kit não tem valor.
+  num? get _valorTotalKits {
+    num soma = 0;
+    for (final i in _itens) {
+      if (i.kitId == null) continue;
+      final v = _valorKit[i.kitId];
+      if (v == null) return null;
+      soma += i.qtd * v;
+    }
+    return soma;
   }
 
   Future<void> _escolherDataEntrega() async {
@@ -1786,7 +1854,26 @@ class _PedidoPageState extends State<PedidoPage> {
   Widget _cardTotais(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final taxa = _taxaApp;
+    // Descontos considerados no preço dos kits (mesma regra da tabela de
+    // preços): Balcão = imposto + taxa motoboy + taxa do PIX/cartão;
+    // Delivery = taxa total do app + imposto. Imposto e motoboy sobre os kits;
+    // taxa de pagamento e do app sobre o total cobrado.
+    final descontos = <({String rotulo, num valor})>[];
+    void desconto(String nome, num? pct, num base) {
+      if (pct == null || pct <= 0 || base <= 0) return;
+      descontos.add((rotulo: '$nome (${_pct(pct)})', valor: base * pct / 100));
+    }
+
+    if (_isDelivery) {
+      desconto('Taxa total do app', _taxaApp, _total);
+    } else {
+      final forma = KitFormaPagamento.fromCodigo(_formaPagamento);
+      if (forma == KitFormaPagamento.pix) desconto('Taxa do PIX', _taxaPixPct, _total);
+      if (forma == KitFormaPagamento.cartao) desconto('Taxa do cartão', _taxaCartaoPct, _total);
+      desconto('Taxa motoboy', _taxaMotoboyPct, _totalKits);
+    }
+    desconto('Imposto', _impostoPct, _totalKits);
+    final totalDescontos = descontos.fold<num>(0, (s, d) => s + d.valor);
     Widget linha(String label, String valor, {bool forte = false, Color? cor}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(
@@ -1806,9 +1893,30 @@ class _PedidoPageState extends State<PedidoPage> {
         if (!_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega)) linha('Frete', formatPtBrCurrency(_valorFrete)),
         const Divider(),
         linha('Total do pedido', formatPtBrCurrency(_total), forte: true),
-        if (taxa != null && taxa > 0) ...[
-          linha('Taxa total do app (${_pct(taxa)})', '- ${formatPtBrCurrency(_total * taxa / 100)}', cor: cs.error),
-          linha('Valor líquido estimado', formatPtBrCurrency(_total * (1 - taxa / 100)), forte: true),
+        if (descontos.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          for (final d in descontos) linha(d.rotulo, '- ${formatPtBrCurrency(d.valor)}', cor: cs.error),
+          if (descontos.length > 1) linha('Total de taxas e imposto', '- ${formatPtBrCurrency(totalDescontos)}', cor: cs.error),
+          const Divider(),
+          linha('Valor líquido para preço praticado no catálogo', formatPtBrCurrency(_total - totalDescontos), forte: true),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Estimativa com os percentuais do cadastro da empresa, os mesmos usados na tabela de preços dos kits.',
+            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+        if (_itens.any((i) => i.kitId != null)) ...[
+          const SizedBox(height: AppSpacing.sm),
+          linha(
+            'Valor total dos kits',
+            _valorTotalKits != null
+                ? formatPtBrCurrency(_valorTotalKits!)
+                : (_valorKitCarregando.isNotEmpty ? 'calculando…' : '—'),
+          ),
+          Text(
+            'Soma de quantidade × "Valor total do kit" (produtos + embalagens com taxa adm), o mesmo do PDF "Preços dos kits".',
+            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
         ],
         const SizedBox(height: AppSpacing.md),
         TextField(
