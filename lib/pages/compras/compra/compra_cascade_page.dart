@@ -32,6 +32,11 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
   Map<String, dynamic>? _compra;
   List<Map<String, dynamic>> _itens = const [];
 
+  /// Pagamentos no cartão (pagamentoparcelado), gerados pelo banco ao gravar
+  /// a compra: parcelas do crédito ou a linha do débito.
+  List<Map<String, dynamic>> _parcelas = const [];
+  bool _movendoFatura = false;
+
   @override
   void initState() {
     super.initState();
@@ -59,9 +64,23 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     try {
       final compra = await SupabaseService.selectSingle(
         'compra',
-        select: '*, fornecedor:fornecedorid(nomefantasia), cartao:cartaopagamentoid(bandeira,finalcartao,emissor)',
+        select: '*, fornecedor:fornecedorid(nomefantasia), cartao:cartaopagamentoid(bandeira,finalcartao,emissor,diafatura)',
         filters: {'compraid': compraId},
       );
+      // As parcelas não impedem a tela de abrir se a consulta falhar.
+      var parcelas = const <Map<String, dynamic>>[];
+      try {
+        parcelas = await SupabaseService.select(
+          'pagamentoparcelado',
+          select: 'pagamentoparceladoid,parcela,valor,datapagamento',
+          filters: {'compraid': compraId},
+          orderBy: 'parcela',
+          ascending: true,
+          limit: 100,
+        );
+      } catch (e) {
+        debugPrint('Load pagamentoparcelado failed: $e');
+      }
       final itens = await SupabaseService.select(
         'compraitem',
         select: 'compraitemid,compraid,itemid,quantidade,valorunitario,datavalidade, item:itemid(nome)',
@@ -83,6 +102,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       setState(() {
         _compra = compra;
         _itens = itens;
+        _parcelas = parcelas;
       });
     } catch (e) {
       debugPrint('Load compra cascade failed: $e');
@@ -106,6 +126,52 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       builder: (context) => GenericCadastroFormSheet(definition: def, initialRow: row),
     );
     if (ok == true) await _load(silent: true);
+  }
+
+  /// Crédito: a compra não entrou na fatura esperada — passa a 1ª parcela (e,
+  /// pelo gatilho do banco, todas as outras) para o mês seguinte.
+  Future<void> _passarParaFaturaSeguinte() async {
+    final compra = _compra;
+    final compraId = widget.compraId;
+    if (compra == null || compraId == null) return;
+    final atualIso = (compra['datapagamento'] ?? '').toString();
+    final atual = DateTime.tryParse(atualIso);
+    if (atual == null) return;
+    final diaVencimento = ((compra['cartao'] as Map?)?['diafatura'] as num?)?.toInt();
+    final nova = compraFaturaSeguinte(atual, diaVencimento: diaVencimento);
+    String br(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+    final qtd = _parcelas.length;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Passar para a fatura seguinte?'),
+        content: Text(
+          qtd > 1
+              ? 'As $qtd parcelas vão para o mês seguinte.\n1ª parcela: ${br(atual)} → ${br(nova)}'
+              : 'A parcela vai para o mês seguinte.\n${br(atual)} → ${br(nova)}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Passar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _movendoFatura = true);
+    try {
+      final iso = '${nova.year.toString().padLeft(4, '0')}-${nova.month.toString().padLeft(2, '0')}-${nova.day.toString().padLeft(2, '0')}';
+      await SupabaseService.update('compra', {'datapagamento': iso}, filters: {'compraid': compraId});
+      if (!mounted) return;
+      await _load(silent: true);
+    } catch (e) {
+      debugPrint('Passar fatura seguinte failed: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível mudar as parcelas.')));
+    } finally {
+      if (mounted) setState(() => _movendoFatura = false);
+    }
   }
 
   Future<void> _addItem() async {
@@ -233,6 +299,15 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                       children: [
                         _CompraHeaderCard(compra: compra ?? const {}, onEdit: _editCompra),
                         const SizedBox(height: AppSpacing.lg),
+                        if (compraTipoCartaoDaForma((compra?['formapagamento'] ?? '').toString().trim()) != null) ...[
+                          _PagamentoCartaoCard(
+                            credito: (compra?['formapagamento'] ?? '').toString().trim() == '3',
+                            parcelas: _parcelas,
+                            movendo: _movendoFatura,
+                            onFaturaSeguinte: _passarParaFaturaSeguinte,
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                        ],
                         _SectionHeader(
                           title: 'Itens da compra',
                           subtitle: 'Cadastre os itens comprados com validade e valores.',
@@ -854,6 +929,93 @@ class _CompraHeaderCard extends StatelessWidget {
                   _InfoPill(icon: Icons.event_available_rounded, label: '${parcelado ? '1ª parcela' : 'Pagto'}: $dataPagamento'),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pagamentos no cartão da compra (tabela pagamentoparcelado): parcelas do
+/// crédito, com o botão para passar tudo para a fatura seguinte, ou a linha
+/// única do débito.
+class _PagamentoCartaoCard extends StatelessWidget {
+  const _PagamentoCartaoCard({
+    required this.credito,
+    required this.parcelas,
+    required this.movendo,
+    required this.onFaturaSeguinte,
+  });
+
+  final bool credito;
+  final List<Map<String, dynamic>> parcelas;
+  final bool movendo;
+  final VoidCallback onFaturaSeguinte;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final total = parcelas.length;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: AppCardBorder.registro(cs),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(credito ? 'Parcelas no cartão de crédito' : 'Pagamento no cartão de débito',
+                style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text(
+              credito
+                  ? 'Calculadas pela data da 1ª parcela. Se a compra não entrou na fatura esperada, passe tudo para o mês seguinte.'
+                  : 'Valor debitado na data do pagamento.',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
+            ),
+            if (credito && total > 0) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: movendo ? null : onFaturaSeguinte,
+                  icon: movendo
+                      ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary))
+                      : Icon(Icons.skip_next_rounded, color: cs.primary),
+                  label: Text('Passar para a fatura seguinte', style: TextStyle(color: cs.primary)),
+                ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            if (total == 0)
+              Text('Nenhuma parcela gerada. Confira a data do pagamento e o valor da compra.',
+                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
+            else
+              for (final p in parcelas)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.event_available_rounded, size: 18, color: cs.primary),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          '${credito ? '${(p['parcela'] as num?)?.toInt() ?? '-'}/$total' : 'Débito'} · ${_formatBrDate(p['datapagamento'])}',
+                          style: tt.bodyMedium?.copyWith(color: cs.onSurface),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(_formatPtBrCurrency(p['valor']), style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
           ],
         ),
       ),

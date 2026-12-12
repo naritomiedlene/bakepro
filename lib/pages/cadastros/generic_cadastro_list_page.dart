@@ -6858,6 +6858,32 @@ class _RowCard extends StatelessWidget {
                       deliveries: kitDeliveries,
                       precos: kitPrecos,
                     )
+                  else if (definition.keyName == 'cartaopagamento')
+                    // Cartão: bandeira, final e tipo em cards.
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: 6,
+                      children: [
+                        InfoPill(icon: Icons.style_rounded, label: 'Bandeira', value: (row['bandeira'] ?? '—').toString().trim()),
+                        InfoPill(icon: Icons.pin_rounded, label: 'Final cartão', value: (row['finalcartao'] ?? '—').toString().trim()),
+                        InfoPill(
+                          icon: Icons.credit_card_rounded,
+                          label: 'Tipo',
+                          value: switch ((row['tipo'] ?? '').toString().trim().toUpperCase()) {
+                            'C' => 'Crédito',
+                            'D' => 'Débito',
+                            _ => '—',
+                          },
+                        ),
+                        // Crédito: dias de fechamento e vencimento da fatura, quando cadastrados.
+                        if ((row['tipo'] ?? '').toString().trim().toUpperCase() == 'C') ...[
+                          if (row['diafechamento'] is num)
+                            InfoPill(icon: Icons.event_busy_rounded, label: 'Fechamento', value: 'dia ${(row['diafechamento'] as num).toInt()}'),
+                          if (row['diafatura'] is num)
+                            InfoPill(icon: Icons.event_available_rounded, label: 'Vencimento', value: 'dia ${(row['diafatura'] as num).toInt()}'),
+                        ],
+                      ],
+                    )
                   else if (isEmpresaTaxas)
                     // I.R., Taxa adm e Taxa motoboy em cards (valores digitados: card padrão).
                     Wrap(

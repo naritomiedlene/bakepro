@@ -24,6 +24,38 @@ String? compraPagamentoResumo(Map<String, dynamic> compra) {
   return partes.join(' · ');
 }
 
+/// Dia [dia] do mês (mês fora de 1..12 é normalizado); nos meses mais curtos
+/// vira o último dia (ex.: dia 31 em fevereiro = 28/29).
+DateTime cartaoDiaNoMes(int ano, int mes, int dia) {
+  final ultimoDia = DateTime(ano, mes + 1, 0).day;
+  final base = DateTime(ano, mes, 1);
+  return DateTime(base.year, base.month, dia > ultimoDia ? ultimoDia : dia);
+}
+
+/// Primeira data com o dia [dia] estritamente depois de [depoisDe].
+DateTime _proximoDia(DateTime depoisDe, int dia) {
+  final d = cartaoDiaNoMes(depoisDe.year, depoisDe.month, dia);
+  return d.isAfter(depoisDe) ? d : cartaoDiaNoMes(depoisDe.year, depoisDe.month + 1, dia);
+}
+
+/// Data da 1ª fatura de uma compra no crédito.
+/// Com fechamento: a compra entra na fatura que fecha depois dela (compra no
+/// próprio dia do fechamento vai para a seguinte) e vence no 1º vencimento
+/// depois desse fechamento. Sem fechamento: o 1º vencimento depois da compra.
+/// Null se o cartão não tem dia de vencimento.
+DateTime? compraPrimeiraFatura(DateTime dataCompra, {int? diaVencimento, int? diaFechamento}) {
+  if (diaVencimento == null) return null;
+  final compra = DateTime(dataCompra.year, dataCompra.month, dataCompra.day);
+  if (diaFechamento == null) return _proximoDia(compra, diaVencimento);
+  final fechamento = _proximoDia(compra, diaFechamento);
+  return _proximoDia(fechamento, diaVencimento);
+}
+
+/// Mesma fatura um mês depois, mantendo o dia de vencimento do cartão (ou o
+/// dia atual, se o cartão não tiver um).
+DateTime compraFaturaSeguinte(DateTime atual, {int? diaVencimento}) =>
+    cartaoDiaNoMes(atual.year, atual.month + 1, diaVencimento ?? atual.day);
+
 String _moeda(num v) {
   final fixed = v.toStringAsFixed(2);
   final parts = fixed.split('.');

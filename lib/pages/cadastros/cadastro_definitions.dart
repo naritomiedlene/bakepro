@@ -316,6 +316,10 @@ class Cadastros {
         ),
         CadastroField(column: 'bandeira', label: 'Bandeira', type: CadastroFieldType.text, required: true),
         CadastroField(column: 'finalcartao', label: 'Últimos 4 dígitos', type: CadastroFieldType.text, required: true),
+        // Só para crédito (o formulário esconde no débito). Usados para sugerir a
+        // data da 1ª fatura na compra.
+        CadastroField(column: 'diafechamento', label: 'Dia do fechamento da fatura', type: CadastroFieldType.number),
+        CadastroField(column: 'diafatura', label: 'Dia do vencimento da fatura', type: CadastroFieldType.number),
         CadastroField(
           column: 'status',
           label: 'Status',

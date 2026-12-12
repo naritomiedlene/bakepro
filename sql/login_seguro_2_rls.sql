@@ -83,6 +83,7 @@ BEGIN
 		SELECT * FROM (VALUES
 			-- filha,             coluna,          mãe,           id da mãe
 			('compraitem',         'compraid',      'compra',      'compraid'),
+			('pagamentoparcelado', 'compraid',      'compra',      'compraid'),
 			('estoquelote',        'estoqueid',     'estoque',     'estoqueid'),
 			('ingrediente',        'receitaid',     'receita',     'receitaid'),
 			('material',           'receitaid',     'receita',     'receitaid'),

@@ -7,6 +7,7 @@ import 'package:bakepro/components/observacao_dialog.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
+import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/kit_service.dart';
@@ -623,6 +624,41 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       }
     }
     if (!_compraParcelada) _ctrls['qtdparcelas']?.text = '1';
+    _sugerirCompraPrimeiraFatura();
+  }
+
+  /// Cartão de pagamento: tipo escolhido no formulário ('C'/'D').
+  String get _cartaoTipo => _ctrls['tipo']?.text.trim().toUpperCase() ?? '';
+
+  /// Cartão de pagamento: dias de fechamento/vencimento da fatura.
+  bool _isCartaoDia(String column) => _isCartaoPagamento && (column == 'diafatura' || column == 'diafechamento');
+
+  /// Compra: linha do cartão escolhido (com os dias da fatura), ou null.
+  Map<String, dynamic>? get _compraCartaoRow {
+    final id = int.tryParse(_ctrls['cartaopagamentoid']?.text.trim() ?? '');
+    if (id == null) return null;
+    return (_fkOptions['cartaopagamentoid'] ?? const <Map<String, dynamic>>[])
+        .where((r) => (r['cartaopagamentoid'] as num?)?.toInt() == id)
+        .firstOrNull;
+  }
+
+  /// Compra no crédito: sugere a data da 1ª fatura pelo fechamento e
+  /// vencimento do cartão (o usuário pode mudar). As parcelas são geradas no
+  /// banco (pagamentoparcelado) a partir dessa data.
+  void _sugerirCompraPrimeiraFatura() {
+    if (!_compraParcelada) return;
+    final cartao = _compraCartaoRow;
+    final compra = _parseBrDate(_ctrls['datacompra']?.text ?? '');
+    final pagamento = _ctrls['datapagamento'];
+    if (cartao == null || compra == null || pagamento == null) return;
+
+    final d = compraPrimeiraFatura(
+      compra,
+      diaVencimento: (cartao['diafatura'] as num?)?.toInt(),
+      diaFechamento: (cartao['diafechamento'] as num?)?.toInt(),
+    );
+    if (d == null) return;
+    pagamento.text = '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
   }
 
   bool get _isDespesaVariavel => widget.definition.keyName == 'despesavariavel';
@@ -970,7 +1006,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       if (_isCompra && (f.column == 'valorcompra' || f.column == 'valorparcela')) {
         return _formatPtBrThousands(parsed, 2);
       }
-      if (_isCompra && f.column == 'qtdparcelas') {
+      if ((_isCompra && f.column == 'qtdparcelas') || _isCartaoDia(f.column)) {
         return parsed.toInt().toString();
       }
       if (_isCompraItem && (f.column == 'quantidade' || f.column == 'valorunitario')) {
@@ -1673,7 +1709,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
     // Compra -> Cartão: tipo (para filtrar débito/crédito), status e os dados do rótulo.
     if (key == 'compra' && f.column == 'cartaopagamentoid' && fk.table == 'cartaopagamento') {
-      return '$base, tipo, bandeira, finalcartao, status';
+      return '$base, tipo, bandeira, finalcartao, status, diafatura, diafechamento';
     }
     return base;
   }
@@ -2355,6 +2391,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
               if (_isDespesaVariavel && f.column == 'itemid') {
                 _loadDespesaVariavelItemDetails(v.toInt());
               }
+              if (isCompraCartao) _sugerirCompraPrimeiraFatura();
               setState(() {});
             },
       decoration: InputDecoration(
@@ -2487,7 +2524,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           } else
            if (_isCompra && f.column == 'valorcompra') {
              inputFormatters = const [_PtBrDecimalFormatter(maxIntDigits: 5, decimalDigits: 2, useThousandsSeparator: true)];
-           } else if (_isCompra && f.column == 'qtdparcelas') {
+           } else if ((_isCompra && f.column == 'qtdparcelas') || _isCartaoDia(f.column)) {
              keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
              inputFormatters = [_DigitsOnlyMaxLengthFormatter(2)];
            } else if (_isCompraItem && (f.column == 'quantidade' || f.column == 'valorunitario')) {
@@ -2762,6 +2799,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       if (f.column == 'datacompra' && pagamento != null && pagamento.text.trim().isEmpty) {
         pagamento.text = ctrl.text;
       }
+      // No crédito, a 1ª fatura segue o dia de vencimento do cartão.
+      if (f.column == 'datacompra') _sugerirCompraPrimeiraFatura();
       if (mounted) setState(() {});
     }
 
@@ -3163,6 +3202,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           (_isCompra && f.column == 'cartaopagamentoid' && _compraTipoCartao == null) ||
           (_isCompra && f.column == 'qtdparcelas' && !_compraParcelada) ||
           (_isCompra && f.column == 'valorparcela') ||
+          // Cartão: dia da fatura só no crédito.
+          (_isCartaoDia(f.column) && _cartaoTipo != 'C') ||
           // Pedido: no cadastramento de uma nova despesa fixa, não exibir a data de atualização.
           // Porém, o campo continua sendo preenchido automaticamente no save via `updatedAtColumn`.
           (_isRateioDespesa && !_isEdit && f.column.toLowerCase() == 'dataatualizacao');
@@ -3341,6 +3382,21 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           data[f.column] = digits;
           continue;
         }
+        // Cartão: dias de fechamento/vencimento (1 a 31), só no crédito; vazio ou débito grava nulo.
+        if (_isCartaoDia(f.column)) {
+          if (raw.isEmpty || _cartaoTipo != 'C') {
+            data[f.column] = null;
+            continue;
+          }
+          final dia = int.tryParse(raw);
+          if (dia == null || dia < 1 || dia > 31) {
+            _failSave('${f.label}: informe um dia de 1 a 31.');
+            return;
+          }
+          data[f.column] = dia;
+          continue;
+        }
+
         if (raw.isEmpty) continue;
 
         if (_isCartaoPagamento && f.column == 'finalcartao' && !RegExp(r'^\d{4}$').hasMatch(raw)) {
