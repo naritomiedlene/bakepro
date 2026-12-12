@@ -310,16 +310,20 @@ class _KitPrecosPraticadosSheetState extends State<_KitPrecosPraticadosSheet> {
                 Text(widget.nomeKit, style: theme.textTheme.titleMedium?.copyWith(color: cs.onSurfaceVariant)),
                 const SizedBox(height: AppSpacing.md),
                 Flexible(
-                  child: SingleChildScrollView(
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < widget.canais.length; i++) ...[
-                          // Espaço maior entre canais; menor entre PIX e cartão do Site.
-                          if (i > 0) SizedBox(height: _novoCanal(i) ? AppSpacing.lg : AppSpacing.md),
-                          _linhaCanal(context, i),
+                  // Grupo de foco: o Tab percorre todos os preços (inclusive os que
+                  // estão abaixo da área visível) antes de ir para Cancelar/Salvar.
+                  child: FocusTraversalGroup(
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < widget.canais.length; i++) ...[
+                            // Espaço maior entre canais; menor entre PIX e cartão do Site.
+                            if (i > 0) SizedBox(height: _novoCanal(i) ? AppSpacing.lg : AppSpacing.md),
+                            _linhaCanal(context, i),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
