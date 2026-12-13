@@ -179,7 +179,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
           children: [
             Row(
               children: [
-                IconButton(onPressed: () => context.go('/compras'), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar'),
+                IconButton(onPressed: () => context.go('/'), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar para Home'),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(child: Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall))),
               ],

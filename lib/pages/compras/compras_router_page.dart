@@ -11,7 +11,8 @@ class ComprasRouterPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final resolved = (entity ?? '').trim();
-    if (resolved.isEmpty) return const _ComprasIndex();
+    // Compras tem uma só rotina: o menu entra direto na lista de compras.
+    if (resolved.isEmpty) return const CompraListPage();
 
     // Fornecedor passou para Cadastros básicos; link antigo leva para lá.
     if (resolved == 'fornecedor') {
@@ -26,100 +27,6 @@ class ComprasRouterPage extends StatelessWidget {
     }
 
     return _UnknownCompras(entity: resolved);
-  }
-}
-
-class _ComprasIndex extends StatelessWidget {
-  const _ComprasIndex();
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return SafeArea(
-      child: Padding(
-        padding: AppSpacing.paddingLg,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
-                onPressed: () => context.go('/'),
-                icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Voltar para Home',
-              ),
-            ),
-            Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Rotinas de compras.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.35),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  _ComprasCard(icon: Icons.shopping_basket_rounded, title: 'Compra', onTap: () => context.go('/compras/compra')),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ComprasCard extends StatelessWidget {
-  const _ComprasCard({required this.icon, required this.title, required this.onTap});
-
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.xl),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(AppRadius.xl),
-          border: AppCardBorder.registro(cs),
-        ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: AppSpacing.md * 1.2, vertical: AppSpacing.xs * 2.4),
-          child: Row(
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(color: cs.primary.withValues(alpha: 0.18)),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.all(AppSpacing.xs * 2.4),
-                  child: Icon(icon, color: cs.primary, size: 28),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 

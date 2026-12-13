@@ -1728,6 +1728,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     'item.marcaid',
     'ingrediente.itemid',
     'kitembalagem.itemid',
+    'compra.fornecedorid',
     'compra.cartaopagamentoid',
   };
 
