@@ -1,13 +1,17 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/openai/openai_config.dart';
+import 'package:bakepro/services/nfce_qrcode_service.dart';
 import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/services/item_apelido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
+import 'package:bakepro/utils/number_parsing.dart';
 import 'package:bakepro/utils/picked_file_bytes.dart';
 import 'package:bakepro/utils/web_file_input.dart';
 import 'package:file_picker/file_picker.dart';
@@ -16,16 +20,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 
 class CompraItemImportSheet extends StatefulWidget {
-  const CompraItemImportSheet({super.key, required this.compraId, this.fornecedorId, this.linhasIniciais});
+  const CompraItemImportSheet({
+    super.key,
+    required this.compraId,
+    this.fornecedorId,
+    this.linhasIniciais,
+    this.valorCompra,
+    this.fornecedorNome,
+    this.dataCompra,
+    this.urlSefaz,
+  });
+
+  /// Página da nota na SEFAZ (QR Code ou chave da foto lida), para conferir os itens.
+  final String? urlSefaz;
+
+  /// Cabeçalho da janela: de qual compra são os itens.
+  final String? fornecedorNome;
+  final String? dataCompra;
 
   final int compraId;
 
   /// Itens já lidos da nota (ex.: na compra criada pela foto): abrem prontos
   /// para o De/Para, sem ler a foto de novo.
   final List<ImportedCompraLine>? linhasIniciais;
+
+  /// Valor da compra (o pago na nota): avisa quando a soma dos itens não bate.
+  final num? valorCompra;
 
   /// Fornecedor da compra: as embalagens dele aparecem primeiro no De/Para.
   final int? fornecedorId;
@@ -37,7 +61,10 @@ class CompraItemImportSheet extends StatefulWidget {
 class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
   bool _loading = false;
   String? _error;
-  List<ImportedCompraLine> _lines = const [];
+  List<ImportedCompraLine> _lines = [];
+
+  /// Página da nota na SEFAZ: vem da compra lida pela foto ou da última foto importada.
+  late String? _urlSefaz = widget.urlSefaz;
 
   bool _loadingItems = true;
 
@@ -97,7 +124,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       setState(() => _itemOptions = rows);
       final iniciais = widget.linhasIniciais;
       if (iniciais != null && iniciais.isNotEmpty && _lines.isEmpty) {
-        setState(() => _lines = iniciais);
+        setState(() => _lines = List.of(iniciais));
         await _reconhecerAprendidas(iniciais);
       }
     } catch (e) {
@@ -114,7 +141,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     setState(() {
       _loading = true;
       _error = null;
-      _lines = const [];
+      _lines = [];
     });
 
     try {
@@ -142,7 +169,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       );
       if (!mounted) return;
       setState(() {
-        _lines = lines;
+        _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens no arquivo. Tente uma foto mais nítida ou um CSV.';
       });
       await _reconhecerAprendidas(lines);
@@ -186,7 +213,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     setState(() {
       _loading = true;
       _error = null;
-      _lines = const [];
+      _lines = [];
     });
 
     try {
@@ -198,10 +225,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
         return;
       }
 
-      final lines = await OpenAiConfig.extractCompraItems(imageBytes: bytes);
+      final lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
+      final lines = lida.nota.itens;
       if (!mounted) return;
       setState(() {
-        _lines = lines;
+        _urlSefaz = lida.urlSefaz ?? _urlSefaz;
+        _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
       await _reconhecerAprendidas(lines);
@@ -219,7 +248,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     setState(() {
       _loading = true;
       _error = null;
-      _lines = const [];
+      _lines = [];
     });
 
     try {
@@ -232,10 +261,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
         return;
       }
 
-      final lines = await OpenAiConfig.extractCompraItems(imageBytes: bytes);
+      final lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
+      final lines = lida.nota.itens;
       if (!mounted) return;
       setState(() {
-        _lines = lines;
+        _urlSefaz = lida.urlSefaz ?? _urlSefaz;
+        _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
       await _reconhecerAprendidas(lines);
@@ -257,7 +288,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     setState(() {
       _loading = true;
       _error = null;
-      _lines = const [];
+      _lines = [];
     });
 
     try {
@@ -266,10 +297,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
 
-      final lines = await OpenAiConfig.extractCompraItems(imageBytes: bytes);
+      final lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
+      final lines = lida.nota.itens;
       if (!mounted) return;
       setState(() {
-        _lines = lines;
+        _urlSefaz = lida.urlSefaz ?? _urlSefaz;
+        _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
       await _reconhecerAprendidas(lines);
@@ -348,6 +381,10 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       setState(() => _error = 'Defina o De/Para de todos os itens antes de processar.');
       return;
     }
+    if (_lines.any((l) => l.quantidade <= 0 || l.totalPago <= 0)) {
+      setState(() => _error = 'Confira a quantidade e o valor de todas as linhas (não podem ficar zerados).');
+      return;
+    }
 
     setState(() {
       _loading = true;
@@ -387,7 +424,8 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       // Aprende as descrições da nota para a próxima importação (não impede a gravação).
       for (final l in _lines) {
         final emb = l.embalagemId;
-        if (emb == null) continue;
+        // Linha incluída à mão sem descrição: nada a aprender.
+        if (emb == null || l.descricao.trim().isEmpty) continue;
         try {
           await ItemApelidoService.aprender(emb, l.descricao, fornecedorId: widget.fornecedorId);
         } catch (e) {
@@ -409,6 +447,38 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     }
   }
 
+  /// Abre a nota oficial na página da SEFAZ (outra aba), para conferir os
+  /// itens. Sem QR Code/chave da foto, pede a chave de acesso.
+  Future<void> _abrirSefaz() async {
+    final messenger = ScaffoldMessenger.of(context);
+    var url = _urlSefaz;
+    if (url == null) {
+      final chave = await pedirChaveAcesso(context);
+      if (chave == null || !mounted) return;
+      url = NfceQrCodeService.urlConsultaPelaChave(chave);
+      if (url == null) {
+        messenger.showSnackBar(const SnackBar(content: Text('Por enquanto só abro notas de SP pela chave. Use o QR Code da nota no celular.')));
+        return;
+      }
+      setState(() => _urlSefaz = url);
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank')) {
+      messenger.showSnackBar(const SnackBar(content: Text('Não consegui abrir a página da SEFAZ.')));
+    }
+  }
+
+  /// Item que a leitura não trouxe (ou trouxe errado): linha nova, em branco, no fim da lista.
+  Widget _botaoIncluirLinha(ColorScheme cs) {
+    return OutlinedButton.icon(
+      onPressed: _loading
+          ? null
+          : () => setState(() => _lines.add(ImportedCompraLine(descricao: '', quantidade: 1, custoUnitario: 0, custoTotal: 0))),
+      icon: Icon(Icons.add_rounded, color: cs.primary),
+      label: Text('Incluir linha', style: TextStyle(color: cs.primary)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -417,7 +487,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     return Padding(
       padding: EdgeInsets.only(left: AppSpacing.md, right: AppSpacing.md, bottom: viewInsets.bottom + AppSpacing.md, top: AppSpacing.md),
       child: DecoratedBox(
-        decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(AppRadius.xl)),
+        // Borda padrão das janelas abertas por cima de uma tela.
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(AppRadius.xl),
+          border: Border.all(color: cs.outline.withValues(alpha: 0.45)),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
@@ -426,7 +501,22 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text('Importar itens', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Importar itens', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                        if ((widget.fornecedorNome ?? '').isNotEmpty || (widget.dataCompra ?? '').isNotEmpty)
+                          Text(
+                            [
+                              if ((widget.fornecedorNome ?? '').isNotEmpty) widget.fornecedorNome!,
+                              if ((widget.dataCompra ?? '').isNotEmpty) widget.dataCompra!,
+                            ].join(' · '),
+                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppDestaque.cor(context), fontWeight: FontWeight.w600),
+                          ),
+                      ],
+                    ),
+                  ),
                   IconButton(onPressed: _loading ? null : () => context.pop(), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
                 ],
               ),
@@ -454,6 +544,11 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                     label: 'Galeria',
                     onPressed: _loading ? null : _startImportFromGallery,
                   ),
+                  _ActionChip(
+                    icon: Icons.open_in_new_rounded,
+                    label: 'Ver na SEFAZ',
+                    onPressed: _abrirSefaz,
+                  ),
                 ],
               ),
               if (webFileInputAvailable) ...[
@@ -476,7 +571,9 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
               if (_loading) ...[
                 const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: AppSpacing.lg), child: CircularProgressIndicator())),
               ] else if (_lines.isEmpty) ...[
-                Text('Importe um arquivo/nota para listar os itens aqui.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
+                Text('Importe um arquivo/nota para listar os itens aqui, ou inclua as linhas à mão.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
+                const SizedBox(height: AppSpacing.sm),
+                Align(alignment: Alignment.centerLeft, child: _botaoIncluirLinha(cs)),
               ] else ...[
                 // Flexible: em tela baixa a lista encolhe (rola) em vez de estourar.
                 Flexible(
@@ -489,8 +586,13 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                       itemBuilder: (context, index) {
                         final line = _lines[index];
                         return _ImportedLineCard(
+                          key: ObjectKey(line),
                           line: line,
                           itemOptions: _itemOptions,
+                          // Correção manual (descrição, quantidade, valores): atualiza o resumo.
+                          onEdited: () => setState(() {}),
+                          // Linha lida errado (item que não existe na nota): sai da importação.
+                          onRemove: () => setState(() => _lines.remove(line)),
                           onChanged: (embalagemId) {
                             // O item é sempre o da embalagem escolhida.
                             final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embalagemId).firstOrNull;
@@ -517,17 +619,36 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.sm),
+                Align(alignment: Alignment.centerLeft, child: _botaoIncluirLinha(cs)),
+                const SizedBox(height: AppSpacing.sm),
                 // Resumo para conferir com o "valor a pagar" da nota.
                 Builder(builder: (context) {
                   final pago = _lines.fold<num>(0, (a, l) => a + l.totalPago);
                   final desc = _lines.fold<num>(0, (a, l) => a + l.desconto);
                   final faltam = _lines.where((l) => l.embalagemId == null).length;
-                  return Text(
-                    '${_lines.length} ${_lines.length == 1 ? 'item' : 'itens'} · Total pago R\$ ${_formatPtBrMoney(pago)}'
-                    '${desc > 0 ? ' (descontos R\$ ${_formatPtBrMoney(desc)})' : ''}'
-                    '${faltam > 0 ? ' · Faltam $faltam De/Para' : ''}',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                  final valor = widget.valorCompra;
+                  final naoBate = valor != null && valor > 0 && (pago - valor).abs() > 0.05;
+                  final t = Theme.of(context).textTheme;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${_lines.length} ${_lines.length == 1 ? 'item' : 'itens'} · Total pago R\$ ${_formatPtBrMoney(pago)}'
+                        '${desc > 0 ? ' (descontos R\$ ${_formatPtBrMoney(desc)})' : ''}'
+                        '${faltam > 0 ? ' · Faltam $faltam De/Para' : ''}',
+                        style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      if (naoBate)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            'A soma dos itens não bate com o valor da compra (R\$ ${_formatPtBrMoney(valor)}). '
+                            'Confira quantidades, valores e descontos antes de processar.',
+                            style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                    ],
                   );
                 }),
                 const SizedBox(height: AppSpacing.md),
@@ -615,20 +736,91 @@ class _InlineError extends StatelessWidget {
   }
 }
 
-class _ImportedLineCard extends StatelessWidget {
-  const _ImportedLineCard({required this.line, required this.itemOptions, required this.onChanged});
+class _ImportedLineCard extends StatefulWidget {
+  const _ImportedLineCard({
+    super.key,
+    required this.line,
+    required this.itemOptions,
+    required this.onChanged,
+    required this.onEdited,
+    required this.onRemove,
+  });
 
   final ImportedCompraLine line;
   final List<Map<String, dynamic>> itemOptions;
   final ValueChanged<int?> onChanged;
+  final VoidCallback onEdited;
+  final VoidCallback onRemove;
+
+  @override
+  State<_ImportedLineCard> createState() => _ImportedLineCardState();
+}
+
+/// Linha da nota, editável para corrigir o que veio errado da leitura:
+/// descrição, quantidade, valor unitário, total e desconto.
+class _ImportedLineCardState extends State<_ImportedLineCard> {
+  late final TextEditingController _desc = TextEditingController(text: widget.line.descricao);
+  late final TextEditingController _qtd = TextEditingController(text: _fmtQtd(widget.line.quantidade));
+  late final TextEditingController _unit = TextEditingController(text: _formatPtBrMoney(widget.line.custoUnitario));
+  // Total pago da linha (quantidade × unitário − desconto): só exibe.
+  late final TextEditingController _total = TextEditingController(text: _formatPtBrMoney(widget.line.totalPago));
+  late final TextEditingController _desconto = TextEditingController(text: _formatPtBrMoney(widget.line.desconto));
+
+  @override
+  void dispose() {
+    for (final c in [_desc, _qtd, _unit, _total, _desconto]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  static String _fmtQtd(num q) {
+    if (q == q.roundToDouble()) return q.toInt().toString();
+    return q.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '').replaceAll('.', ',');
+  }
+
+  num _ler(TextEditingController c) => parsePtBrNumber(c.text) ?? 0;
+
+  // Quantidade, unitário ou desconto mudou: o total acompanha.
+  void _recalcular() {
+    final l = widget.line;
+    l.quantidade = _ler(_qtd);
+    l.custoUnitario = _ler(_unit);
+    l.desconto = _ler(_desconto);
+    l.custoTotal = double.parse((l.quantidade * l.custoUnitario).toStringAsFixed(2));
+    _total.text = _formatPtBrMoney(l.totalPago);
+    widget.onEdited();
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final line = widget.line;
+    const denso = InputDecoration(isDense: true, border: OutlineInputBorder());
+    final numeroTeclado = const TextInputType.numberWithOptions(decimal: true);
+    final formatoNumero = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))];
 
-    final unit = _formatPtBrMoney(line.custoUnitario);
-    final total = _formatPtBrMoney(line.custoTotal);
-    final qtd = _formatPtBrMoney(line.quantidade);
+    Widget campo(String rotulo, TextEditingController c, {double largura = 110, String? prefixo, bool editavel = true}) {
+      return SizedBox(
+        width: largura,
+        child: TextField(
+          controller: c,
+          readOnly: !editavel,
+          canRequestFocus: editavel,
+          keyboardType: numeroTeclado,
+          inputFormatters: formatoNumero,
+          style: editavel ? t.bodyMedium : t.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+          decoration: denso.copyWith(
+            labelText: rotulo,
+            prefixText: prefixo,
+            filled: !editavel,
+            fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+          ),
+          onChanged: editavel ? (_) => _recalcular() : null,
+        ),
+      );
+    }
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -641,28 +833,46 @@ class _ImportedLineCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(line.descricao, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _desc,
+                    style: t.bodyMedium,
+                    decoration: denso.copyWith(labelText: 'Descrição na nota'),
+                    onChanged: (v) => line.descricao = v.trim(),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                AppActionIconButton.delete(onPressed: widget.onRemove, tooltip: 'Tirar esta linha da importação'),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                campo('Qtde', _qtd, largura: 80),
+                campo('Unit.', _unit, prefixo: 'R\$ '),
+                campo('Desconto', _desconto, prefixo: 'R\$ '),
+                campo('Total', _total, prefixo: 'R\$ ', editavel: false),
+              ],
+            ),
             const SizedBox(height: 6),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: 6,
               children: [
-                _MiniPill(icon: Icons.inventory_2_outlined, label: 'Qtde: $qtd'),
-                _MiniPill(icon: Icons.payments_outlined, label: 'Unit: R\$ $unit'),
-                _MiniPill(icon: Icons.summarize_outlined, label: 'Total: R\$ $total'),
-                if (line.desconto > 0) ...[
-                  _MiniPill(icon: Icons.sell_outlined, label: 'Desconto: -R\$ ${_formatPtBrMoney(line.desconto)}'),
-                  _MiniPill(icon: Icons.price_check_rounded, label: 'Pago: R\$ ${_formatPtBrMoney(line.totalPago)}'),
-                ],
                 if (line.codigoBarras != null) _MiniPill(icon: Icons.qr_code_2_rounded, label: line.codigoBarras!),
                 if (line.reconhecida && line.embalagemId != null) _MiniPill(icon: Icons.auto_awesome_rounded, label: line.reconhecidaPorCodigo ? 'Reconhecida pelo código' : 'Reconhecida'),
               ],
             ),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.sm),
             // De/Para: a embalagem comprada (item, tamanho, marca e fornecedor).
             SearchableSelectField<int>(
               value: line.embalagemId,
-              options: itemOptions
+              options: widget.itemOptions
                   .map((r) {
                     final id = r['embalagemcompraid'];
                     if (id is! num) return null;
@@ -670,7 +880,7 @@ class _ImportedLineCard extends StatelessWidget {
                   })
                   .whereType<SearchableOption<int>>()
                   .toList(growable: false),
-              onChanged: onChanged,
+              onChanged: widget.onChanged,
               optionMaxLines: 2,
               decoration: const InputDecoration(labelText: 'De/Para (embalagem) *'),
             ),
@@ -692,18 +902,18 @@ class _MiniPill extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: cs.primary.withValues(alpha: 0.08),
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: cs.primary.withValues(alpha: 0.18)),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.18)),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: cs.primary),
+            Icon(icon, size: 14, color: cs.onSurfaceVariant),
             const SizedBox(width: 6),
-            Text(label, style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
           ],
         ),
       ),

@@ -48,3 +48,5 @@ app.*.map.json
 *.hologram.dart
 node_modules/
 functions/lib/
+# Chave do OpenAI (só local; nunca no git)
+openai.local.json

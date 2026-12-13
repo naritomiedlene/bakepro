@@ -11,7 +11,7 @@
     {
       "name": "bakepro-web",
       "runtimeExecutable": "C:\\src\\flutter\\bin\\flutter.bat",
-      "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8090", "--web-hostname", "localhost"],
+      "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8090", "--web-hostname", "localhost", "--dart-define-from-file=openai.local.json"],
       "port": 8090,
       "autoPort": false
     },

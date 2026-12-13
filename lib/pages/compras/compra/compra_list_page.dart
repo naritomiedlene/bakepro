@@ -111,7 +111,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
     if (res is Map) {
       final id = res['compraid'];
       if (id is num && mounted) {
-        await context.push('/compras/compra/${id.toInt()}', extra: lida.itens);
+        await context.push('/compras/compra/${id.toInt()}', extra: lida);
         if (mounted) await _load(silent: true);
       }
     }
@@ -203,30 +203,38 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
+            LayoutBuilder(builder: (context, constraints) {
+              final titulo = [
                 IconButton(onPressed: () => context.go('/'), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar para Home'),
                 const SizedBox(width: AppSpacing.sm),
-                Expanded(child: Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall))),
-                // Compra nova já preenchida pela foto da nota.
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : _criarPelaNota,
-                  icon: Icon(Icons.document_scanner_rounded, color: cs.primary),
-                  label: Text('Ler nota', style: TextStyle(color: cs.primary)),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                const Spacer(),
-                StackedListActions(
-                  isLoading: _loading,
-                  onRefresh: _load,
-                  onCreate: _create,
-                ),
-              ],
-            ),
+              ];
+              final textoTitulo = Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall));
+              final acoes = StackedListActions(
+                isLoading: _loading,
+                onRefresh: _load,
+                onCreate: _create,
+                leadingActions: [
+                  // Compra nova já preenchida pela foto da nota.
+                  FilledButton.icon(
+                    onPressed: _loading ? null : _criarPelaNota,
+                    icon: Icon(Icons.document_scanner_rounded, color: cs.onPrimary),
+                    label: Text('Nova compra - Ler nota', style: TextStyle(color: cs.onPrimary)),
+                  ),
+                ],
+              );
+              // Tela larga: título e os três botões na mesma linha.
+              if (constraints.maxWidth >= 760) {
+                return Row(children: [...titulo, Expanded(child: textoTitulo), acoes]);
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [...titulo, Expanded(child: textoTitulo)]),
+                  const SizedBox(height: AppSpacing.sm),
+                  Align(alignment: Alignment.centerRight, child: acoes),
+                ],
+              );
+            }),
             const SizedBox(height: AppSpacing.md),
             Expanded(
               child: _loading

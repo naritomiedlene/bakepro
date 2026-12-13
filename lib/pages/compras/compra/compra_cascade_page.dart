@@ -22,13 +22,16 @@ import 'package:provider/provider.dart';
 /// Editor em cascata de Compra:
 /// Compra -> CompraItem
 class CompraCascadePage extends StatefulWidget {
-  const CompraCascadePage({super.key, required this.compraId, this.itensNota});
+  const CompraCascadePage({super.key, required this.compraId, this.itensNota, this.urlSefaz});
 
   final int? compraId;
 
   /// Itens lidos da nota quando a compra foi criada pela foto: a importação
   /// abre sozinha com eles, uma vez.
   final List<ImportedCompraLine>? itensNota;
+
+  /// Página da nota na SEFAZ (da foto lida no "Ler nota").
+  final String? urlSefaz;
 
   @override
   State<CompraCascadePage> createState() => _CompraCascadePageState();
@@ -195,6 +198,11 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
   /// Fornecedor da compra: as embalagens dele aparecem primeiro na escolha.
   int? get _fornecedorId => (_compra?['fornecedorid'] as num?)?.toInt();
 
+  num? get _valorCompra {
+    final v = _compra?['valorcompra'];
+    return v is num ? v : num.tryParse(v?.toString() ?? '');
+  }
+
   Future<void> _addItem() async {
     final compraId = widget.compraId;
     if (compraId == null) return;
@@ -232,7 +240,15 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => CompraItemImportSheet(compraId: compraId, fornecedorId: _fornecedorId, linhasIniciais: linhasIniciais),
+      builder: (context) => CompraItemImportSheet(
+        compraId: compraId,
+        fornecedorId: _fornecedorId,
+        linhasIniciais: linhasIniciais,
+        urlSefaz: linhasIniciais != null ? widget.urlSefaz : null,
+        valorCompra: _valorCompra,
+        fornecedorNome: ((_compra?['fornecedor'] as Map?)?['nomefantasia'] ?? '').toString().trim(),
+        dataCompra: _formatBrDate(_compra?['datacompra']),
+      ),
     );
     if (itens == null) return;
     await _load(silent: true);

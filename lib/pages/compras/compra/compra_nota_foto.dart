@@ -1,5 +1,6 @@
 
 import 'package:bakepro/openai/openai_config.dart';
+import 'package:bakepro/services/nfce_qrcode_service.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -10,16 +11,20 @@ import 'package:bakepro/utils/text_normalization.dart';
 import 'package:bakepro/utils/web_file_input.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 /// Resultado da leitura da nota para criar a compra: valores iniciais do
 /// formulário da compra e os itens, que vão para a importação depois de salvar.
 class CompraNotaLida {
-  const CompraNotaLida({required this.prefill, required this.itens});
+  const CompraNotaLida({required this.prefill, required this.itens, this.urlSefaz});
 
   final Map<String, dynamic> prefill;
   final List<ImportedCompraLine> itens;
+
+  /// Página da nota na SEFAZ, para conferir os itens.
+  final String? urlSefaz;
 }
 
 /// Compra nova a partir da foto da nota: escolhe a foto, lê o cabeçalho e os
@@ -28,19 +33,13 @@ class CompraNotaLida {
 /// (o motivo aparece numa mensagem).
 Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
-  if (OpenAiConfig.endpoint.isEmpty) {
-    messenger.showSnackBar(const SnackBar(
-      content: Text('A leitura por foto não está configurada neste app (falta a chave do OpenAI).'),
-    ));
-    return null;
-  }
 
-  final camera = await _escolherOrigem(context);
-  if (camera == null || !context.mounted) return null;
+  final origem = await _escolherOrigem(context);
+  if (origem == null || !context.mounted) return null;
 
   Uint8List? bytes;
   try {
-    bytes = await _escolherFoto(camera: camera);
+    bytes = await _escolherFoto(camera: origem == _Origem.camera);
   } catch (e) {
     debugPrint('Escolher foto da nota falhou: $e');
   }
@@ -54,15 +53,19 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
     builder: (_) => const _LendoNotaDialog(),
   );
   ImportedCompraNota nota;
+  NotaLidaDaImagem lida;
   try {
-    nota = await OpenAiConfig.extractCompraNota(imageBytes: bytes);
+    lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
+    nota = lida.nota;
   } catch (e) {
     debugPrint('Ler nota falhou: $e');
     navigator.pop();
-    messenger.showSnackBar(SnackBar(content: Text(kDebugMode ? 'Não consegui ler a nota.\n$e' : 'Não consegui ler a nota. Tente uma foto mais nítida.')));
+    messenger.showSnackBar(SnackBar(content: Text('Não consegui ler a nota. ${e.toString().replaceFirst('Exception: ', '')}')));
     return null;
   }
   navigator.pop();
+  debugPrint('Nota lida: cnpj=${nota.cnpj} emitente=${nota.fornecedorNome} nf=${nota.numeroNf} '
+      'data=${nota.dataCompra} valor=${nota.valorPago} pagamento=${nota.formaPagamento} parcelas=${nota.qtdParcelas} itens=${nota.itens.length}');
   if (!context.mounted) return null;
 
   if (nota.itens.isEmpty && nota.numeroNf == null && nota.valorPago == null) {
@@ -87,14 +90,42 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   if (nota.formaPagamento != null) prefill['formapagamento'] = nota.formaPagamento;
   if (nota.formaPagamento == '3' && nota.qtdParcelas != null) prefill['qtdparcelas'] = nota.qtdParcelas.toString();
 
-  return CompraNotaLida(prefill: prefill, itens: nota.itens);
+  // Conta o que a leitura não trouxe, para o usuário completar no formulário.
+  final faltou = <String>[
+    if (data == null) 'a data da compra${nota.formaPagamento == '3' ? ' (a 1ª parcela é calculada assim que você informar a data)' : ''}',
+    if (nota.numeroNf == null) 'o número da nota',
+    if (nota.valorPago == null) 'o valor pago',
+    if (nota.formaPagamento == null) 'a forma de pagamento',
+    if (nota.formaPagamento == '3' && nota.qtdParcelas == null) 'o número de parcelas (a nota fiscal não informa)',
+  ];
+  if (faltou.isNotEmpty && context.mounted) {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: _bordaJanela(context),
+        title: const Text('Confira a nota'),
+        content: Text(
+          'Falta informar:\n${faltou.map((f) => '• $f').join('\n')}\n\n'
+          'Preencha no formulário. A leitura pela foto pode ter erros: na importação dos itens, '
+          'o botão "Ver na SEFAZ" abre a nota oficial para você conferir.',
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Entendi'))],
+      ),
+    );
+    if (!context.mounted) return null;
+  }
+
+  return CompraNotaLida(prefill: prefill, itens: nota.itens, urlSefaz: lida.urlSefaz);
 }
 
-/// true = câmera, false = galeria, null = desistiu.
-Future<bool?> _escolherOrigem(BuildContext context) {
-  return showModalBottomSheet<bool>(
+enum _Origem { camera, galeria }
+
+/// De onde vem a nota (null = desistiu).
+Future<_Origem?> _escolherOrigem(BuildContext context) {
+  return showModalBottomSheet<_Origem>(
     context: context,
     useSafeArea: true,
+    shape: _bordaJanela(context, soTopo: true),
     builder: (context) {
       final t = Theme.of(context).textTheme;
       return Padding(
@@ -114,13 +145,14 @@ Future<bool?> _escolherOrigem(BuildContext context) {
             ListTile(
               leading: const Icon(Icons.photo_camera_rounded),
               title: const Text('Câmera'),
-              onTap: () => Navigator.of(context).pop(true),
+              onTap: () => Navigator.of(context).pop(_Origem.camera),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_rounded),
               title: const Text('Galeria'),
-              onTap: () => Navigator.of(context).pop(false),
+              onTap: () => Navigator.of(context).pop(_Origem.galeria),
             ),
+
           ],
         ),
       );
@@ -141,7 +173,7 @@ Future<Uint8List?> _escolherFoto({required bool camera}) async {
 /// cadastrar (formulário já preenchido com nome e CNPJ).
 Future<int?> _fornecedorDaNota(BuildContext context, ImportedCompraNota nota) async {
   final cnpj = nota.cnpj;
-  if (cnpj == null) return null;
+  if (cnpj == null && nota.fornecedorNome == null) return null;
   final session = context.read<AppSessionController>();
   final messenger = ScaffoldMessenger.of(context);
   var rows = <Map<String, dynamic>>[];
@@ -150,9 +182,10 @@ Future<int?> _fornecedorDaNota(BuildContext context, ImportedCompraNota nota) as
     final empresaId = session.empresaId;
     if (empresaId != null) query = query.eq('empresaid', empresaId);
     rows = List<Map<String, dynamic>>.from(await query);
-    for (final r in rows) {
-      final doc = (r['cnpj'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-      if (doc == cnpj) return (r['fornecedorid'] as num?)?.toInt();
+    if (cnpj != null) {
+      for (final r in rows) {
+        if (_digitos(r['cnpj']) == cnpj) return (r['fornecedorid'] as num?)?.toInt();
+      }
     }
   } catch (e) {
     debugPrint('Buscar fornecedor pelo CNPJ falhou: $e');
@@ -162,18 +195,29 @@ Future<int?> _fornecedorDaNota(BuildContext context, ImportedCompraNota nota) as
 
   final nome = nota.fornecedorNome ?? 'Fornecedor da nota';
 
-  // Fornecedores sem CNPJ com nome parecido: pergunta se é um deles e, se for,
-  // grava o CNPJ da nota nele (a próxima nota já é reconhecida pelo CNPJ).
-  final parecidos = fornecedoresParecidos(nome, rows.where((r) => (r['cnpj'] ?? '').toString().replaceAll(RegExp(r'\D'), '').isEmpty));
+  // Sem CNPJ igual: fornecedores com CNPJ quase igual (leitura com um ou dois
+  // dígitos errados, ou outra filial da mesma empresa) e com nome parecido.
+  // Pergunta se é um deles; se o escolhido não tem CNPJ, grava o da nota.
+  final parecidos = <Map<String, dynamic>>[
+    if (cnpj != null) ...rows.where((r) => _cnpjProximo(_digitos(r['cnpj']), cnpj)),
+  ];
+  for (final r in fornecedoresParecidos(nome, rows)) {
+    if (!parecidos.any((p) => p['fornecedorid'] == r['fornecedorid'])) parecidos.add(r);
+  }
   if (parecidos.isNotEmpty) {
     final escolhido = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => _FornecedorParecidoDialog(nome: nome, cnpj: _cnpjFmt(cnpj), opcoes: parecidos),
+      builder: (context) => _FornecedorParecidoDialog(
+        nome: nome,
+        cnpj: cnpj == null ? null : _cnpjFmt(cnpj),
+        opcoes: parecidos.take(4).toList(),
+      ),
     );
     if (!context.mounted) return null;
     if (escolhido != null) {
       final id = (escolhido['fornecedorid'] as num?)?.toInt();
       if (id == null) return null;
+      if (cnpj == null || _digitos(escolhido['cnpj']).isNotEmpty) return id;
       try {
         await SupabaseConfig.client.from('fornecedor').update({
           'cnpj': cnpj,
@@ -189,9 +233,12 @@ Future<int?> _fornecedorDaNota(BuildContext context, ImportedCompraNota nota) as
       return id;
     }
   }
+  // Sem CNPJ lido não há como cadastrar pela nota: escolhe no formulário.
+  if (cnpj == null || !context.mounted) return null;
   final cadastrar = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      shape: _bordaJanela(context),
       title: const Text('Fornecedor não cadastrado'),
       content: Text('$nome\nCNPJ ${_cnpjFmt(cnpj)}\n\nQuer cadastrá-lo agora? Os dados da nota já vêm preenchidos.'),
       actions: [
@@ -247,10 +294,30 @@ Set<String> _palavras(String texto) => semAcentoMinusculo(texto)
 /// Fornecedores cujo nome fantasia ou razão social se parece com [nome] lido
 /// na nota (palavras em comum, ignorando forma jurídica e ramo), do mais
 /// parecido para o menos; no máximo 3.
+/// Distância de edição até 1 (inclui duas letras vizinhas trocadas).
+bool _quaseIgual(String a, String b) {
+  if ((a.length - b.length).abs() > 1) return false;
+  if (a.length == b.length) {
+    final dif = <int>[for (var i = 0; i < a.length; i += 1) if (a[i] != b[i]) i];
+    if (dif.length <= 1) return true;
+    return dif.length == 2 && dif[1] == dif[0] + 1 && a[dif[0]] == b[dif[1]] && a[dif[1]] == b[dif[0]];
+  }
+  final (curta, longa) = a.length < b.length ? (a, b) : (b, a);
+  var i = 0;
+  while (i < curta.length && curta[i] == longa[i]) {
+    i += 1;
+  }
+  return curta.substring(i) == longa.substring(i + 1);
+}
+
 List<Map<String, dynamic>> fornecedoresParecidos(String nome, Iterable<Map<String, dynamic>> fornecedores) {
   final daNota = _palavras(nome);
   if (daNota.isEmpty) return const [];
-  bool bate(String a, String b) => a == b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
+  bool bate(String a, String b) =>
+      a == b ||
+      (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) ||
+      // Palavra longa com uma letra errada ou duas trocadas (LUIZA/LUZIA, leitura da foto).
+      (a.length >= 5 && b.length >= 5 && _quaseIgual(a, b));
 
   final pontuados = <(double, Map<String, dynamic>)>[];
   for (final f in fornecedores) {
@@ -272,7 +339,7 @@ class _FornecedorParecidoDialog extends StatefulWidget {
   const _FornecedorParecidoDialog({required this.nome, required this.cnpj, required this.opcoes});
 
   final String nome;
-  final String cnpj;
+  final String? cnpj;
   final List<Map<String, dynamic>> opcoes;
 
   @override
@@ -286,15 +353,16 @@ class _FornecedorParecidoDialogState extends State<_FornecedorParecidoDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return AlertDialog(
+      shape: _bordaJanela(context),
       title: const Text('É um fornecedor do cadastro?'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Na nota: ${widget.nome}\nCNPJ ${widget.cnpj}', style: t.bodyMedium),
+            Text('Na nota: ${widget.nome}${widget.cnpj == null ? '' : '\nCNPJ ${widget.cnpj}'}', style: t.bodyMedium),
             const SizedBox(height: AppSpacing.sm),
-            Text('Estes fornecedores do cadastro não têm CNPJ e têm nome parecido:', style: t.bodySmall),
+            Text('Estes fornecedores do cadastro parecem ser o da nota:', style: t.bodySmall),
             RadioGroup<Map<String, dynamic>>(
               groupValue: _escolhido,
               onChanged: (v) => setState(() => _escolhido = v ?? _escolhido),
@@ -305,12 +373,17 @@ class _FornecedorParecidoDialogState extends State<_FornecedorParecidoDialog> {
                       value: f,
                       contentPadding: EdgeInsets.zero,
                       title: Text((f['nomefantasia'] ?? '').toString()),
-                      subtitle: (f['razaosocial'] ?? '').toString().trim().isEmpty ? null : Text(f['razaosocial'].toString()),
+                      subtitle: Text(
+                        [
+                          if ((f['razaosocial'] ?? '').toString().trim().isNotEmpty) f['razaosocial'].toString(),
+                          _digitos(f['cnpj']).isEmpty ? 'sem CNPJ' : 'CNPJ ${_cnpjFmt(_digitos(f['cnpj']))}',
+                        ].join('\n'),
+                      ),
                     ),
                 ],
               ),
             ),
-            Text('Ao confirmar, o CNPJ da nota é gravado no fornecedor escolhido.', style: t.bodySmall),
+            if (widget.cnpj != null) Text('Se o escolhido não tiver CNPJ, o da nota é gravado nele.', style: t.bodySmall),
           ],
         ),
       ),
@@ -320,6 +393,26 @@ class _FornecedorParecidoDialogState extends State<_FornecedorParecidoDialog> {
       ],
     );
   }
+}
+
+/// Borda padrão das janelas do app (a mesma do tema dos diálogos).
+ShapeBorder _bordaJanela(BuildContext context, {bool soTopo = false}) => RoundedRectangleBorder(
+      borderRadius: soTopo ? const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)) : BorderRadius.circular(AppRadius.xl),
+      side: BorderSide(color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.45)),
+    );
+
+String _digitos(Object? v) => (v ?? '').toString().replaceAll(RegExp(r'\D'), '');
+
+/// CNPJ do cadastro que provavelmente é o da nota: mesma raiz (8 primeiros
+/// dígitos = mesma empresa, outra filial) ou até 2 dígitos diferentes (leitura).
+bool _cnpjProximo(String doCadastro, String daNota) {
+  if (doCadastro.length != 14 || daNota.length != 14) return false;
+  if (doCadastro.substring(0, 8) == daNota.substring(0, 8)) return true;
+  var diferentes = 0;
+  for (var i = 0; i < 14; i += 1) {
+    if (doCadastro[i] != daNota[i]) diferentes += 1;
+  }
+  return diferentes <= 2;
 }
 
 String _dataBr(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
@@ -344,10 +437,11 @@ class _LendoNotaDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const PopScope(
+    return PopScope(
       canPop: false,
       child: AlertDialog(
-        content: Row(
+        shape: _bordaJanela(context),
+        content: const Row(
           children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
             SizedBox(width: AppSpacing.md),
@@ -355,6 +449,73 @@ class _LendoNotaDialog extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Digitação da chave de acesso: aceita espaços (a nota imprime em blocos de
+/// 4) e só libera quando os 44 dígitos conferem pelo dígito verificador.
+/// Pede a chave de acesso (44 números da nota); null se desistiu.
+Future<String?> pedirChaveAcesso(BuildContext context) =>
+    showDialog<String>(context: context, builder: (_) => const _ChaveAcessoDialog(), useRootNavigator: false);
+
+class _ChaveAcessoDialog extends StatefulWidget {
+  const _ChaveAcessoDialog();
+
+  @override
+  State<_ChaveAcessoDialog> createState() => _ChaveAcessoDialogState();
+}
+
+class _ChaveAcessoDialogState extends State<_ChaveAcessoDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  String get _digitos => _digitos44(_ctrl.text);
+
+  static String _digitos44(String s) => s.replaceAll(RegExp(r'\D'), '');
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _digitos;
+    final valida = ImportedCompraNota.chaveAcessoValida(d);
+    String? erro;
+    if (d.length > 44) {
+      erro = 'A chave tem 44 números (você digitou ${d.length}).';
+    } else if (d.length == 44 && !valida) {
+      erro = 'A chave não confere. Confira os números digitados.';
+    }
+    return AlertDialog(
+      shape: _bordaJanela(context),
+      title: const Text('Chave de acesso da nota'),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          controller: _ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          maxLines: 2,
+          minLines: 1,
+          decoration: InputDecoration(
+            labelText: 'Chave de acesso (44 números)',
+            hintText: '3526 1208 9911 8200 0111 ...',
+            helperText: '${d.length > 44 ? 44 : d.length}/44',
+            errorText: erro,
+          ),
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) {
+            if (valida) Navigator.of(context).pop(d);
+          },
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(onPressed: valida ? () => Navigator.of(context).pop(d) : null, child: const Text('Abrir na SEFAZ')),
+      ],
     );
   }
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/pages/home_page.dart';
 import 'package:bakepro/pages/auth/login_page.dart';
 import 'package:bakepro/pages/auth/force_password_change_page.dart';
@@ -19,6 +18,7 @@ import 'package:bakepro/pages/compras/compras_router_page.dart';
 import 'package:bakepro/pages/pedidos/pedido_list_page.dart';
 import 'package:bakepro/pages/pedidos/pedido_page.dart';
 import 'package:bakepro/pages/compras/compra/compra_cascade_page.dart';
+import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/pages/listas/itens/item_edit_page.dart';
 import 'package:bakepro/pages/listas/itens/itens_table_page.dart';
 import 'package:bakepro/pages/listas/listas_page.dart';
@@ -215,7 +215,11 @@ class AppRouter {
                   final id = int.tryParse(raw);
                   final extra = state.extra;
                   return NoTransitionPage(
-                    child: CompraCascadePage(compraId: id, itensNota: extra is List<ImportedCompraLine> ? extra : null),
+                    child: CompraCascadePage(
+                      compraId: id,
+                      itensNota: extra is CompraNotaLida ? extra.itens : null,
+                      urlSefaz: extra is CompraNotaLida ? extra.urlSefaz : null,
+                    ),
                   );
                 },
               ),
