@@ -47,7 +47,7 @@ class OpenAiConfig {
       {
         'type': 'text',
         'text':
-            'Extraia os itens de compra do conteúdo abaixo e gere JSON no formato:\n\n{\n  "items": [\n    {"descricao": "...", "quantidade": 1, "custo_unitario": 12.34, "custo_total": 12.34}\n  ]\n}\n\nRegras:\n- "descricao" sempre string, sem preços embutidos.\n- "quantidade" número (pode ser decimal).\n- "custo_unitario" e "custo_total" em reais, números (use ponto como separador decimal no JSON).\n- Se o total não estiver explícito, calcule quantidade*custo_unitario.\n- Ignore cabeçalhos/rodapés.\n- Não invente itens: se estiver ilegível, omita.'
+            'Extraia os itens de compra do conteúdo abaixo e gere JSON no formato:\n\n{\n  "items": [\n    {"descricao": "...", "quantidade": 1, "custo_unitario": 12.34, "custo_total": 12.34, "codigo_barras": "7891234567890", "desconto": 0}\n  ]\n}\n\nRegras:\n- "descricao" sempre string, sem preços embutidos e sem o código de barras.\n- "codigo_barras": o código EAN/GTIN do produto (8 a 14 dígitos, normalmente antes da descrição), só dígitos; null se não houver.\n- "desconto": valor positivo do desconto do item (ex.: a linha "Desconto Item:002 -10,00" é desconto de 10.00 do item 002); 0 se não houver. Não crie item para as linhas de desconto.\n- "custo_total" é o total da linha ANTES do desconto.\n- "quantidade" número (pode ser decimal).\n- "custo_unitario" e "custo_total" em reais, números (use ponto como separador decimal no JSON).\n- Se o total não estiver explícito, calcule quantidade*custo_unitario.\n- Ignore cabeçalhos/rodapés.\n- Não invente itens: se estiver ilegível, omita.'
       },
       if (textContent != null && textContent.trim().isNotEmpty)
         {
@@ -115,12 +115,17 @@ class OpenAiConfig {
       final total = totalRaw ?? (qtd * unit);
       if (qtd <= 0) continue;
 
+      final codigo = (it['codigo_barras'] ?? it['ean'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+      final desconto = (_coerceNum(it['desconto']) ?? 0).abs();
       out.add(
         ImportedCompraLine(
           descricao: desc,
           quantidade: qtd,
           custoUnitario: unit,
           custoTotal: total,
+          codigoBarras: (codigo.length >= 8 && codigo.length <= 14) ? codigo : null,
+          // Desconto maior que o total da linha é leitura errada: ignora.
+          desconto: desconto < total ? desconto : 0,
         ),
       );
     }
@@ -147,13 +152,38 @@ class OpenAiConfig {
 }
 
 class ImportedCompraLine {
-  ImportedCompraLine({required this.descricao, required this.quantidade, required this.custoUnitario, required this.custoTotal, this.itemId});
+  ImportedCompraLine({
+    required this.descricao,
+    required this.quantidade,
+    required this.custoUnitario,
+    required this.custoTotal,
+    this.itemId,
+    this.codigoBarras,
+    this.desconto = 0,
+  });
 
   final String descricao;
   final num quantidade;
   final num custoUnitario;
+
+  /// Total da linha na nota, ANTES do desconto.
   final num custoTotal;
   int? itemId;
+
+  /// Código de barras (EAN/GTIN) da linha, só dígitos; nulo se a nota não traz.
+  final String? codigoBarras;
+
+  /// Desconto do item (positivo), ex.: "Desconto Item: -10,00".
+  final num desconto;
+
+  /// Total pago pela linha (total menos desconto).
+  num get totalPago => ((custoTotal == 0) ? quantidade * custoUnitario : custoTotal) - desconto;
+
+  /// Valor pago por unidade, já com o desconto rateado.
+  num get unitarioPago => quantidade == 0 ? custoUnitario : totalPago / quantidade;
+
+  /// A embalagem foi reconhecida pelo código de barras (e não pela descrição).
+  bool reconhecidaPorCodigo = false;
 
   /// Embalagem escolhida no De/Para (o itemid acompanha o da embalagem).
   int? embalagemId;

@@ -36,6 +36,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
   List<ImportedCompraLine> _lines = const [];
 
   bool _loadingItems = true;
+
   /// Embalagens de compra para o De/Para (cada uma já aponta para o item).
   List<Map<String, dynamic>> _itemOptions = const [];
 
@@ -141,8 +142,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       if (!mounted) return;
       if (e is MissingPluginException) {
         setState(
-          () => _error =
-              'O recurso de seleção de arquivo não está disponível neste ambiente (MissingPluginException).\n'
+          () => _error = 'O recurso de seleção de arquivo não está disponível neste ambiente (MissingPluginException).\n'
               'Se estiver usando o Preview Web, este é um problema de plugin/ambiente.\n'
               'Como alternativa, tente importar a partir de uma imagem no seu dispositivo (Android/iOS) ou envie um CSV/TXT.',
         );
@@ -269,8 +269,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       if (!mounted) return;
       if (e is MissingPluginException) {
         setState(
-          () => _error =
-              'O recurso de Galeria/Câmera não está disponível neste ambiente (MissingPluginException).\n'
+          () => _error = 'O recurso de Galeria/Câmera não está disponível neste ambiente (MissingPluginException).\n'
               'No Preview Web, use “Arquivo”/“Galeria” (seletor) ou rode no Android/iOS.',
         );
         return;
@@ -281,10 +280,34 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     }
   }
 
-  /// Linhas cuja descrição já foi ligada a uma embalagem em importações
-  /// anteriores: já vêm com a embalagem escolhida ("Reconhecida").
+  /// Código de barras para comparar: só dígitos e sem zeros à esquerda
+  /// (a nota traz o GTIN-14 "07896036099346"; o cadastro pode ter o EAN-13).
+  static String _codigoChave(String? codigo) => (codigo ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+'), '');
+
+  /// Embalagem com o código de barras [codigo] (só se for uma única).
+  Map<String, dynamic>? _embalagemPorCodigo(String? codigo) {
+    final c = _codigoChave(codigo);
+    if (c.length < 8) return null;
+    final achadas = _itemOptions.where((r) => _codigoChave(r['codigobarras']?.toString()) == c).toList();
+    return achadas.length == 1 ? achadas.first : null;
+  }
+
+  /// Já escolhe a embalagem das linhas reconhecidas: primeiro pelo código de
+  /// barras (o mais confiável); depois pela descrição já ligada a uma
+  /// embalagem em importações anteriores.
   Future<void> _reconhecerAprendidas(List<ImportedCompraLine> lines) async {
     if (lines.isEmpty) return;
+    setState(() {
+      for (final l in lines) {
+        if (l.embalagemId != null) continue;
+        final emb = _embalagemPorCodigo(l.codigoBarras);
+        if (emb == null) continue;
+        l.embalagemId = (emb['embalagemcompraid'] as num?)?.toInt();
+        l.itemId = (emb['itemid'] as num?)?.toInt();
+        l.reconhecida = true;
+        l.reconhecidaPorCodigo = true;
+      }
+    });
     try {
       final aprendidas = await ItemApelidoService.reconhecer(lines.map((l) => l.descricao), fornecedorId: widget.fornecedorId);
       if (aprendidas.isEmpty || !mounted) return;
@@ -323,21 +346,35 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     });
 
     try {
+      // Valores já com o desconto do item (é o que foi pago e vira custo).
+      double r4(num v) => double.parse(v.toStringAsFixed(4));
+      double r2(num v) => double.parse(v.toStringAsFixed(2));
       final data = _lines.map((l) {
-        final qtd = l.quantidade;
-        final unit = l.custoUnitario;
-        final total = (l.custoTotal == 0) ? (qtd * unit) : l.custoTotal;
         return <String, dynamic>{
           'compraid': widget.compraId,
           'itemid': l.itemId,
           'embalagemcompraid': l.embalagemId,
-          'quantidade': qtd,
-          'valorunitario': unit,
-          'valortotalitem': total,
+          'quantidade': l.quantidade,
+          'valorunitario': r4(l.unitarioPago),
+          'valortotalitem': r2(l.totalPago),
         };
       }).toList(growable: false);
 
       await SupabaseService.insertMultiple('compraitem', data);
+      // Grava o código de barras da nota na embalagem que ainda não tem:
+      // na próxima importação ela é reconhecida pelo código.
+      for (final l in _lines) {
+        final emb = l.embalagemId;
+        final codigo = l.codigoBarras;
+        if (emb == null || codigo == null) continue;
+        final row = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == emb).firstOrNull;
+        if (row == null || (row['codigobarras']?.toString().trim() ?? '').isNotEmpty) continue;
+        try {
+          await SupabaseConfig.client.from('embalagemcompra').update({'codigobarras': codigo}).eq('embalagemcompraid', emb).isFilter('codigobarras', null);
+        } catch (e) {
+          debugPrint('Gravar código de barras na embalagem $emb falhou: $e');
+        }
+      }
       // Aprende as descrições da nota para a próxima importação (não impede a gravação).
       for (final l in _lines) {
         final emb = l.embalagemId;
@@ -350,7 +387,10 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       }
       if (!mounted) return;
       // Devolve os itens gravados (para perguntar o custo de cada um).
-      context.pop(<int>{for (final l in _lines) if (l.itemId != null) l.itemId!});
+      context.pop(<int>{
+        for (final l in _lines)
+          if (l.itemId != null) l.itemId!
+      });
     } catch (e) {
       debugPrint('Process import failed: $e');
       if (!mounted) return;
@@ -429,31 +469,59 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
               ] else if (_lines.isEmpty) ...[
                 Text('Importe um arquivo/nota para listar os itens aqui.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
               ] else ...[
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 420),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _lines.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
-                    itemBuilder: (context, index) {
-                      final line = _lines[index];
-                      return _ImportedLineCard(
-                        line: line,
-                        itemOptions: _itemOptions,
-                        onChanged: (embalagemId) {
-                          // O item é sempre o da embalagem escolhida.
-                          final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embalagemId).firstOrNull;
-                          setState(() {
-                            _lines[index].embalagemId = embalagemId;
-                            _lines[index].reconhecida = false;
-                            _lines[index].itemId = (emb?['itemid'] as num?)?.toInt();
-                          });
-                        },
-                      );
-                    },
+                // Flexible: em tela baixa a lista encolhe (rola) em vez de estourar.
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 420),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _lines.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
+                      itemBuilder: (context, index) {
+                        final line = _lines[index];
+                        return _ImportedLineCard(
+                          line: line,
+                          itemOptions: _itemOptions,
+                          onChanged: (embalagemId) {
+                            // O item é sempre o da embalagem escolhida.
+                            final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embalagemId).firstOrNull;
+                            setState(() {
+                              _lines[index].embalagemId = embalagemId;
+                              _lines[index].reconhecida = false;
+                              _lines[index].reconhecidaPorCodigo = false;
+                              _lines[index].itemId = (emb?['itemid'] as num?)?.toInt();
+                              // Outras linhas com o mesmo código de barras ainda sem
+                              // De/Para (ex.: o mesmo produto em 2 linhas) recebem a mesma embalagem.
+                              final codigo = _codigoChave(_lines[index].codigoBarras);
+                              if (codigo.length >= 8) {
+                                for (final l in _lines) {
+                                  if (l.embalagemId == null && _codigoChave(l.codigoBarras) == codigo) {
+                                    l.embalagemId = embalagemId;
+                                    l.itemId = _lines[index].itemId;
+                                  }
+                                }
+                              }
+                            });
+                          },
+                        );
+                      },
+                    ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.md),
+                // Resumo para conferir com o "valor a pagar" da nota.
+                Builder(builder: (context) {
+                  final pago = _lines.fold<num>(0, (a, l) => a + l.totalPago);
+                  final desc = _lines.fold<num>(0, (a, l) => a + l.desconto);
+                  final faltam = _lines.where((l) => l.embalagemId == null).length;
+                  return Text(
+                    '${_lines.length} itens · Total pago R\$ ${_formatPtBrMoney(pago)}'
+                    '${desc > 0 ? ' (descontos R\$ ${_formatPtBrMoney(desc)})' : ''}'
+                    '${faltam > 0 ? ' · Faltam $faltam De/Para' : ''}',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                  );
+                }),
+                const SizedBox(height: AppSpacing.md),
                 Row(
                   children: [
                     Expanded(
@@ -573,7 +641,12 @@ class _ImportedLineCard extends StatelessWidget {
                 _MiniPill(icon: Icons.inventory_2_outlined, label: 'Qtde: $qtd'),
                 _MiniPill(icon: Icons.payments_outlined, label: 'Unit: R\$ $unit'),
                 _MiniPill(icon: Icons.summarize_outlined, label: 'Total: R\$ $total'),
-                if (line.reconhecida && line.embalagemId != null) const _MiniPill(icon: Icons.auto_awesome_rounded, label: 'Reconhecida'),
+                if (line.desconto > 0) ...[
+                  _MiniPill(icon: Icons.sell_outlined, label: 'Desconto: -R\$ ${_formatPtBrMoney(line.desconto)}'),
+                  _MiniPill(icon: Icons.price_check_rounded, label: 'Pago: R\$ ${_formatPtBrMoney(line.totalPago)}'),
+                ],
+                if (line.codigoBarras != null) _MiniPill(icon: Icons.qr_code_2_rounded, label: line.codigoBarras!),
+                if (line.reconhecida && line.embalagemId != null) _MiniPill(icon: Icons.auto_awesome_rounded, label: line.reconhecidaPorCodigo ? 'Reconhecida pelo código' : 'Reconhecida'),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
