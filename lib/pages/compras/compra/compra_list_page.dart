@@ -1,6 +1,7 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
+import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/services/fk_delete_guard.dart';
@@ -90,6 +91,30 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
     }
 
     if (res == true) await _load();
+  }
+
+  /// Compra nova pela foto da nota: o formulário abre preenchido e, ao salvar,
+  /// a compra abre com os itens da nota prontos para o De/Para.
+  Future<void> _criarPelaNota() async {
+    final def = Cadastros.byKey('compra');
+    if (def == null) return;
+    final lida = await lerNotaParaNovaCompra(context);
+    if (lida == null || !mounted) return;
+
+    final res = await showModalBottomSheet<dynamic>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => GenericCadastroFormSheet(definition: def, prefillValues: lida.prefill),
+    );
+    if (res is Map) {
+      final id = res['compraid'];
+      if (id is num && mounted) {
+        await context.push('/compras/compra/${id.toInt()}', extra: lida.itens);
+        if (mounted) await _load(silent: true);
+      }
+    }
   }
 
   /// Abre a compra; ao voltar, recarrega no lugar e destaca a compra aberta.
@@ -183,6 +208,12 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
                 IconButton(onPressed: () => context.go('/'), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar para Home'),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(child: Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall))),
+                // Compra nova já preenchida pela foto da nota.
+                OutlinedButton.icon(
+                  onPressed: _loading ? null : _criarPelaNota,
+                  icon: Icon(Icons.document_scanner_rounded, color: cs.primary),
+                  label: Text('Ler nota', style: TextStyle(color: cs.primary)),
+                ),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),

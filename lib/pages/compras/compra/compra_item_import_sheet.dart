@@ -19,9 +19,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 class CompraItemImportSheet extends StatefulWidget {
-  const CompraItemImportSheet({super.key, required this.compraId, this.fornecedorId});
+  const CompraItemImportSheet({super.key, required this.compraId, this.fornecedorId, this.linhasIniciais});
 
   final int compraId;
+
+  /// Itens já lidos da nota (ex.: na compra criada pela foto): abrem prontos
+  /// para o De/Para, sem ler a foto de novo.
+  final List<ImportedCompraLine>? linhasIniciais;
 
   /// Fornecedor da compra: as embalagens dele aparecem primeiro no De/Para.
   final int? fornecedorId;
@@ -91,6 +95,11 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       final rows = await EmbalagemCompraService.listarParaCompra(session: session, fornecedorId: widget.fornecedorId);
       if (!mounted) return;
       setState(() => _itemOptions = rows);
+      final iniciais = widget.linhasIniciais;
+      if (iniciais != null && iniciais.isNotEmpty && _lines.isEmpty) {
+        setState(() => _lines = iniciais);
+        await _reconhecerAprendidas(iniciais);
+      }
     } catch (e) {
       debugPrint('Load item options for import failed: $e');
       if (!mounted) return;
@@ -515,7 +524,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                   final desc = _lines.fold<num>(0, (a, l) => a + l.desconto);
                   final faltam = _lines.where((l) => l.embalagemId == null).length;
                   return Text(
-                    '${_lines.length} itens · Total pago R\$ ${_formatPtBrMoney(pago)}'
+                    '${_lines.length} ${_lines.length == 1 ? 'item' : 'itens'} · Total pago R\$ ${_formatPtBrMoney(pago)}'
                     '${desc > 0 ? ' (descontos R\$ ${_formatPtBrMoney(desc)})' : ''}'
                     '${faltam > 0 ? ' · Faltam $faltam De/Para' : ''}',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),

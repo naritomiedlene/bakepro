@@ -30,6 +30,16 @@ class OpenAiConfig {
     Uint8List? imageBytes,
     String? textContent,
   }) async {
+    final nota = await extractCompraNota(imageBytes: imageBytes, textContent: textContent);
+    return nota.itens;
+  }
+
+  /// Lê a nota inteira: o cabeçalho (emitente, número, data, valor pago e
+  /// pagamento) e os itens. Campos que a IA não achar ficam nulos.
+  static Future<ImportedCompraNota> extractCompraNota({
+    Uint8List? imageBytes,
+    String? textContent,
+  }) async {
     if ((imageBytes == null || imageBytes.isEmpty) && (textContent == null || textContent.trim().isEmpty)) {
       throw Exception('Arquivo inválido: sem conteúdo para ler.');
     }
@@ -40,14 +50,14 @@ class OpenAiConfig {
     final sys = {
       'role': 'system',
       'content':
-          'Você é um extrator de itens de nota fiscal/compra. Responda SOMENTE com um JSON válido (objeto) no formato {"items": [...]}.'
+          'Você é um extrator de notas fiscais/compras. Responda SOMENTE com um JSON válido (objeto) no formato {"cabecalho": {...}, "items": [...]}.'
     };
 
     final content = <Map<String, dynamic>>[
       {
         'type': 'text',
         'text':
-            'Extraia os itens de compra do conteúdo abaixo e gere JSON no formato:\n\n{\n  "items": [\n    {"descricao": "...", "quantidade": 1, "custo_unitario": 12.34, "custo_total": 12.34, "codigo_barras": "7891234567890", "desconto": 0}\n  ]\n}\n\nRegras:\n- "descricao" sempre string, sem preços embutidos e sem o código de barras.\n- "codigo_barras": o código EAN/GTIN do produto (8 a 14 dígitos, normalmente antes da descrição), só dígitos; null se não houver.\n- "desconto": valor positivo do desconto do item (ex.: a linha "Desconto Item:002 -10,00" é desconto de 10.00 do item 002); 0 se não houver. Não crie item para as linhas de desconto.\n- "custo_total" é o total da linha ANTES do desconto.\n- "quantidade" número (pode ser decimal).\n- "custo_unitario" e "custo_total" em reais, números (use ponto como separador decimal no JSON).\n- Se o total não estiver explícito, calcule quantidade*custo_unitario.\n- Ignore cabeçalhos/rodapés.\n- Não invente itens: se estiver ilegível, omita.'
+            'Extraia o cabeçalho e os itens de compra do conteúdo abaixo e gere JSON no formato:\n\n{\n  "cabecalho": {"cnpj_emitente": "00000000000000", "nome_emitente": "...", "numero_nf": "79722", "data_emissao": "2026-12-11", "valor_pago": 750.87, "forma_pagamento": "credito", "parcelas": 3},\n  "items": [\n    {"descricao": "...", "quantidade": 1, "custo_unitario": 12.34, "custo_total": 12.34, "codigo_barras": "7891234567890", "desconto": 0}\n  ]\n}\n\nRegras:\n- "descricao" sempre string, sem preços embutidos e sem o código de barras.\n- "codigo_barras": o código EAN/GTIN do produto (8 a 14 dígitos, normalmente antes da descrição), só dígitos; null se não houver.\n- "desconto": valor positivo do desconto do item (ex.: a linha "Desconto Item:002 -10,00" é desconto de 10.00 do item 002); 0 se não houver. Não crie item para as linhas de desconto.\n- "custo_total" é o total da linha ANTES do desconto.\n- "quantidade" número (pode ser decimal).\n- "custo_unitario" e "custo_total" em reais, números (use ponto como separador decimal no JSON).\n- Se o total não estiver explícito, calcule quantidade*custo_unitario.\n- Cabeçalho: "cnpj_emitente" só dígitos (CNPJ de quem vendeu, não do consumidor); "nome_emitente" razão social de quem vendeu; "numero_nf" o número da nota (NFC-e/NF-e), só dígitos, sem a série; "data_emissao" no formato AAAA-MM-DD; "valor_pago" o valor total pago (já com descontos); "forma_pagamento" um de "credito", "debito", "pix", "dinheiro" (null se não aparecer); "parcelas" número de parcelas (1 se à vista). Use null no que não encontrar.\n- Não crie item para linhas de total, troco, forma de pagamento ou tributos.\n- Não invente itens: se estiver ilegível, omita.'
       },
       if (textContent != null && textContent.trim().isNotEmpty)
         {
@@ -100,7 +110,10 @@ class OpenAiConfig {
       throw Exception('Falha ao interpretar a resposta do importador.');
     }
 
-    final itemsAny = root['items'];
+    return ImportedCompraNota.fromJson(root, itens: _parseItens(root['items']));
+  }
+
+  static List<ImportedCompraLine> _parseItens(dynamic itemsAny) {
     if (itemsAny is! List) return const [];
 
     final out = <ImportedCompraLine>[];
@@ -148,6 +161,63 @@ class OpenAiConfig {
       s = s.replaceAll('.', '').replaceAll(',', '.');
     }
     return num.tryParse(s);
+  }
+}
+
+/// Nota lida por foto/arquivo: cabeçalho da compra e itens.
+class ImportedCompraNota {
+  ImportedCompraNota({
+    this.cnpj,
+    this.fornecedorNome,
+    this.numeroNf,
+    this.dataCompra,
+    this.valorPago,
+    this.formaPagamento,
+    this.qtdParcelas,
+    this.itens = const [],
+  });
+
+  /// CNPJ do emitente, só dígitos (14).
+  final String? cnpj;
+  final String? fornecedorNome;
+  final String? numeroNf;
+  final DateTime? dataCompra;
+  final num? valorPago;
+
+  /// Código da forma de pagamento da compra ('1' PIX, '2' débito, '3' crédito, '4' dinheiro).
+  final String? formaPagamento;
+  final int? qtdParcelas;
+  final List<ImportedCompraLine> itens;
+
+  factory ImportedCompraNota.fromJson(Map<String, dynamic> root, {required List<ImportedCompraLine> itens}) {
+    final c = root['cabecalho'];
+    final cab = c is Map ? c : const {};
+    String? texto(dynamic v) {
+      final t = v?.toString().trim() ?? '';
+      return (t.isEmpty || t.toLowerCase() == 'null') ? null : t;
+    }
+
+    final cnpj = (texto(cab['cnpj_emitente']) ?? '').replaceAll(RegExp(r'\D'), '');
+    final nf = (texto(cab['numero_nf']) ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final valor = OpenAiConfig._coerceNum(cab['valor_pago']);
+    final parcelas = OpenAiConfig._coerceNum(cab['parcelas'])?.toInt();
+    final forma = switch ((texto(cab['forma_pagamento']) ?? '').toLowerCase()) {
+      final f when f.contains('pix') => '1',
+      final f when f.contains('deb') || f.contains('déb') => '2',
+      final f when f.contains('cred') || f.contains('créd') => '3',
+      final f when f.contains('dinheiro') => '4',
+      _ => null,
+    };
+    return ImportedCompraNota(
+      cnpj: cnpj.length == 14 ? cnpj : null,
+      fornecedorNome: texto(cab['nome_emitente']),
+      numeroNf: nf.isEmpty ? null : nf,
+      dataCompra: DateTime.tryParse(texto(cab['data_emissao']) ?? ''),
+      valorPago: (valor != null && valor > 0) ? valor : null,
+      formaPagamento: forma,
+      qtdParcelas: (parcelas != null && parcelas >= 1 && parcelas <= 48) ? parcelas : null,
+      itens: itens,
+    );
   }
 }
 

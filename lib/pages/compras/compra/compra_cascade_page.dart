@@ -1,6 +1,7 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/cadastros/item/item_custo_escolha_sheet.dart';
@@ -21,9 +22,13 @@ import 'package:provider/provider.dart';
 /// Editor em cascata de Compra:
 /// Compra -> CompraItem
 class CompraCascadePage extends StatefulWidget {
-  const CompraCascadePage({super.key, required this.compraId});
+  const CompraCascadePage({super.key, required this.compraId, this.itensNota});
 
   final int? compraId;
+
+  /// Itens lidos da nota quando a compra foi criada pela foto: a importação
+  /// abre sozinha com eles, uma vez.
+  final List<ImportedCompraLine>? itensNota;
 
   @override
   State<CompraCascadePage> createState() => _CompraCascadePageState();
@@ -43,7 +48,14 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
   @override
   void initState() {
     super.initState();
-    _load();
+    _iniciar();
+  }
+
+  Future<void> _iniciar() async {
+    await _load();
+    final itens = widget.itensNota;
+    if (!mounted || itens == null || itens.isEmpty || _compra == null) return;
+    await _importItems(linhasIniciais: itens);
   }
 
   /// [silent]: recarga "no lugar" (sem o indicador de carregamento, que fazia
@@ -210,7 +222,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     }
   }
 
-  Future<void> _importItems() async {
+  Future<void> _importItems({List<ImportedCompraLine>? linhasIniciais}) async {
     final compraId = widget.compraId;
     if (compraId == null) return;
 
@@ -220,7 +232,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => CompraItemImportSheet(compraId: compraId, fornecedorId: _fornecedorId),
+      builder: (context) => CompraItemImportSheet(compraId: compraId, fornecedorId: _fornecedorId, linhasIniciais: linhasIniciais),
     );
     if (itens == null) return;
     await _load(silent: true);

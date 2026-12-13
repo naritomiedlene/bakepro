@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/pages/home_page.dart';
 import 'package:bakepro/pages/auth/login_page.dart';
 import 'package:bakepro/pages/auth/force_password_change_page.dart';
@@ -212,7 +213,10 @@ class AppRouter {
                 pageBuilder: (context, state) {
                   final raw = state.pathParameters['id'] ?? '';
                   final id = int.tryParse(raw);
-                  return NoTransitionPage(child: CompraCascadePage(compraId: id));
+                  final extra = state.extra;
+                  return NoTransitionPage(
+                    child: CompraCascadePage(compraId: id, itensNota: extra is List<ImportedCompraLine> ? extra : null),
+                  );
                 },
               ),
               GoRoute(
