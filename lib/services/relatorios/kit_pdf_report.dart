@@ -84,14 +84,15 @@ class KitPdfReport {
     final deliveriesNomes = [for (final d in deliveries) d.nome];
     KitPdfDelivery? deliveryDe(KitPdfLinha l, String nome) => l.deliveries.where((x) => x.nome == nome).firstOrNull;
 
-    // Uma linha por kit: Kit, Classificação e Valor total aparecem uma vez só
+    // Agrupado por classificação (título + tabela de cada grupo, ordem
+    // alfabética, "Sem classificação" por último), como a Lista de kits.
+    // Uma linha por kit: Kit e Valor total aparecem uma vez só
     // (centralizados na altura); as colunas do site se dividem em PIX e Cartão
     // e as de cada app têm um valor só (pago no app).
     const fonte = 9.0;
     const borda = PdfColors.grey400;
     final headers = [
       'Kit',
-      'Classificação',
       'Valor total do kit',
       'Forma',
       'Lista site',
@@ -100,9 +101,8 @@ class KitPdfReport {
     ];
     final larguras = <int, pw.TableColumnWidth>{
       for (var i = 0; i < headers.length; i++) i: const pw.FlexColumnWidth(1),
-      0: const pw.FlexColumnWidth(2.4),
-      1: const pw.FlexColumnWidth(1.6),
-      3: const pw.FlexColumnWidth(0.8),
+      0: const pw.FlexColumnWidth(2.8),
+      2: const pw.FlexColumnWidth(0.8),
     };
     // Praticado: fundo verde-claro (âmbar se abaixo do valor de lista); "-" se não informado.
     String moneyCurto(num? v) => v == null ? '-' : formatPtBrMoney(v, decimalDigits: 2);
@@ -142,7 +142,7 @@ class KitPdfReport {
           ],
         );
 
-    final tabela = pw.Table(
+    pw.Widget tabela(List<KitPdfLinha> linhas) => pw.Table(
       border: const pw.TableBorder(
         left: pw.BorderSide(color: borda, width: 0.5),
         right: pw.BorderSide(color: borda, width: 0.5),
@@ -159,7 +159,7 @@ class KitPdfReport {
           decoration: const pw.BoxDecoration(color: PdfColors.brown700),
           children: [
             for (var i = 0; i < headers.length; i++)
-              texto(headers[i], esquerda: i <= 1 || i == 3, negrito: true, cor: PdfColors.white),
+              texto(headers[i], esquerda: i == 0 || i == 2, negrito: true, cor: PdfColors.white),
           ],
         ),
         for (var k = 0; k < linhas.length; k++)
@@ -168,7 +168,6 @@ class KitPdfReport {
             decoration: k.isOdd ? const pw.BoxDecoration(color: PdfColors.grey100) : null,
             children: [
               texto(linhas[k].inativo ? '${linhas[k].nome} (inativo)' : linhas[k].nome, esquerda: true),
-              texto(linhas[k].classificacao ?? '-', esquerda: true),
               texto(money(linhas[k].valorTotal)),
               dupla('PIX', 'Cartão', esquerda: true),
               dupla(moneyCurto(linhas[k].valorListaSitePix), moneyCurto(linhas[k].valorListaSiteCartao)),
@@ -183,6 +182,17 @@ class KitPdfReport {
       ],
     );
 
+    final porClassificacao = <String, List<KitPdfLinha>>{};
+    for (final l in linhas) {
+      porClassificacao.putIfAbsent(l.classificacao?.trim() ?? '', () => []).add(l);
+    }
+    final classificacoes = porClassificacao.keys.toList()
+      ..sort((a, b) {
+        if (a.isEmpty) return 1;
+        if (b.isEmpty) return -1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
+
     return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: 'Preços dos kits',
@@ -195,7 +205,10 @@ class KitPdfReport {
         if (linhas.isEmpty)
           pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text('Nenhum kit encontrado para o filtro selecionado.'))
         else
-          tabela,
+          for (final c in classificacoes) ...[
+            RelatorioPdfBase.tituloGrupo(c.isEmpty ? 'Sem classificação' : c, info: '${porClassificacao[c]!.length} kit(s)'),
+            tabela(porClassificacao[c]!),
+          ],
         pw.SizedBox(height: 10),
         pw.Text(
           'Valor de lista do site = valor total / (1 - imposto/100 - taxa motoboy/100 - taxa da forma de pagamento/100). '

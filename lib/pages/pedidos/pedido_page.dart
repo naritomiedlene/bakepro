@@ -1,5 +1,6 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/count_badge.dart';
+import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
@@ -161,7 +162,8 @@ class _PedidoPageState extends State<PedidoPage> {
   Map<int, int?> _kitClassificacao = const {};
   Map<int, String> _classificacoes = const {};
 
-  /// Filtro do combo de kits: [_classifTodas], [_classifNenhuma] ou o id.
+  /// Classificação escolhida da última vez na janela "Adicionar kit"
+  /// ([_classifTodas], [_classifNenhuma] ou o id); a janela abre com ela.
   int _filtroClassificacao = _classifTodas;
   static const _classifTodas = 0;
   static const _classifNenhuma = -1;
@@ -731,7 +733,7 @@ class _PedidoPageState extends State<PedidoPage> {
     if (novo != null && mounted) setState(() => _enderecoId = novo);
   }
 
-  void _adicionarKit() {
+  Future<void> _adicionarKit() async {
     // O preço do kit depende da forma de pagamento (e do app, no delivery).
     if (_formaPagamento == null) {
       setState(() => _erro = 'Escolha PIX ou Cartão antes de adicionar kits.');
@@ -741,15 +743,32 @@ class _PedidoPageState extends State<PedidoPage> {
       setState(() => _erro = 'Escolha o aplicativo antes de adicionar kits.');
       return;
     }
-    // Não abre outra linha enquanto houver uma sem kit escolhido.
-    if (_itens.any((i) => i.kitId == null)) {
-      setState(() => _erro = 'Escolha o kit da linha em branco antes de adicionar outro.');
-      return;
-    }
+    // Escolhe classificação e kit numa janela; a linha já entra com o kit
+    // (antes entrava em branco no fim da lista e era preciso rolar até ela).
+    final semClassificacao = _kitsAtivos.any((id) => _kitClassificacao[id] == null);
+    final escolha = await showDialog<({int classificacao, int kitId})>(
+      context: context,
+      builder: (_) => _AdicionarKitDialog(
+        classificacoes: [
+          const SearchableOption(value: _classifTodas, label: 'Todas'),
+          for (final e in _classificacoes.entries) SearchableOption(value: e.key, label: e.value),
+          if (semClassificacao) const SearchableOption(value: _classifNenhuma, label: 'Sem classificação'),
+        ],
+        classificacaoInicial: _filtroClassificacao,
+        kitsDaClassificacao: (c) => [
+          for (final e in _kitNomes.entries)
+            if (_kitsAtivos.contains(e.key) && _kitVendidoNoTipo(e.key) && _kitNaClassificacao(e.key, c))
+              SearchableOption(value: e.key, label: e.value),
+        ],
+      ),
+    );
+    if (escolha == null || !mounted) return;
+    final item = _ItemPedido();
     setState(() {
-      _itens.add(_ItemPedido());
-      _erro = null;
+      _filtroClassificacao = escolha.classificacao;
+      _itens.add(item);
     });
+    _setKit(item, escolha.kitId);
   }
 
   void _removerKit(_ItemPedido item) {
@@ -1693,7 +1712,6 @@ class _PedidoPageState extends State<PedidoPage> {
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
-        if (_classificacoes.isNotEmpty) _filtroKits(context),
         if (_itens.isEmpty)
           Text('Nenhum kit no pedido. Use "Adicionar".', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
         else
@@ -1706,50 +1724,26 @@ class _PedidoPageState extends State<PedidoPage> {
   /// Kit só delivery só entra em pedido delivery.
   bool _kitVendidoNoTipo(int id) => _isDelivery || !_kitsSoDelivery.contains(id);
 
-  bool _kitNoFiltro(int id) => switch (_filtroClassificacao) {
+  /// O kit [id] é da classificação [c] ([_classifTodas] = qualquer uma).
+  bool _kitNaClassificacao(int id, int c) => switch (c) {
         _classifTodas => true,
         _classifNenhuma => _kitClassificacao[id] == null,
-        final c => _kitClassificacao[id] == c,
+        _ => _kitClassificacao[id] == c,
       };
-
-  /// Filtro de classificação do combo de kits (só aparece se houver classificações).
-  Widget _filtroKits(BuildContext context) {
-    final semClassificacao = _kitsAtivos.any((id) => _kitClassificacao[id] == null);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: SearchableSelectField<int>(
-            options: [
-              const SearchableOption(value: _classifTodas, label: 'Todas'),
-              for (final e in _classificacoes.entries) SearchableOption(value: e.key, label: e.value),
-              if (semClassificacao) const SearchableOption(value: _classifNenhuma, label: 'Sem classificação'),
-            ],
-            value: _filtroClassificacao,
-            onChanged: _salvando ? null : (v) => setState(() => _filtroClassificacao = v),
-            decoration: const InputDecoration(
-              labelText: 'Classificação dos kits',
-              prefixIcon: Icon(Icons.filter_list_rounded),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _linhaKit(BuildContext context, int n, _ItemPedido item) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final sugerido = _precoSugerido(item.kitId);
     final descricao = item.kitId == null ? null : _kitDescricoes[item.kitId];
+    final classifId = item.kitId == null ? null : _kitClassificacao[item.kitId];
+    final classificacao = classifId == null ? null : _classificacoes[classifId];
     final diferente = item.kitId != null && sugerido != null && (item.valor - sugerido).abs() > 0.004;
 
     final kit = SearchableSelectField<int>(
       options: [
         for (final e in _kitNomes.entries)
-          if ((_kitsAtivos.contains(e.key) && _kitNoFiltro(e.key) && _kitVendidoNoTipo(e.key)) || e.key == item.kitId)
+          if ((_kitsAtivos.contains(e.key) && _kitVendidoNoTipo(e.key)) || e.key == item.kitId)
             SearchableOption(value: e.key, label: e.value),
       ],
       value: item.kitId,
@@ -1829,6 +1823,20 @@ class _PedidoPageState extends State<PedidoPage> {
                         Expanded(flex: 2, child: preco),
                       ],
                     ),
+              if (classificacao != null && classificacao.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InfoPill(
+                    icon: Icons.label_rounded,
+                    label: 'Classificação',
+                    value: classificacao,
+                    compacto: true,
+                    backgroundColor: InfoPill.categoria,
+                    foregroundColor: AppStatusColors.onCategoria,
+                  ),
+                ),
+              ],
               if (descricao != null) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Row(
@@ -2359,6 +2367,96 @@ class _CotacaoEntregaSheet extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Janela do botão "Adicionar" do card Kits: escolhe a classificação (filtro)
+/// e o kit. Devolve `(classificacao:, kitId:)` ou null se cancelar.
+class _AdicionarKitDialog extends StatefulWidget {
+  const _AdicionarKitDialog({
+    required this.classificacoes,
+    required this.classificacaoInicial,
+    required this.kitsDaClassificacao,
+  });
+
+  final List<SearchableOption<int>> classificacoes;
+  final int classificacaoInicial;
+  final List<SearchableOption<int>> Function(int classificacao) kitsDaClassificacao;
+
+  @override
+  State<_AdicionarKitDialog> createState() => _AdicionarKitDialogState();
+}
+
+class _AdicionarKitDialogState extends State<_AdicionarKitDialog> {
+  late int _classificacao = widget.classificacoes.any((o) => o.value == widget.classificacaoInicial)
+      ? widget.classificacaoInicial
+      : widget.classificacoes.first.value;
+  int? _kitId;
+
+  void _confirmar() {
+    final kit = _kitId;
+    if (kit == null) return;
+    Navigator.of(context).pop((classificacao: _classificacao, kitId: kit));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final kits = widget.kitsDaClassificacao(_classificacao);
+    return AlertDialog(
+      title: const Text('Adicionar kit'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.classificacoes.length > 1) ...[
+                SearchableSelectField<int>(
+                  options: widget.classificacoes,
+                  value: _classificacao,
+                  onChanged: (v) => setState(() {
+                    _classificacao = v;
+                    // O kit escolhido pode não ser da nova classificação.
+                    if (_kitId != null && !widget.kitsDaClassificacao(v).any((o) => o.value == _kitId)) _kitId = null;
+                  }),
+                  decoration: const InputDecoration(
+                    labelText: 'Classificação',
+                    prefixIcon: Icon(Icons.filter_list_rounded),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              SearchableSelectField<int>(
+                options: kits,
+                value: _kitId,
+                onChanged: (v) => setState(() => _kitId = v),
+                decoration: const InputDecoration(
+                  labelText: 'Kit *',
+                  prefixIcon: Icon(Icons.card_giftcard_rounded),
+                ),
+                hint: 'Selecione o kit',
+                emptyText: 'Nenhum kit nesta classificação',
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                '${kits.length} ${kits.length == 1 ? 'kit' : 'kits'} para escolher. A quantidade e o preço podem ser ajustados na linha do pedido.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton.icon(
+          onPressed: _kitId == null ? null : _confirmar,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Adicionar'),
+        ),
+      ],
     );
   }
 }
