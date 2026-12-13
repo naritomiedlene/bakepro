@@ -3113,7 +3113,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
     final novoNome = await showDialog<String>(
       context: context,
-      builder: (ctx) => _CopiarReceitaDialog(
+      builder: (ctx) => _CopiarRegistroDialog(
+        titulo: 'Copiar receita',
+        descricao: 'Será criada uma nova receita com os mesmos dados, ingredientes e materiais de "$nomeOriginal".',
+        rotuloNome: 'Nome da nova receita',
+        erroVazio: 'Informe o nome da nova receita.',
+        erroDuplicado: 'Já existe uma receita com este nome.',
         nomeOriginal: nomeOriginal,
         nomeJaExiste: (nome) => nomesExistentes.contains(chave(nome)),
       ),
@@ -3140,6 +3145,56 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         content: Text(duplicado
             ? 'Já existe uma receita com o nome "$novoNome". Escolha outro nome.'
             : 'Não foi possível copiar a receita.'),
+      ));
+    }
+  }
+
+  /// Copia o kit para um novo (dados, produtos e embalagens), pedindo o nome
+  /// do novo. Preços praticados e imagens não vão junto. Depois o kit novo
+  /// fica em destaque na lista.
+  Future<void> _copiarKit(Map<String, dynamic> row) async {
+    final kitId = (row['kitid'] as num?)?.toInt();
+    if (kitId == null) return;
+    final nomeOriginal = (row['nome'] ?? '').toString().trim();
+    final empresaId = row['empresaid'];
+    String chave(Object? v) => (v ?? '').toString().trim().toLowerCase();
+    final nomesExistentes = {
+      for (final r in _rows)
+        if (r['empresaid'] == empresaId) chave(r['nome']),
+    };
+
+    final novoNome = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _CopiarRegistroDialog(
+        titulo: 'Copiar kit',
+        descricao: 'Será criado um novo kit com os mesmos dados, produtos e embalagens de "$nomeOriginal". '
+            'Os preços praticados e as imagens do catálogo não são copiados.',
+        rotuloNome: 'Nome do novo kit',
+        erroVazio: 'Informe o nome do novo kit.',
+        erroDuplicado: 'Já existe um kit com este nome.',
+        nomeOriginal: nomeOriginal,
+        nomeJaExiste: (nome) => nomesExistentes.contains(chave(nome)),
+      ),
+    );
+    if (novoNome == null || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isLoading = true);
+    try {
+      final novoId = await KitService().copiar(kitId, novoNome: novoNome);
+      if (!mounted) return;
+      // O kit novo fica em destaque (como depois de editar).
+      _marcarRegistroEditado({widget.definition.idColumn: novoId});
+      await _reloadSilently();
+      _aoVoltarDaEdicao();
+      messenger.showSnackBar(SnackBar(content: Text('Kit "$novoNome" criado a partir de "$nomeOriginal".')));
+    } catch (e) {
+      debugPrint('Copiar kit failed kitId=$kitId: $e');
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      final duplicado = e.toString().toLowerCase().contains('duplicate key');
+      messenger.showSnackBar(SnackBar(
+        content: Text(duplicado ? 'Já existe um kit com o nome "$novoNome". Escolha outro nome.' : 'Não foi possível copiar o kit.'),
       ));
     }
   }
@@ -4444,7 +4499,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   onEdit: () => _openEdit(row),
                                   onDelete: () => _delete(row),
                                   onRefreshRequested: _reloadSilently,
-                                  onCopy: widget.definition.keyName == 'receita' && canCreate ? () => _copiarReceita(row) : null,
+                                  onCopy: !canCreate
+                                      ? null
+                                      : widget.definition.keyName == 'receita'
+                                          ? () => _copiarReceita(row)
+                                          : (widget.definition.keyName == 'kit' && row['kitid'] is num ? () => _copiarKit(row) : null),
                                   onPdf: widget.definition.keyName == 'receita' && row['receitaid'] is num
                                       ? () => _openReceitaCardPdf(row)
                                       : widget.definition.keyName == 'item' && row['itemid'] is num
@@ -7755,17 +7814,30 @@ class _RowActions extends StatelessWidget {
           )
         : null;
 
+    // Kit: copiar para um novo kit (com produtos e embalagens).
+    final kitCopyBtn = definition.keyName == 'kit' && onCopy != null
+        ? AppActionIconButton.copiar(onPressed: onCopy, tooltip: 'Copiar para um novo kit')
+        : null;
+
     // Celular: o preço de venda (e as imagens do kit) descem para baixo de
     // Editar/Excluir, para não cortar o nome do produto.
     // Item: o PDF (e a observação) também descem, para não cortar o nome.
-    if (horizontal && (precoBtn != null || imagensBtn != null || valorUnitarioBtn != null || itemPdfBtn != null) && MediaQuery.sizeOf(context).width < 600) {
+    if (horizontal &&
+        (precoBtn != null || imagensBtn != null || valorUnitarioBtn != null || itemPdfBtn != null || kitCopyBtn != null) &&
+        MediaQuery.sizeOf(context).width < 600) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Row(
             mainAxisSize: MainAxisSize.min,
-            children: [editBtn, if (canDelete) ...[const SizedBox(width: 4), delBtn]],
+            // Kit: Copiar sobe para junto de Editar/Excluir (3 + 3 botões), para
+            // a coluna não ficar mais larga e cortar o nome.
+            children: [
+              if (kitCopyBtn != null) ...[kitCopyBtn, const SizedBox(width: 4)],
+              editBtn,
+              if (canDelete) ...[const SizedBox(width: 4), delBtn],
+            ],
           ),
           const SizedBox(height: 4),
           Row(
@@ -7790,6 +7862,7 @@ class _RowActions extends StatelessWidget {
           if (imagensBtn != null) ...[imagensBtn, const SizedBox(width: 4)],
           if (valorUnitarioBtn != null) ...[valorUnitarioBtn, const SizedBox(width: 4)],
           if (precoBtn != null) ...[precoBtn, const SizedBox(width: 4)],
+          if (kitCopyBtn != null) ...[kitCopyBtn, const SizedBox(width: 4)],
           editBtn,
           if (canDelete) ...[const SizedBox(width: 4), delBtn],
         ],
@@ -7851,17 +7924,31 @@ class _CadastrarItemButton extends StatelessWidget {
 /// Diálogo "Copiar receita": pede o nome da nova receita e devolve o nome
 /// (ou null ao cancelar). O campo de texto é descartado só quando o diálogo
 /// sai da tela (descartar logo após o pop quebrava a animação de saída com Esc).
-class _CopiarReceitaDialog extends StatefulWidget {
-  const _CopiarReceitaDialog({required this.nomeOriginal, required this.nomeJaExiste});
+/// Pede o nome do registro novo ao copiar (receita ou kit).
+class _CopiarRegistroDialog extends StatefulWidget {
+  const _CopiarRegistroDialog({
+    required this.titulo,
+    required this.descricao,
+    required this.rotuloNome,
+    required this.erroVazio,
+    required this.erroDuplicado,
+    required this.nomeOriginal,
+    required this.nomeJaExiste,
+  });
 
+  final String titulo;
+  final String descricao;
+  final String rotuloNome;
+  final String erroVazio;
+  final String erroDuplicado;
   final String nomeOriginal;
   final bool Function(String nome) nomeJaExiste;
 
   @override
-  State<_CopiarReceitaDialog> createState() => _CopiarReceitaDialogState();
+  State<_CopiarRegistroDialog> createState() => _CopiarRegistroDialogState();
 }
 
-class _CopiarReceitaDialogState extends State<_CopiarReceitaDialog> {
+class _CopiarRegistroDialogState extends State<_CopiarRegistroDialog> {
   late final TextEditingController _controller = TextEditingController(text: '${widget.nomeOriginal} (cópia)');
   String? _erro;
 
@@ -7874,9 +7961,9 @@ class _CopiarReceitaDialogState extends State<_CopiarReceitaDialog> {
   void _confirmar() {
     final nome = _controller.text.trim();
     if (nome.isEmpty) {
-      setState(() => _erro = 'Informe o nome da nova receita.');
+      setState(() => _erro = widget.erroVazio);
     } else if (widget.nomeJaExiste(nome)) {
-      setState(() => _erro = 'Já existe uma receita com este nome.');
+      setState(() => _erro = widget.erroDuplicado);
     } else {
       Navigator.of(context).pop(nome);
     }
@@ -7886,19 +7973,19 @@ class _CopiarReceitaDialogState extends State<_CopiarReceitaDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       icon: const Icon(Icons.content_copy_rounded),
-      title: const Text('Copiar receita'),
+      title: Text(widget.titulo),
       content: SizedBox(
         width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Será criada uma nova receita com os mesmos dados, ingredientes e materiais de "${widget.nomeOriginal}".'),
+            Text(widget.descricao),
             const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _controller,
               autofocus: true,
-              decoration: InputDecoration(labelText: 'Nome da nova receita', errorText: _erro),
+              decoration: InputDecoration(labelText: widget.rotuloNome, errorText: _erro),
               onChanged: (_) {
                 if (_erro != null) setState(() => _erro = null);
               },

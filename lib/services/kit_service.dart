@@ -114,6 +114,45 @@ class KitService {
     }
   }
 
+  /// Copia o kit para um novo com o nome [novoNome]: mesmos dados (descrição,
+  /// classificação, NCM, status), produtos e embalagens. Preços praticados e
+  /// imagens do catálogo não são copiados. Se a cópia dos filhos falhar, o kit
+  /// novo é desfeito. Retorna o id do kit novo.
+  Future<int> copiar(int kitId, {required String novoNome}) async {
+    // Só as colunas que o app grava.
+    const colunasKit = 'empresaid,descricao,classificacaokitid,ncm,status';
+    final original = await SupabaseService.selectSingle(table, select: colunasKit, filters: {'kitid': kitId});
+    if (original == null) throw StateError('Kit $kitId não encontrado.');
+
+    final novo = Map<String, dynamic>.from(original)..['nome'] = novoNome.trim();
+    final inserido = await SupabaseService.insert(table, novo);
+    final novoId = inserido.isEmpty ? null : (inserido.first['kitid'] as num?)?.toInt();
+    if (novoId == null) throw StateError('O novo kit não retornou id.');
+
+    try {
+      Future<void> copiarFilhos(String tabela, String colunas) async {
+        final rows = await SupabaseService.from(tabela).select(colunas).eq('kitid', kitId);
+        final copias = [
+          for (final r in rows) Map<String, dynamic>.from(r)..['kitid'] = novoId,
+        ];
+        if (copias.isNotEmpty) await SupabaseService.insertMultiple(tabela, copias);
+      }
+
+      await copiarFilhos(_kitProdutoTable, 'produtoid,quantidade');
+      await copiarFilhos(_kitEmbalagemTable, 'itemid,quantidade');
+      debugPrint('KitService.copiar OK kitId=$kitId -> $novoId');
+      return novoId;
+    } catch (e) {
+      debugPrint('KitService.copiar failed kitId=$kitId (desfazendo $novoId): $e');
+      try {
+        await deleteCascade(novoId);
+      } catch (e2) {
+        debugPrint('KitService.copiar: falha ao desfazer o kit $novoId: $e2');
+      }
+      rethrow;
+    }
+  }
+
   /// Deletes a kit and its dependent rows (kitproduto/kitembalagem) to satisfy
   /// FK constraints.
   ///
