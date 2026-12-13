@@ -47,6 +47,9 @@ class FkDeleteGuard {
     'produto': {'produtoreceita'},
     // Cliente: a exclusão apaga também os endereços (generic list _delete).
     'cliente': {'clienteendereco'},
+    // Item: as embalagens de compra saem junto (ON DELETE CASCADE no banco).
+    // Item já usado em compras continua bloqueado por compraitem.
+    'item': {'embalagemcompra'},
   };
 
   /// Referências que não aparecem como campo nas definições (colunas que o

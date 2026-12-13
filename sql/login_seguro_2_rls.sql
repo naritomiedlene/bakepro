@@ -84,6 +84,7 @@ BEGIN
 			-- filha,             coluna,          mãe,           id da mãe
 			('compraitem',         'compraid',      'compra',      'compraid'),
 			('pagamentoparcelado', 'compraid',      'compra',      'compraid'),
+			('embalagemcompra',    'itemid',        'item',        'itemid'),
 			('estoquelote',        'estoqueid',     'estoque',     'estoqueid'),
 			('ingrediente',        'receitaid',     'receita',     'receitaid'),
 			('material',           'receitaid',     'receita',     'receitaid'),

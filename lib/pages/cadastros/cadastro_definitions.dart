@@ -573,6 +573,70 @@ class Cadastros {
         CadastroField(column: 'taxacartaocredito', label: 'Taxa cartão de crédito (%)', type: CadastroFieldType.number),
       ],
     ),
+    // Embalagens de compra do item: fornecedor, marca e tamanho, convertidos
+    // para a unidade de uso do item (sql/compras_4_embalagem_compra.sql).
+    // Editadas na seção "Embalagens de compra" do formulário do Item.
+    CadastroDefinition(
+      keyName: 'embalagemcompra',
+      title: 'Embalagem de compra',
+      table: 'embalagemcompra',
+      idColumn: 'embalagemcompraid',
+      // Sem empresaid: segue a empresa do item (RLS pela tabela item).
+      scopedByEmpresa: false,
+      visibleInMenu: false,
+      updatedAtColumn: 'dataatualizacao',
+      // Sem campo fixo no topo (a descrição é opcional e fica no fim do formulário).
+      displayColumns: ['fornecedorid', 'marcaid', 'descricao'],
+      fields: [
+        CadastroField(
+          column: 'itemid',
+          label: 'Item',
+          type: CadastroFieldType.number,
+          required: true,
+          fk: CadastroForeignKey(table: 'item', idColumn: 'itemid', labelColumn: 'nome', scopedByEmpresa: true),
+        ),
+        CadastroField(
+          column: 'fornecedorid',
+          label: 'Fornecedor',
+          type: CadastroFieldType.number,
+          fk: CadastroForeignKey(table: 'fornecedor', idColumn: 'fornecedorid', labelColumn: 'nomefantasia', scopedByEmpresa: true),
+        ),
+        CadastroField(
+          column: 'marcaid',
+          label: 'Marca',
+          type: CadastroFieldType.number,
+          fk: CadastroForeignKey(table: 'marca', idColumn: 'marcaid', labelColumn: 'nome', scopedByEmpresa: true),
+        ),
+        CadastroField(
+          column: 'compraunidadeid',
+          label: 'Unidade de compra',
+          type: CadastroFieldType.number,
+          fk: CadastroForeignKey(table: 'unidade', idColumn: 'unidadeid', labelColumn: 'unidade', scopedByEmpresa: false),
+        ),
+        CadastroField(column: 'qtditemporembalagem', label: 'Qtde de itens por embalagem', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'conteudoitem', label: 'Qtde de conteúdo por item', type: CadastroFieldType.number, required: true),
+        CadastroField(
+          column: 'conteudounidadeid',
+          label: 'Unidade de conteúdo',
+          type: CadastroFieldType.number,
+          fk: CadastroForeignKey(table: 'unidade', idColumn: 'unidadeid', labelColumn: 'unidade', scopedByEmpresa: false),
+        ),
+        CadastroField(column: 'fatorconversao', label: 'Fator de conversão', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'descricao', label: 'Descrição (opcional)', type: CadastroFieldType.text),
+        CadastroField(column: 'codigobarras', label: 'Código de barras', type: CadastroFieldType.text),
+        CadastroField(column: 'codigofornecedor', label: 'Código no fornecedor', type: CadastroFieldType.text),
+        CadastroField(
+          column: 'status',
+          label: 'Status',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'A', label: 'Ativa'),
+            CadastroOption(value: 'I', label: 'Inativa'),
+          ],
+        ),
+      ],
+    ),
     CadastroDefinition(
       keyName: 'item',
       title: 'Item',

@@ -8,6 +8,7 @@ import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
+import 'package:bakepro/pages/cadastros/item/item_embalagens_section.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/kit_service.dart';
@@ -558,6 +559,16 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   bool get _isProduto => widget.definition.keyName == 'produto';
 
   bool get _isItem => widget.definition.keyName == 'item';
+
+  /// Id do item para a seção de embalagens de compra: só na edição de item
+  /// comprado (origem 'C'); item produzido pela empresa não tem embalagem.
+  int? get _itemEmbalagensId {
+    if (!_isItem || !_isEdit) return null;
+    final row = widget.initialRow!;
+    if ((row['origem'] ?? 'C').toString().trim().toUpperCase() == 'P') return null;
+    final id = row['itemid'];
+    return id is num ? id.toInt() : null;
+  }
 
   bool get _isRateioDespesa => widget.definition.keyName == 'rateiodespesa';
 
@@ -1730,6 +1741,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     'kitembalagem.itemid',
     'compra.fornecedorid',
     'compra.cartaopagamentoid',
+    'embalagemcompra.fornecedorid',
+    'embalagemcompra.marcaid',
   };
 
   /// Valores fixos do registro criado pelo combobox (`cadastro.coluna`): o
@@ -4055,6 +4068,10 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       return 'Já existe uma marca com este nome para esta empresa. Informe um nome diferente.';
     }
 
+    if (widget.definition.table == 'embalagemcompra' && containsConstraint('uk_embalagemcompra_embalagem')) {
+      return 'Este item já tem uma embalagem igual (mesmo fornecedor, marca, unidade e tamanho).';
+    }
+
     if (widget.definition.table == 'item' && containsConstraint('item_nome_unique')) {
       return 'Já existe um item com este nome para esta empresa. Informe um nome diferente.';
     }
@@ -4165,6 +4182,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     'uf',
     'categoria',
     'classificacaokit',
+    'embalagemcompra',
   };
 
   /// Nome da entidade no singular para o título do formulário (o título da
@@ -4243,6 +4261,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                     child: Column(
                       children: [
                         ..._buildFormChildren(context),
+                        // Item comprado (edição): embalagens de compra (fornecedor, marca, tamanho).
+                        if (_itemEmbalagensId case final itemId?)
+                          ItemEmbalagensSection(
+                            itemId: itemId,
+                            itemNome: widget.initialRow?['nome']?.toString().trim() ?? '',
+                          ),
                       ],
                     ),
                   ),
