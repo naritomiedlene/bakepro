@@ -42,6 +42,7 @@ class KitService {
   static const String table = 'kit';
   static const String _kitProdutoTable = 'kitproduto';
   static const String _kitEmbalagemTable = 'kitembalagem';
+  static const String _kitPrecoTable = 'kitpreco';
 
   // Cache do empresasetup por empresa para não repetir a consulta a cada kit da lista.
   static final Map<int, Future<Map<String, dynamic>?>> _setupByEmpresa = {};
@@ -115,16 +116,20 @@ class KitService {
   }
 
   /// Copia o kit para um novo com o nome [novoNome]: mesmos dados (descrição,
-  /// classificação, NCM, status), produtos e embalagens. Preços praticados e
-  /// imagens do catálogo não são copiados. Se a cópia dos filhos falhar, o kit
-  /// novo é desfeito. Retorna o id do kit novo.
-  Future<int> copiar(int kitId, {required String novoNome}) async {
+  /// classificação, NCM, status), produtos e embalagens. Os preços praticados
+  /// vão conforme [precos] (nenhum, só deliveries ou todos os canais), com a
+  /// mesma data de atualização do original. [canalVenda] ('T'/'D') troca os
+  /// canais de venda do kit novo (nulo = os do original). Imagens não são
+  /// copiadas. Se a cópia dos filhos falhar, o kit novo é desfeito. Retorna o
+  /// id do kit novo.
+  Future<int> copiar(int kitId, {required String novoNome, KitCopiaPrecos precos = KitCopiaPrecos.nenhum, String? canalVenda}) async {
     // Só as colunas que o app grava.
-    const colunasKit = 'empresaid,descricao,classificacaokitid,ncm,status';
+    const colunasKit = 'empresaid,descricao,classificacaokitid,ncm,status,canalvenda';
     final original = await SupabaseService.selectSingle(table, select: colunasKit, filters: {'kitid': kitId});
     if (original == null) throw StateError('Kit $kitId não encontrado.');
 
     final novo = Map<String, dynamic>.from(original)..['nome'] = novoNome.trim();
+    if (canalVenda != null) novo['canalvenda'] = canalVenda;
     final inserido = await SupabaseService.insert(table, novo);
     final novoId = inserido.isEmpty ? null : (inserido.first['kitid'] as num?)?.toInt();
     if (novoId == null) throw StateError('O novo kit não retornou id.');
@@ -140,11 +145,24 @@ class KitService {
 
       await copiarFilhos(_kitProdutoTable, 'produtoid,quantidade');
       await copiarFilhos(_kitEmbalagemTable, 'itemid,quantidade');
+      if (precos != KitCopiaPrecos.nenhum) {
+        var consulta = SupabaseService.from(_kitPrecoTable)
+            .select('empresaid,deliveryid,formapagamento,valorpraticado,dataatualizacao')
+            .eq('kitid', kitId);
+        // Delivery = preço com canal (deliveryid); o Site (PIX/cartão) não tem.
+        if (precos == KitCopiaPrecos.delivery) consulta = consulta.not('deliveryid', 'is', null);
+        final rows = await consulta;
+        final copias = [
+          for (final r in rows) Map<String, dynamic>.from(r)..['kitid'] = novoId,
+        ];
+        if (copias.isNotEmpty) await SupabaseService.insertMultiple(_kitPrecoTable, copias);
+      }
       debugPrint('KitService.copiar OK kitId=$kitId -> $novoId');
       return novoId;
     } catch (e) {
       debugPrint('KitService.copiar failed kitId=$kitId (desfazendo $novoId): $e');
       try {
+        await SupabaseService.delete(_kitPrecoTable, filters: {'kitid': novoId});
         await deleteCascade(novoId);
       } catch (e2) {
         debugPrint('KitService.copiar: falha ao desfazer o kit $novoId: $e2');
@@ -169,4 +187,16 @@ class KitService {
       rethrow;
     }
   }
+}
+
+/// Quais preços praticados vão junto ao copiar um kit.
+enum KitCopiaPrecos {
+  /// Nenhum: o kit novo fica sem preços praticados.
+  nenhum,
+
+  /// Só os dos deliveries (99, iFood, Keeta...).
+  delivery,
+
+  /// Todos os canais: Site (PIX e cartão) e deliveries.
+  todos,
 }

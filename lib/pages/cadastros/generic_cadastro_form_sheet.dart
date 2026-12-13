@@ -1102,6 +1102,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       if (ctrl != null && ctrl.text.trim().isEmpty) ctrl.text = '1';
     }
 
+    // Kit: canais de venda padrão "Todos os canais" (T) — no novo kit e em kit
+    // antigo sem valor.
+    if (widget.definition.keyName == 'kit') {
+      final ctrl = _ctrls['canalvenda'];
+      if (ctrl != null && ctrl.text.trim().isEmpty) ctrl.text = kitCanalVendaTodos;
+    }
+
     // Item: origem padrão "Comprado" (C) — no novo item e em item antigo sem valor.
     if (_isItem) {
       final ctrl = _ctrls['origem'];

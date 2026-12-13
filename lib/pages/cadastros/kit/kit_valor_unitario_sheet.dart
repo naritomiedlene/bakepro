@@ -15,6 +15,7 @@ Future<void> showKitValorUnitarioSheet(
   required String nomeKit,
   required num? totalKit,
   required num? totalItens,
+  bool somenteDelivery = false,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -28,6 +29,7 @@ Future<void> showKitValorUnitarioSheet(
       nomeKit: nomeKit,
       totalKit: totalKit,
       totalItens: totalItens,
+      somenteDelivery: somenteDelivery,
     ),
   );
 }
@@ -47,6 +49,7 @@ class _KitValorUnitarioSheet extends StatefulWidget {
     required this.nomeKit,
     required this.totalKit,
     required this.totalItens,
+    required this.somenteDelivery,
   });
 
   final int kitId;
@@ -54,6 +57,9 @@ class _KitValorUnitarioSheet extends StatefulWidget {
   final String nomeKit;
   final num? totalKit;
   final num? totalItens;
+
+  /// Kit só delivery: sem as linhas do Site.
+  final bool somenteDelivery;
 
   @override
   State<_KitValorUnitarioSheet> createState() => _KitValorUnitarioSheetState();
@@ -116,7 +122,8 @@ class _KitValorUnitarioSheetState extends State<_KitValorUnitarioSheet> {
       final canais = <_Canal>[
         _Canal(nome: 'Kit (sem taxas)', icon: Icons.card_giftcard_rounded, valorTotal: widget.totalKit),
         // Site: uma linha por forma de pagamento (PIX e cartão); cada app: um preço só.
-        for (final f in KitFormaPagamento.site)
+        if (!widget.somenteDelivery)
+          for (final f in KitFormaPagamento.site)
           _Canal(
             nome: 'Site · ${f.nome}',
             icon: Icons.storefront_rounded,

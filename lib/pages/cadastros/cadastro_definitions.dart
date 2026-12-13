@@ -8,6 +8,17 @@ class CadastroOption {
   final String label;
 }
 
+/// Canais de venda do kit (`kit.canalvenda`).
+const String kitCanalVendaTodos = 'T';
+const String kitCanalVendaDelivery = 'D';
+const List<CadastroOption> kitCanaisVenda = [
+  CadastroOption(value: kitCanalVendaTodos, label: 'Todos os canais'),
+  CadastroOption(value: kitCanalVendaDelivery, label: 'Somente delivery'),
+];
+
+/// O kit é vendido só no delivery (sem Site/balcão)?
+bool kitSomenteDelivery(Map<String, dynamic>? kit) => (kit?['canalvenda'] ?? '').toString().trim().toUpperCase() == kitCanalVendaDelivery;
+
 /// Formas de pagamento da compra (`compra.formapagamento`).
 const List<CadastroOption> compraFormasPagamento = [
   CadastroOption(value: '1', label: 'PIX'),
@@ -785,6 +796,15 @@ class Cadastros {
           label: 'Classificação',
           type: CadastroFieldType.number,
           fk: CadastroForeignKey(table: 'classificacaokit', idColumn: 'classificacaokitid', labelColumn: 'nome', scopedByEmpresa: true),
+        ),
+        // Onde o kit é vendido: todos os canais (Site e delivery) ou só delivery
+        // (ex.: cópia com outras embalagens e outro preço para os apps).
+        CadastroField(
+          column: 'canalvenda',
+          label: 'Canais de venda',
+          type: CadastroFieldType.option,
+          required: true,
+          options: kitCanaisVenda,
         ),
         // Cupom fiscal (NFC-e): 8 dígitos; opcional (só para quem emite).
         CadastroField(column: 'ncm', label: 'NCM (cupom fiscal)', type: CadastroFieldType.text),

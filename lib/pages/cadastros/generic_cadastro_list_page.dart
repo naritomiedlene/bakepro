@@ -134,6 +134,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   List<Map<String, dynamic>> _kitClassificacoes = const [];
   int? _kitClassificacaoFiltroId;
 
+  /// Kit: filtro de canais de venda (null = todos; 'D' = só delivery;
+  /// 'T' = vendidos em todos os canais).
+  String? _kitCanalFiltro;
+
   // Produto: filtro por categoria (null = TODOS).
   int? _produtoCategoriaFiltroId;
 
@@ -1009,11 +1013,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       case 'item':
         return _itemFilteredRows;
       case 'kit':
-        if (_kitClassificacaoFiltroId == null && _kitSearchQuery.isEmpty) return _rows;
+        if (_kitClassificacaoFiltroId == null && _kitCanalFiltro == null && _kitSearchQuery.isEmpty) return _rows;
         final palavras = _palavrasDaBusca(_kitSearchQuery);
         return _rows
             .where((r) =>
                 (_kitClassificacaoFiltroId == null || (r['classificacaokitid'] as num?)?.toInt() == _kitClassificacaoFiltroId) &&
+                (_kitCanalFiltro == null || kitSomenteDelivery(r) == (_kitCanalFiltro == kitCanalVendaDelivery)) &&
                 _nomeBate(r['nome'], palavras))
             .toList(growable: false);
       case 'marca':
@@ -1056,6 +1061,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _itemOrigemFiltro = null;
       _applyItemFilter();
       _kitClassificacaoFiltroId = null;
+      _kitCanalFiltro = null;
       _kitSearchQuery = '';
       _kitSearchController.text = '';
       _nomeSearchQuery = '';
@@ -1348,7 +1354,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final imposto = _empresaSetupImpostoPct;
     // Site duas vezes: PIX e cartão de crédito (taxa da forma somada às do canal).
     // Cada app: um preço só, pago no app (só a taxa total do app + imposto).
+    // Kit só delivery: sem o Site (PIX/cartão).
+    final soDelivery = kitSomenteDelivery(row);
     final canais = <KitCanal>[
+      if (!soDelivery)
       for (final f in KitFormaPagamento.site)
         KitCanal(
           deliveryId: null,
@@ -1928,13 +1937,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
     final session = context.read<AppSessionController>();
     final filtroId = _kitClassificacaoFiltroId;
-    final filtroNome = filtroId == null
+    final filtroClassif = filtroId == null
         ? 'TODOS'
         : (_kitClassificacoes
                 .where((c) => (c['classificacaokitid'] as num?)?.toInt() == filtroId)
                 .map((c) => (c['nome'] ?? '').toString())
                 .firstOrNull ??
             '#$filtroId');
+    // Filtro de canais também vai no cabeçalho do PDF.
+    final filtroCanal = kitCanaisVenda.where((o) => o.value == _kitCanalFiltro).map((o) => o.label).firstOrNull;
+    final filtroNome = filtroCanal == null ? filtroClassif : '$filtroClassif · $filtroCanal';
 
     if (tipo == 'lista') {
       final kits = List<Map<String, dynamic>>.from(rows);
@@ -1982,6 +1994,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         num? praticado(int? deliveryId, KitFormaPagamento f) =>
             kitId is num ? (precos[kitId.toInt()] ?? const {})[kitPrecoChave(deliveryId, f)]?.valor : null;
         final classificacao = row['classificacao'];
+        final soDelivery = kitSomenteDelivery(row);
         return KitPdfLinha(
           nome: (row['nome'] ?? '').toString().trim(),
           classificacao: classificacao is Map ? classificacao['nome']?.toString() : null,
@@ -1990,10 +2003,11 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           totalProdutos: totals?.totalProdutos,
           totalEmbalagem: totals?.totalEmbalagensComTaxa,
           valorTotal: total,
-          valorListaSitePix: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(KitFormaPagamento.pix, taxaPix, taxaCartao)]),
-          valorListaSiteCartao: calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(KitFormaPagamento.cartao, taxaPix, taxaCartao)]),
-          precoPraticadoSitePix: praticado(null, KitFormaPagamento.pix),
-          precoPraticadoSiteCartao: praticado(null, KitFormaPagamento.cartao),
+          // Kit só delivery: sem valores no Site.
+          valorListaSitePix: soDelivery ? null : calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(KitFormaPagamento.pix, taxaPix, taxaCartao)]),
+          valorListaSiteCartao: soDelivery ? null : calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(KitFormaPagamento.cartao, taxaPix, taxaCartao)]),
+          precoPraticadoSitePix: soDelivery ? null : praticado(null, KitFormaPagamento.pix),
+          precoPraticadoSiteCartao: soDelivery ? null : praticado(null, KitFormaPagamento.cartao),
           deliveries: [
             for (final d in deliveries)
               KitPdfDelivery(
@@ -3111,7 +3125,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         if (r['empresaid'] == empresaId) chave(r['nome']),
     };
 
-    final novoNome = await showDialog<String>(
+    final escolha = await showDialog<({String nome, List<int> escolhas})>(
       context: context,
       builder: (ctx) => _CopiarRegistroDialog(
         titulo: 'Copiar receita',
@@ -3123,7 +3137,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         nomeJaExiste: (nome) => nomesExistentes.contains(chave(nome)),
       ),
     );
-    if (novoNome == null || !mounted) return;
+    if (escolha == null || !mounted) return;
+    final novoNome = escolha.nome;
 
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isLoading = true);
@@ -3150,8 +3165,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   }
 
   /// Copia o kit para um novo (dados, produtos e embalagens), pedindo o nome
-  /// do novo. Preços praticados e imagens não vão junto. Depois o kit novo
-  /// fica em destaque na lista.
+  /// do novo e quais preços praticados levar (nenhum, deliveries ou todos).
+  /// Imagens não vão junto. Depois o kit novo fica em destaque na lista.
   Future<void> _copiarKit(Map<String, dynamic> row) async {
     final kitId = (row['kitid'] as num?)?.toInt();
     if (kitId == null) return;
@@ -3163,25 +3178,54 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         if (r['empresaid'] == empresaId) chave(r['nome']),
     };
 
-    final novoNome = await showDialog<String>(
+    // Grupo 0: canais de venda (todos, só delivery), começando pelo do original.
+    // Grupo 1: preços praticados, na ordem de KitCopiaPrecos (nenhum, delivery, todos).
+    final origemSoDelivery = kitSomenteDelivery(row);
+    final escolha = await showDialog<({String nome, List<int> escolhas})>(
       context: context,
       builder: (ctx) => _CopiarRegistroDialog(
         titulo: 'Copiar kit',
         descricao: 'Será criado um novo kit com os mesmos dados, produtos e embalagens de "$nomeOriginal". '
-            'Os preços praticados e as imagens do catálogo não são copiados.',
+            'As imagens do catálogo não são copiadas.',
         rotuloNome: 'Nome do novo kit',
         erroVazio: 'Informe o nome do novo kit.',
         erroDuplicado: 'Já existe um kit com este nome.',
         nomeOriginal: nomeOriginal,
         nomeJaExiste: (nome) => nomesExistentes.contains(chave(nome)),
+        grupos: [
+          _GrupoOpcoesCopia(
+            titulo: 'Canais de venda do novo kit',
+            opcoes: const ['Todos os canais (Site e delivery)', 'Somente delivery'],
+            inicial: origemSoDelivery ? 1 : 0,
+          ),
+          _GrupoOpcoesCopia(
+            titulo: 'Preços praticados',
+            opcoes: [
+              'Não copiar',
+              'Copiar só os dos deliveries',
+              // Original só delivery não tem preço de Site para copiar.
+              if (!origemSoDelivery) 'Copiar de todos os canais',
+            ],
+          ),
+        ],
+        // Kit novo só delivery: não leva preço do Site.
+        opcaoOculta: (grupo, opcao, escolhas) => grupo == 1 && opcao == 2 && escolhas[0] == 1,
       ),
     );
-    if (novoNome == null || !mounted) return;
+    if (escolha == null || !mounted) return;
+    final novoNome = escolha.nome;
+    final novoSoDelivery = escolha.escolhas[0] == 1;
+    final precos = KitCopiaPrecos.values[escolha.escolhas[1]];
 
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isLoading = true);
     try {
-      final novoId = await KitService().copiar(kitId, novoNome: novoNome);
+      final novoId = await KitService().copiar(
+        kitId,
+        novoNome: novoNome,
+        precos: precos,
+        canalVenda: novoSoDelivery ? kitCanalVendaDelivery : kitCanalVendaTodos,
+      );
       if (!mounted) return;
       // O kit novo fica em destaque (como depois de editar).
       _marcarRegistroEditado({widget.definition.idColumn: novoId});
@@ -4072,47 +4116,70 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ),
           );
 
-    // Kit: filtro por classificação (TODOS = sem filtro). Fica logo abaixo do
-    // filtro de nome, como Categoria abaixo do filtro de Produto.
-    final kitFilterField = !isKit || _contextReceitaId != null
-        ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(AppRadius.xl),
-                border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 2),
-                child: Row(
-                  children: [
-                    Icon(Icons.filter_list_rounded, size: 18, color: cs.onSurfaceVariant),
-                    const SizedBox(width: 10),
-                    Text('Classificação:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SearchableSelectField<int?>(
-                        decoration: _filtroSemBordaDecoration,
-                        hint: 'TODOS',
-                        value: _kitClassificacaoFiltroId,
-                        options: [
-                          const SearchableOption<int?>(value: null, label: 'TODOS'),
-                          for (final c in _kitClassificacoes)
-                            if (c['classificacaokitid'] is num)
-                              SearchableOption<int?>(
-                                value: (c['classificacaokitid'] as num).toInt(),
-                                label: (c['nome'] ?? '').toString(),
-                              ),
-                        ],
-                        onChanged: (v) => setState(() => _kitClassificacaoFiltroId = v),
-                      ),
-                    ),
-                  ],
-                ),
+    // Kit: filtros por classificação e por canais de venda (TODOS = sem
+    // filtro). Ficam logo abaixo do filtro de nome, como Categoria abaixo do
+    // filtro de Produto.
+    Widget kitFiltroLinha(String rotulo, IconData icon, Widget campo) => Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(AppRadius.xl),
+              border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 2),
+              child: Row(
+                children: [
+                  Icon(icon, size: 18, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 10),
+                  Text(rotulo, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  const SizedBox(width: 10),
+                  Expanded(child: campo),
+                ],
               ),
             ),
+          ),
+        );
+    final kitFilterField = !isKit || _contextReceitaId != null
+        ? const SizedBox.shrink()
+        : Column(
+            children: [
+              kitFiltroLinha(
+                'Classificação:',
+                Icons.filter_list_rounded,
+                SearchableSelectField<int?>(
+                  decoration: _filtroSemBordaDecoration,
+                  hint: 'TODOS',
+                  value: _kitClassificacaoFiltroId,
+                  options: [
+                    const SearchableOption<int?>(value: null, label: 'TODOS'),
+                    for (final c in _kitClassificacoes)
+                      if (c['classificacaokitid'] is num)
+                        SearchableOption<int?>(
+                          value: (c['classificacaokitid'] as num).toInt(),
+                          label: (c['nome'] ?? '').toString(),
+                        ),
+                  ],
+                  onChanged: (v) => setState(() => _kitClassificacaoFiltroId = v),
+                ),
+              ),
+              kitFiltroLinha(
+                // Rótulo curto: com "Canais de venda:" o valor era cortado no celular.
+                'Canais:',
+                Icons.storefront_rounded,
+                SearchableSelectField<String?>(
+                  decoration: _filtroSemBordaDecoration,
+                  hint: 'TODOS',
+                  value: _kitCanalFiltro,
+                  options: [
+                    const SearchableOption<String?>(value: null, label: 'TODOS'),
+                    for (final o in kitCanaisVenda) SearchableOption<String?>(value: o.value, label: o.label),
+                  ],
+                  onChanged: (v) => setState(() => _kitCanalFiltro = v),
+                ),
+              ),
+            ],
           );
 
     // Produto: filtro por categoria (TODOS = sem filtro). As opções vêm das
@@ -5678,8 +5745,10 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
               imposto == null ? null : calcularValorDeLista(prod, [imposto, ...taxasCanal, kitTaxaFormaPct(f, widget.taxaPixPct, widget.taxaCartaoPct)]);
 
           // Canais (Site + deliveries ativos), cada um com sua cor: faixa à esquerda
-          // na grade (tela larga) e nos blocos (celular).
+          // na grade (tela larga) e nos blocos (celular). Kit só delivery: sem Site.
+          final soDelivery = kitSomenteDelivery(widget.row);
           final canais = <_KitCanalLinha>[
+            if (!soDelivery)
             _KitCanalLinha(
               deliveryId: null,
               nome: 'Site',
@@ -5743,12 +5812,20 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
 
           final totalKit = Align(
             alignment: Alignment.centerLeft,
-            child: _InlineInfoPill(
-              icon: Icons.shopping_bag_rounded,
-              label: 'Valor total do kit - R\$',
-              value: formatPtBrCurrency(prod),
-              colorScheme: cs,
-              total: true,
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _InlineInfoPill(
+                  icon: Icons.shopping_bag_rounded,
+                  label: 'Valor total do kit - R\$',
+                  value: formatPtBrCurrency(prod),
+                  colorScheme: cs,
+                  total: true,
+                ),
+                if (soDelivery) const CountBadge('Somente delivery', dense: true, outlined: true),
+              ],
             ),
           );
 
@@ -5775,14 +5852,15 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                 border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
               ),
               clipBehavior: Clip.antiAlias,
+              // Kit só delivery: sem as colunas do cartão (só o Site tem).
               child: Table(
-                columnWidths: const {
-                  0: FlexColumnWidth(1.9),
-                  1: FlexColumnWidth(1.5),
-                  2: FlexColumnWidth(1.4),
-                  3: FlexColumnWidth(2),
-                  4: FlexColumnWidth(1.4),
-                  5: FlexColumnWidth(2),
+                columnWidths: {
+                  0: const FlexColumnWidth(1.9),
+                  1: const FlexColumnWidth(1.5),
+                  2: const FlexColumnWidth(1.4),
+                  3: const FlexColumnWidth(2),
+                  if (!soDelivery) 4: const FlexColumnWidth(1.4),
+                  if (!soDelivery) 5: const FlexColumnWidth(2),
                 },
                 defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                 children: [
@@ -5791,10 +5869,10 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                     children: [
                       cab('Canal', esquerda: true),
                       cab('Taxa'),
-                      cab('Lista PIX / app'),
-                      cab('Praticado PIX / app'),
-                      cab('Lista cartão'),
-                      cab('Praticado cartão'),
+                      cab(soDelivery ? 'Lista app' : 'Lista PIX / app'),
+                      cab(soDelivery ? 'Praticado app' : 'Praticado PIX / app'),
+                      if (!soDelivery) cab('Lista cartão'),
+                      if (!soDelivery) cab('Praticado cartão'),
                     ],
                   ),
                   for (var i = 0; i < canais.length; i++)
@@ -5829,7 +5907,7 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                           cel(praticado(canais[i], f, valorLista(canais[i].taxasCanal, f))),
                         ],
                         // App de delivery: preço único; colunas do cartão vazias.
-                        if (canais[i].deliveryId != null) ...[const SizedBox.shrink(), const SizedBox.shrink()],
+                        if (canais[i].deliveryId != null && !soDelivery) ...[const SizedBox.shrink(), const SizedBox.shrink()],
                       ],
                     ),
                 ],
@@ -7808,6 +7886,7 @@ class _RowActions extends StatelessWidget {
                 nomeKit: (row['nome'] ?? 'Kit').toString().trim(),
                 totalKit: totais?.totalKitComTaxa,
                 totalItens: totais?.totalItens,
+                somenteDelivery: kitSomenteDelivery(row),
               );
               await voltar?.call(false);
             },
@@ -7924,7 +8003,19 @@ class _CadastrarItemButton extends StatelessWidget {
 /// Diálogo "Copiar receita": pede o nome da nova receita e devolve o nome
 /// (ou null ao cancelar). O campo de texto é descartado só quando o diálogo
 /// sai da tela (descartar logo após o pop quebrava a animação de saída com Esc).
-/// Pede o nome do registro novo ao copiar (receita ou kit).
+/// Grupo de escolhas extras na janela de copiar (ex.: kit: canais de venda,
+/// preços praticados).
+class _GrupoOpcoesCopia {
+  const _GrupoOpcoesCopia({required this.titulo, required this.opcoes, this.inicial = 0});
+
+  final String titulo;
+  final List<String> opcoes;
+  final int inicial;
+}
+
+/// Pede o nome do registro novo ao copiar (receita ou kit) e, se houver
+/// [grupos], uma escolha em cada grupo. Devolve o nome e o índice escolhido
+/// em cada grupo.
 class _CopiarRegistroDialog extends StatefulWidget {
   const _CopiarRegistroDialog({
     required this.titulo,
@@ -7934,6 +8025,8 @@ class _CopiarRegistroDialog extends StatefulWidget {
     required this.erroDuplicado,
     required this.nomeOriginal,
     required this.nomeJaExiste,
+    this.grupos = const [],
+    this.opcaoOculta,
   });
 
   final String titulo;
@@ -7943,6 +8036,11 @@ class _CopiarRegistroDialog extends StatefulWidget {
   final String erroDuplicado;
   final String nomeOriginal;
   final bool Function(String nome) nomeJaExiste;
+  final List<_GrupoOpcoesCopia> grupos;
+
+  /// Opção que não se aplica com as escolhas atuais (fica escondida; se
+  /// estava marcada, passa para a opção visível anterior do grupo).
+  final bool Function(int grupo, int opcao, List<int> escolhas)? opcaoOculta;
 
   @override
   State<_CopiarRegistroDialog> createState() => _CopiarRegistroDialogState();
@@ -7950,12 +8048,28 @@ class _CopiarRegistroDialog extends StatefulWidget {
 
 class _CopiarRegistroDialogState extends State<_CopiarRegistroDialog> {
   late final TextEditingController _controller = TextEditingController(text: '${widget.nomeOriginal} (cópia)');
+  late final List<int> _escolhas = [for (final g in widget.grupos) g.inicial];
   String? _erro;
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  bool _oculta(int g, int i) => widget.opcaoOculta?.call(g, i, _escolhas) ?? false;
+
+  void _escolher(int g, int i) {
+    setState(() {
+      _escolhas[g] = i;
+      // Escolha que deixou de valer em outro grupo: vai para a opção visível
+      // anterior (ex.: "todos os canais" → "só os dos deliveries").
+      for (var o = 0; o < _escolhas.length; o++) {
+        while (_escolhas[o] > 0 && _oculta(o, _escolhas[o])) {
+          _escolhas[o]--;
+        }
+      }
+    });
   }
 
   void _confirmar() {
@@ -7965,7 +8079,7 @@ class _CopiarRegistroDialogState extends State<_CopiarRegistroDialog> {
     } else if (widget.nomeJaExiste(nome)) {
       setState(() => _erro = widget.erroDuplicado);
     } else {
-      Navigator.of(context).pop(nome);
+      Navigator.of(context).pop((nome: nome, escolhas: List<int>.unmodifiable(_escolhas)));
     }
   }
 
@@ -7976,22 +8090,48 @@ class _CopiarRegistroDialogState extends State<_CopiarRegistroDialog> {
       title: Text(widget.titulo),
       content: SizedBox(
         width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.descricao),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              decoration: InputDecoration(labelText: widget.rotuloNome, errorText: _erro),
-              onChanged: (_) {
-                if (_erro != null) setState(() => _erro = null);
-              },
-              onSubmitted: (_) => _confirmar(),
-            ),
-          ],
+        // Celular: com os grupos de opções a janela pode passar da altura.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.descricao),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                decoration: InputDecoration(labelText: widget.rotuloNome, errorText: _erro),
+                onChanged: (_) {
+                  if (_erro != null) setState(() => _erro = null);
+                },
+                onSubmitted: (_) => _confirmar(),
+              ),
+              for (var g = 0; g < widget.grupos.length; g++) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(widget.grupos[g].titulo, style: Theme.of(context).textTheme.labelLarge),
+                RadioGroup<int>(
+                  groupValue: _escolhas[g],
+                  onChanged: (v) {
+                    if (v != null) _escolher(g, v);
+                  },
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < widget.grupos[g].opcoes.length; i++)
+                        if (!_oculta(g, i))
+                          RadioListTile<int>(
+                            value: i,
+                            title: Text(widget.grupos[g].opcoes[i]),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
       actions: [

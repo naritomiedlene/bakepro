@@ -624,6 +624,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       nomeKit: (kit['nome'] ?? 'Kit').toString().trim(),
       totalKit: totalKit,
       totalItens: totalItens,
+      somenteDelivery: kitSomenteDelivery(kit),
     );
   }
 
@@ -724,6 +725,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
         classificacao: classificacao,
         descricao: kit['descricao']?.toString(),
         inativo: (kit['status'] ?? '').toString().trim().toUpperCase() == 'I',
+        somenteDelivery: kitSomenteDelivery(kit),
         produtos: produtos,
         embalagens: embalagens,
         taxaAdmPct: taxaAdm,

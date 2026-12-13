@@ -1,6 +1,7 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
@@ -152,6 +153,9 @@ class _PedidoPageState extends State<PedidoPage> {
   Map<int, String> _kitDescricoes = const {};
   Set<int> _kitsAtivos = const {};
 
+  /// Kits vendidos só no delivery: não aparecem em pedido do Site/balcão.
+  Set<int> _kitsSoDelivery = const {};
+
   /// Classificação de cada kit (null = sem classificação) e as classificações
   /// usadas pelos kits ativos, para filtrar o combo de kits.
   Map<int, int?> _kitClassificacao = const {};
@@ -285,7 +289,7 @@ class _PedidoPageState extends State<PedidoPage> {
         SupabaseService.select('cliente',
             select: 'clienteid,nome,dddcel,cel', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 5000),
         SupabaseService.select('kit',
-            select: 'kitid,nome,descricao,status,classificacaokitid', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 1000),
+            select: 'kitid,nome,descricao,status,classificacaokitid,canalvenda', filters: {'empresaid': empresaId}, orderBy: 'nome', ascending: true, limit: 1000),
         SupabaseConfig.client
             .from('empresadelivery')
             .select('empresadeliveryid,deliveryid,taxadelivery,status,delivery:deliveryid(nome,status)')
@@ -343,6 +347,10 @@ class _PedidoPageState extends State<PedidoPage> {
       _kitsAtivos = {
         for (final k in kits)
           if (k['status']?.toString().toUpperCase() == 'A') (k['kitid'] as num).toInt()
+      };
+      _kitsSoDelivery = {
+        for (final k in kits)
+          if (kitSomenteDelivery(k)) (k['kitid'] as num).toInt()
       };
       _kitClassificacao = {for (final k in kits) (k['kitid'] as num).toInt(): (k['classificacaokitid'] as num?)?.toInt()};
       // Só as classificações que têm algum kit ativo.
@@ -888,6 +896,9 @@ class _PedidoPageState extends State<PedidoPage> {
     if (_itens.isEmpty) return _falhar('Inclua pelo menos um kit.');
     for (final (n, i) in _itens.indexed) {
       if (i.kitId == null) return _falhar('Escolha o kit da linha ${n + 1}.');
+      if (!_kitVendidoNoTipo(i.kitId!)) {
+        return _falhar('O kit "${_kitNomes[i.kitId] ?? ''}" (linha ${n + 1}) é vendido somente no delivery.');
+      }
       final q = parsePtBrNumber(i.quantidade.text);
       if (q == null || q <= 0 || q != q.roundToDouble()) return _falhar('Quantidade inválida na linha ${n + 1} (use número inteiro maior que zero).');
       final p = parsePtBrNumber(i.preco.text);
@@ -1692,6 +1703,9 @@ class _PedidoPageState extends State<PedidoPage> {
   }
 
   /// O kit [id] passa no filtro de classificação do card Kits.
+  /// Kit só delivery só entra em pedido delivery.
+  bool _kitVendidoNoTipo(int id) => _isDelivery || !_kitsSoDelivery.contains(id);
+
   bool _kitNoFiltro(int id) => switch (_filtroClassificacao) {
         _classifTodas => true,
         _classifNenhuma => _kitClassificacao[id] == null,
@@ -1735,7 +1749,8 @@ class _PedidoPageState extends State<PedidoPage> {
     final kit = SearchableSelectField<int>(
       options: [
         for (final e in _kitNomes.entries)
-          if ((_kitsAtivos.contains(e.key) && _kitNoFiltro(e.key)) || e.key == item.kitId) SearchableOption(value: e.key, label: e.value),
+          if ((_kitsAtivos.contains(e.key) && _kitNoFiltro(e.key) && _kitVendidoNoTipo(e.key)) || e.key == item.kitId)
+            SearchableOption(value: e.key, label: e.value),
       ],
       value: item.kitId,
       onChanged: _salvando ? null : (v) => _setKit(item, v),

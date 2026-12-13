@@ -44,6 +44,8 @@ class KitFichaPdfReport {
     String? classificacao,
     String? descricao,
     bool inativo = false,
+    /// Kit vendido só no delivery: sem a linha do Site nos preços a publicar.
+    bool somenteDelivery = false,
     required List<KitFichaProduto> produtos,
     required List<KitFichaEmbalagem> embalagens,
     num? taxaAdmPct,
@@ -151,13 +153,14 @@ class KitFichaPdfReport {
           linhasDestaque: {embalagens.length, embalagens.length + 2},
         ),
       // Preços a publicar: mesmos valores da lista de kits.
-      RelatorioPdfBase.tituloGrupo('Preços a serem publicados',
+      RelatorioPdfBase.tituloGrupo(somenteDelivery ? 'Preços a serem publicados (somente delivery)' : 'Preços a serem publicados',
           info: 'Imposto: ${pct(impostoPct)}   |   Taxa motoboy: ${pct(taxaMotoboyPct)}   |   '
               'Taxa PIX: ${pct(taxaPixPct)}   |   Taxa cartão: ${pct(taxaCartaoPct)}'),
       RelatorioPdfBase.tabela(
         headers: const ['Canal', 'Taxa', 'Lista PIX / app', 'Praticado PIX / app', 'Lista cartão', 'Praticado cartão'],
         data: [
           ['Valor total do kit', '-', money(totalKit), '', '', ''],
+          if (!somenteDelivery)
           [
             'Site (imposto + taxa motoboy)',
             pct(taxaMotoboyPct),
