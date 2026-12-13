@@ -248,7 +248,6 @@ class _CompraCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
 
     final t = Theme.of(context).textTheme;
 
@@ -272,9 +271,18 @@ class _CompraCard extends StatelessWidget {
       if (parcelas != null) InfoPill(icon: Icons.calendar_view_month_rounded, label: 'Parcelas', value: parcelas),
       if (cartaoTexto.isNotEmpty) InfoPill(icon: Icons.credit_card_rounded, label: 'Cartão', value: cartaoTexto),
     ];
-    // Celular: sem o rótulo "Total" (fica o ícone, o valor e a borda dourada),
-    // para caber na mesma linha da NF ao lado dos ícones.
-    final chipTotal = InfoPill(label: estreito ? '' : 'Total', value: valor, total: true);
+    // Total no padrão (ameixa com borda dourada). Celular: só o valor, sem
+    // rótulo e sem ícone, para caber na mesma linha da NF ao lado dos ícones.
+    final chipTotal = estreito
+        ? InfoPill(
+            label: '',
+            value: valor,
+            backgroundColor: AppStatusColors.calculatedValueBackground,
+            foregroundColor: AppStatusColors.onCalculatedValue,
+            borderColor: AppStatusColors.totalCalculadoBorder,
+            borderWidth: AppStatusColors.totalCalculadoBorderWidth,
+          )
+        : InfoPill(label: 'Total', value: valor, total: true);
 
     Widget cards(List<Widget> children) => Wrap(
           spacing: AppSpacing.xs,
@@ -329,14 +337,16 @@ class _CompraCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
+                  // Celular: sem folga extra, para NF e Total caberem ao lado dos ícones.
+                  SizedBox(width: estreito ? 2 : AppSpacing.sm),
                   AcoesComPosicao(
                     posicao: posicao,
                     total: total,
                     acoes: [
-                      AppActionIconButton.delete(onPressed: onDelete),
+                      // Lápis (abrir/editar) e lixeira, no padrão das outras listas.
+                      AppActionIconButton.edit(onPressed: (id is num) ? () => onOpen(id.toInt()) : null),
                       const SizedBox(width: 4),
-                      Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                      AppActionIconButton.delete(onPressed: onDelete),
                     ],
                   ),
                 ],

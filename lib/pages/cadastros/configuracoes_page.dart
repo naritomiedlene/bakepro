@@ -44,6 +44,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   _Aviso? _avisoRaio;
   _Aviso? _avisoOrigem;
 
+  // Período do custo médio ponderado dos itens (dias).
+  final _custoMedioDias = TextEditingController();
+  int _custoMedioDiasSalvo = ConfiguracaoService.custoMedioDiasPadrao;
+  bool _salvandoCustoMedio = false;
+  _Aviso? _avisoCustoMedio;
+
   static const _chaves = [
     ConfiguracaoService.fornecedorCnpjObrigatorio,
     ConfiguracaoService.fornecedorRazaoSocialObrigatoria,
@@ -61,6 +67,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   @override
   void dispose() {
     _raio.dispose();
+    _custoMedioDias.dispose();
     super.dispose();
   }
 
@@ -79,8 +86,11 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     }
     final area = await AreaEntrega.carregar(empresaId);
     final comanda = await ConfiguracaoService.lerTexto(empresaId, ConfiguracaoService.pedidoComandaFormato);
+    final custoMedioDias = await ConfiguracaoService.lerCustoMedioDias(empresaId);
     if (!mounted) return;
     setState(() {
+      _custoMedioDiasSalvo = custoMedioDias;
+      _custoMedioDias.text = '$custoMedioDias';
       _formatoComanda = comanda == ConfiguracaoService.comandaA4 ? ConfiguracaoService.comandaA4 : ConfiguracaoService.comandaBobina80;
       _cidades = area.cidades;
       _raioSalvo = area.raioKm;
@@ -180,6 +190,89 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
         }
         return Row(children: [Expanded(child: texto), const SizedBox(width: AppSpacing.md), seletor(false)]);
       }),
+    );
+  }
+
+  int? get _custoMedioDiasDigitado => int.tryParse(_custoMedioDias.text.trim());
+
+  Future<void> _salvarCustoMedioDias() async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    final dias = _custoMedioDiasDigitado;
+    if (dias == null || dias < 1 || dias > 3650) {
+      setState(() => _avisoCustoMedio = const _Aviso('Informe o período em dias, de 1 a 3650 (padrão: 90).', erro: true));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _salvandoCustoMedio = true;
+      _avisoCustoMedio = null;
+    });
+    try {
+      await ConfiguracaoService.gravarTexto(empresaId, ConfiguracaoService.custoMedioDias, '$dias');
+      if (!mounted) return;
+      setState(() {
+        _custoMedioDiasSalvo = dias;
+        _custoMedioDias.text = '$dias';
+        _avisoCustoMedio = _Aviso('Período do custo médio salvo: $dias ${dias == 1 ? 'dia' : 'dias'}.');
+      });
+    } catch (e) {
+      debugPrint('ConfiguracoesPage: falha ao gravar período do custo médio: $e');
+      if (mounted) setState(() => _avisoCustoMedio = const _Aviso('Não foi possível salvar o período.', erro: true));
+    } finally {
+      if (mounted) setState(() => _salvandoCustoMedio = false);
+    }
+  }
+
+  /// Período (dias) das compras usadas no custo médio ponderado dos itens.
+  Widget _custoMedio(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final alterado = _custoMedioDiasDigitado != _custoMedioDiasSalvo;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Período do custo médio ponderado', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(
+            'O custo médio de cada item é a média das compras dos últimos dias informados aqui, '
+            'pesada pela quantidade comprada. Padrão: ${ConfiguracaoService.custoMedioDiasPadrao} dias.',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  controller: _custoMedioDias,
+                  enabled: !_salvandoCustoMedio,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+                  onChanged: (_) => setState(() => _avisoCustoMedio = null),
+                  onSubmitted: (_) => _salvarCustoMedioDias(),
+                  decoration: const InputDecoration(labelText: 'Período', suffixText: 'dias', hintText: 'ex.: 90'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: FilledButton.tonal(
+                  onPressed: _salvandoCustoMedio || !alterado ? null : _salvarCustoMedioDias,
+                  child: const Text('Salvar período'),
+                ),
+              ),
+            ],
+          ),
+          if (_avisoCustoMedio != null) ...[
+            const SizedBox(height: 4),
+            _avisoCustoMedio!.build(context),
+          ],
+        ],
+      ),
     );
   }
 
@@ -456,6 +549,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                     'Desligado: o campo não aparece.',
               ),
             ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _SecaoConfiguracao(
+            icon: Icons.price_change_rounded,
+            titulo: 'Custo dos itens',
+            opcoes: [_custoMedio(context)],
           ),
           const SizedBox(height: AppSpacing.md),
           _SecaoConfiguracao(

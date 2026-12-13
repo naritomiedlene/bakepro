@@ -32,6 +32,12 @@ class ConfiguracaoService {
   static const comandaBobina80 = '80mm';
   static const comandaA4 = 'A4';
 
+  /// Custo dos itens: período, em dias, do custo médio ponderado (média das
+  /// compras do período pesada pela quantidade). Configuração numérica;
+  /// padrão [custoMedioDiasPadrao].
+  static const custoMedioDias = 'item.custo_medio_dias';
+  static const custoMedioDiasPadrao = 90;
+
   static const Map<String, bool> _padroes = {
     fornecedorCnpjObrigatorio: true,
     fornecedorRazaoSocialObrigatoria: true,
@@ -77,6 +83,13 @@ class ConfiguracaoService {
       debugPrint('ConfiguracaoService: falha ao ler $chave (empresa=$empresaId): $e');
       return null;
     }
+  }
+
+  /// Período do custo médio ponderado, em dias (padrão
+  /// [custoMedioDiasPadrao] se não gravado ou inválido).
+  static Future<int> lerCustoMedioDias(int? empresaId, {bool forcar = false}) async {
+    final n = int.tryParse((await lerTexto(empresaId, custoMedioDias, forcar: forcar))?.trim() ?? '');
+    return (n == null || n < 1) ? custoMedioDiasPadrao : n;
   }
 
   /// Grava uma configuração de texto da empresa.
