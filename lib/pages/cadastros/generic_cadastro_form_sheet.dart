@@ -11,6 +11,7 @@ import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/pages/cadastros/item/item_apelidos_section.dart';
 import 'package:bakepro/pages/cadastros/item/item_custos_section.dart';
 import 'package:bakepro/services/item_apelido_service.dart';
+import 'package:bakepro/services/unidade_conversao_service.dart';
 import 'package:bakepro/pages/cadastros/item/item_embalagens_section.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -562,6 +563,112 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   bool get _isProduto => widget.definition.keyName == 'produto';
 
   bool get _isItem => widget.definition.keyName == 'item';
+
+  // ---- Fator de conversão calculado (Item e Embalagem de compra) --------------
+  // Mesma unidade = 1; mesmo grupo (kg -> g) = razão dos fatores; grupos
+  // diferentes (unid -> g) = sugere o fator já usado no item. Continua editável
+  // (pode ser rendimento: 1 kg de limão = 42 g de zeste).
+  bool get _temFatorAuto => _isItem || widget.definition.table == 'embalagemcompra';
+  Map<int, UnidadeInfo> _unidadesInfo = const {};
+
+  /// Embalagem: unidade de uso, unidade de conteúdo e fator do item escolhido.
+  int? _embItemUnidadeId;
+  int? _embItemConteudoUnidadeId;
+  double? _embItemFator;
+
+  /// Último fator preenchido automaticamente (para não apagar o que o usuário digitou).
+  double? _fatorAuto;
+
+  int? _fatorCtrlId(String column) => int.tryParse(_ctrls[column]?.text.trim() ?? '');
+  int? get _fatorDeId => _fatorCtrlId('conteudounidadeid');
+  int? get _fatorParaId => _isItem ? _fatorCtrlId('unidadeid') : _embItemUnidadeId;
+
+  Future<void> _iniciarFatorAuto() async {
+    final unidades = await UnidadeConversaoService.carregar();
+    if (!mounted) return;
+    setState(() => _unidadesInfo = unidades);
+    if (!_isItem) {
+      await _carregarItemDaEmbalagem();
+    } else {
+      _atualizarFatorAutomatico();
+    }
+  }
+
+  Future<void> _carregarItemDaEmbalagem() async {
+    final itemId = _fatorCtrlId('itemid');
+    if (itemId == null) {
+      setState(() {
+        _embItemUnidadeId = null;
+        _embItemConteudoUnidadeId = null;
+        _embItemFator = null;
+      });
+      return;
+    }
+    try {
+      final row = await SupabaseConfig.client
+          .from('item')
+          .select('unidadeid, conteudounidadeid, fatorconversao')
+          .eq('itemid', itemId)
+          .maybeSingle();
+      if (!mounted) return;
+      setState(() {
+        _embItemUnidadeId = (row?['unidadeid'] as num?)?.toInt();
+        _embItemConteudoUnidadeId = (row?['conteudounidadeid'] as num?)?.toInt();
+        _embItemFator = (row?['fatorconversao'] as num?)?.toDouble();
+      });
+      _atualizarFatorAutomatico();
+    } catch (e) {
+      debugPrint('Carregar unidade do item da embalagem falhou: $e');
+    }
+  }
+
+  /// Preenche o fator quando dá para calcular (ou sugerir), sem sobrescrever
+  /// um valor que o usuário digitou.
+  void _atualizarFatorAutomatico() {
+    final ctrl = _ctrls['fatorconversao'];
+    if (ctrl == null || _unidadesInfo.isEmpty) return;
+    final de = _fatorDeId;
+    var novo = UnidadeConversaoService.fatorPadrao(_unidadesInfo, de, _fatorParaId);
+    // Embalagem com a mesma unidade de conteúdo do item: sugere o fator que o
+    // item já usa (vale para unid -> g e para rendimento, ex.: 1 kg -> 42 g).
+    if (!_isItem && de != null && de == _embItemConteudoUnidadeId && (_embItemFator ?? 0) > 0) {
+      novo = _embItemFator;
+    }
+    if (novo == null) return;
+    final atual = _parsePtBrNumber(ctrl.text.trim());
+    final podeTrocar = atual == null || atual == 0 || (_fatorAuto != null && atual == _fatorAuto);
+    if (!podeTrocar || atual == novo) {
+      _fatorAuto ??= atual?.toDouble() == novo ? novo : _fatorAuto;
+      return;
+    }
+    _fatorAuto = novo;
+    ctrl.text = _formatPtBrFixed(novo, 4);
+    if (_isItem) _recomputeItemQtdeComprada();
+    setState(() {});
+  }
+
+  /// 1000 -> "1.000"; 1,03 -> "1,03" (sem zeros sobrando).
+  String _fatorFmt(num v) {
+    var t = _formatPtBrThousands(v, 4);
+    if (t.contains(',')) t = t.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r',$'), '');
+    return t;
+  }
+
+  /// Texto embaixo do fator: leitura da conversão e aviso quando difere do padrão.
+  String? _fatorAjuda() {
+    if (!_temFatorAuto || _unidadesInfo.isEmpty) return null;
+    final de = _unidadesInfo[_fatorDeId]?.nome;
+    final para = _unidadesInfo[_fatorParaId]?.nome;
+    if (de == null || para == null) return null;
+    final atual = _parsePtBrNumber(_ctrls['fatorconversao']?.text.trim() ?? '');
+    final padrao = UnidadeConversaoService.fatorPadrao(_unidadesInfo, _fatorDeId, _fatorParaId);
+    if (padrao != null) {
+      if (atual == null || atual == 0 || atual == padrao) return '1 $de = ${_fatorFmt(padrao)} $para (calculado)';
+      return 'Diferente da conversão padrão (1 $de = ${_fatorFmt(padrao)} $para). É rendimento? Confira.';
+    }
+    if (atual == null || atual == 0) return 'Informe quanto 1 $de vale em $para (ex.: 1 ovo = 50 g).';
+    return '1 $de = ${_fatorFmt(atual)} $para. Unidades de tipos diferentes: confira.';
+  }
 
   /// Id do item para a seção de embalagens de compra: só na edição de item
   /// comprado (origem 'C'); item produzido pela empresa não tem embalagem.
@@ -1218,6 +1325,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       _loadForeignKeyOptions();
 
       if (_isFornecedor) _loadFornecedorConfiguracoes();
+      if (_temFatorAuto) _iniciarFatorAuto();
 
       // EmpresaDelivery: the available Delivery options depend on the selected empresa.
       // So we reload only the delivery combo whenever empresa changes.
@@ -2435,6 +2543,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                 _loadDespesaVariavelItemDetails(v.toInt());
               }
               if (isCompraCartao) _sugerirCompraPrimeiraFatura();
+              if (_temFatorAuto) {
+                if (!_isItem && f.column == 'itemid') {
+                  _carregarItemDaEmbalagem();
+                } else if (f.column == 'conteudounidadeid' || f.column == 'unidadeid') {
+                  _atualizarFatorAutomatico();
+                }
+              }
               setState(() {});
             },
       decoration: InputDecoration(
@@ -2684,6 +2799,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       onChanged: (v) {
         _clearErrorOnUserInteraction();
         if (isEmpresaCep) _onEmpresaCepChanged(v);
+        // Fator: o aviso de "diferente do padrão" acompanha o que é digitado.
+        if (_temFatorAuto && f.column == 'fatorconversao') setState(() {});
       },
       decoration: InputDecoration(
         hintText: isEmpresaCep ? '00000-000' : null,
@@ -2696,7 +2813,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                         : 'Digite o CEP para preencher o endereço')))
             : (widget.definition.keyName == 'empresadelivery' && f.column == 'taxadelivery')
                 ? 'Tudo o que o app desconta: comissão + taxa de pagamento online (use a do cartão).'
-                : null,
+                : (_temFatorAuto && f.column == 'fatorconversao')
+                    ? _fatorAjuda()
+                    : null,
         helperMaxLines: 2,
         errorText: isEmpresaCep ? _cepErro : null,
         errorMaxLines: 2,
@@ -2747,11 +2866,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                             final base = unidade == null ? f.label : '${f.label} ($unidade)';
                             return f.required ? '$base *' : base;
                           }()
-                        : (_isItem && f.column == 'fatorconversao')
+                        : (_temFatorAuto && f.column == 'fatorconversao')
                             ? () {
                                 // "Fator de conversão de <unidade de conteúdo> -> <unidade no item>"
-                                final unidade = _itemUnidadeLabel('unidadeid') ?? '?';
-                                final conteudo = _itemUnidadeLabel('conteudounidadeid') ?? '?';
+                                final unidade = (_isItem ? _itemUnidadeLabel('unidadeid') : _unidadesInfo[_embItemUnidadeId]?.nome) ?? '?';
+                                final conteudo = (_isItem ? _itemUnidadeLabel('conteudounidadeid') : _unidadesInfo[_fatorDeId]?.nome) ?? '?';
                                 final base = '${f.label} de $conteudo -> $unidade';
                                 return f.required ? '$base *' : base;
                               }()
@@ -3329,6 +3448,20 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         if (tipo == 'F' && cpf.isNotEmpty && !_isValidCpf(cpf)) {
           debugPrint('${widget.definition.keyName} validation failed: CPF DV invalid');
           _failSave('CPF inválido (dígito verificador)');
+          return;
+        }
+      }
+
+      // Unidade: grupo e fator andam juntos (regra ck_unidade_fatorbase no banco).
+      if (widget.definition.keyName == 'unidade') {
+        final grupo = _ctrls['grupo']?.text.trim() ?? '';
+        final fator = _parsePtBrNumber(_ctrls['fatorbase']?.text.trim() ?? '');
+        if (grupo.isNotEmpty && (fator == null || fator <= 0)) {
+          _failSave('Informe quanto a unidade vale na base do grupo (ex.: kg = 1000).');
+          return;
+        }
+        if (grupo.isEmpty && fator != null && fator != 0) {
+          _failSave('Escolha o grupo da unidade, ou deixe o fator em branco.');
           return;
         }
       }

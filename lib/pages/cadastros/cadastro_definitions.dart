@@ -431,9 +431,23 @@ class Cadastros {
       scopedByEmpresa: false,
       // Exposto no menu de Cadastros para permitir manutenção das unidades.
       visibleInMenu: true,
-      displayColumns: ['unidade'],
+      displayColumns: ['unidade', 'grupo', 'fatorbase'],
       fields: [
         CadastroField(column: 'unidade', label: 'Unidade', type: CadastroFieldType.text, required: true),
+        // Grupo e fator em relação à base do grupo (g, ml, cm): o app calcula o
+        // fator de conversão entre unidades do mesmo grupo (kg -> g = 1000).
+        // Sem grupo = unidade de contagem (unid, caixa...). Ver sql/compras_8.
+        CadastroField(
+          column: 'grupo',
+          label: 'Grupo',
+          type: CadastroFieldType.option,
+          options: [
+            CadastroOption(value: 'M', label: 'Massa (base g)'),
+            CadastroOption(value: 'V', label: 'Volume (base ml)'),
+            CadastroOption(value: 'C', label: 'Comprimento (base cm)'),
+          ],
+        ),
+        CadastroField(column: 'fatorbase', label: 'Vale quanto na base do grupo (ex.: kg = 1000)', type: CadastroFieldType.number),
       ],
     ),
     CadastroDefinition(

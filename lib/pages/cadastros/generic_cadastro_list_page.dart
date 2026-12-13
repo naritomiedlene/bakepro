@@ -7297,8 +7297,20 @@ class _RowCard extends StatelessWidget {
       return null;
     }
 
+    // Unidade: grupo e quanto vale na base (ex.: "Massa · 1 kg = 1000 g").
+    if (def.keyName == 'unidade') {
+      const bases = {'M': ('Massa', 'g'), 'V': ('Volume', 'ml'), 'C': ('Comprimento', 'cm')};
+      final g = bases[(row['grupo'] ?? '').toString().trim().toUpperCase()];
+      if (g == null) return 'Contagem (só converte para ela mesma)';
+      final f = (row['fatorbase'] as num?)?.toDouble();
+      final nome = (row['unidade'] ?? '').toString().trim();
+      if (f == null) return g.$1;
+      final fTxt = f == f.roundToDouble() ? f.toInt().toString() : f.toString().replaceAll('.', ',');
+      return '${g.$1} · 1 $nome = $fTxt ${g.$2}';
+    }
+
     // Marca e Rateio: só o nome em negrito (sem subtítulo).
-    if (def.keyName == 'marca' || def.keyName == 'unidade' || def.keyName == 'rateiodespesa') return null;
+    if (def.keyName == 'marca' || def.keyName == 'rateiodespesa') return null;
 
     // Ingrediente (lista aninhada da receita): exibir custos também.
     if (def.keyName == 'ingrediente') {
