@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/services/embalagem_compra_service.dart';
+import 'package:bakepro/services/item_apelido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
@@ -134,6 +135,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
         _lines = lines;
         if (lines.isEmpty) _error = 'Não encontrei itens no arquivo. Tente uma foto mais nítida ou um CSV.';
       });
+      await _reconhecerAprendidas(lines);
     } catch (e, st) {
       debugPrint('Import from file failed: $e\n$st');
       if (!mounted) return;
@@ -193,6 +195,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
         _lines = lines;
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
+      await _reconhecerAprendidas(lines);
     } catch (e, st) {
       debugPrint('Import from web camera failed: $e\n$st');
       if (!mounted) return;
@@ -226,6 +229,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
         _lines = lines;
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
+      await _reconhecerAprendidas(lines);
     } catch (e, st) {
       debugPrint('Import from web gallery failed: $e\n$st');
       if (!mounted) return;
@@ -259,6 +263,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
         _lines = lines;
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
+      await _reconhecerAprendidas(lines);
     } catch (e, st) {
       debugPrint('Import from image failed: $e\n$st');
       if (!mounted) return;
@@ -273,6 +278,30 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       setState(() => _error = kDebugMode ? 'Falha ao importar.\n$e' : 'Falha ao importar.');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Linhas cuja descrição já foi ligada a uma embalagem em importações
+  /// anteriores: já vêm com a embalagem escolhida ("Reconhecida").
+  Future<void> _reconhecerAprendidas(List<ImportedCompraLine> lines) async {
+    if (lines.isEmpty) return;
+    try {
+      final aprendidas = await ItemApelidoService.reconhecer(lines.map((l) => l.descricao), fornecedorId: widget.fornecedorId);
+      if (aprendidas.isEmpty || !mounted) return;
+      setState(() {
+        for (final l in lines) {
+          if (l.embalagemId != null) continue;
+          final embId = aprendidas[ItemApelidoService.chave(l.descricao)];
+          // Só vale se a embalagem está na lista (ativa e de item comprado).
+          final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embId).firstOrNull;
+          if (embId == null || emb == null) continue;
+          l.embalagemId = embId;
+          l.itemId = (emb['itemid'] as num?)?.toInt();
+          l.reconhecida = true;
+        }
+      });
+    } catch (e) {
+      debugPrint('Reconhecer descrições aprendidas falhou: $e');
     }
   }
 
@@ -309,6 +338,16 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       }).toList(growable: false);
 
       await SupabaseService.insertMultiple('compraitem', data);
+      // Aprende as descrições da nota para a próxima importação (não impede a gravação).
+      for (final l in _lines) {
+        final emb = l.embalagemId;
+        if (emb == null) continue;
+        try {
+          await ItemApelidoService.aprender(emb, l.descricao, fornecedorId: widget.fornecedorId);
+        } catch (e) {
+          debugPrint('Aprender descrição "${l.descricao}" falhou: $e');
+        }
+      }
       if (!mounted) return;
       // Devolve os itens gravados (para perguntar o custo de cada um).
       context.pop(<int>{for (final l in _lines) if (l.itemId != null) l.itemId!});
@@ -406,6 +445,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                           final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embalagemId).firstOrNull;
                           setState(() {
                             _lines[index].embalagemId = embalagemId;
+                            _lines[index].reconhecida = false;
                             _lines[index].itemId = (emb?['itemid'] as num?)?.toInt();
                           });
                         },
@@ -533,6 +573,7 @@ class _ImportedLineCard extends StatelessWidget {
                 _MiniPill(icon: Icons.inventory_2_outlined, label: 'Qtde: $qtd'),
                 _MiniPill(icon: Icons.payments_outlined, label: 'Unit: R\$ $unit'),
                 _MiniPill(icon: Icons.summarize_outlined, label: 'Total: R\$ $total'),
+                if (line.reconhecida && line.embalagemId != null) const _MiniPill(icon: Icons.auto_awesome_rounded, label: 'Reconhecida'),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
@@ -543,7 +584,7 @@ class _ImportedLineCard extends StatelessWidget {
                   .map((r) {
                     final id = r['embalagemcompraid'];
                     if (id is! num) return null;
-                    return SearchableOption<int>(value: id.toInt(), label: EmbalagemCompraService.rotulo(r));
+                    return SearchableOption<int>(value: id.toInt(), label: EmbalagemCompraService.rotulo(r), searchText: EmbalagemCompraService.textoBusca(r));
                   })
                   .whereType<SearchableOption<int>>()
                   .toList(growable: false),

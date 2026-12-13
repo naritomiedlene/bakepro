@@ -825,7 +825,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                     .map((r) {
                       final id = r['embalagemcompraid'];
                       if (id is! num) return null;
-                      return SearchableOption<int>(value: id.toInt(), label: EmbalagemCompraService.rotulo(r));
+                      return SearchableOption<int>(value: id.toInt(), label: EmbalagemCompraService.rotulo(r), searchText: EmbalagemCompraService.textoBusca(r));
                     })
                     .whereType<SearchableOption<int>>()
                     .toList(growable: false),

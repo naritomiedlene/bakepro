@@ -8,7 +8,9 @@ import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
+import 'package:bakepro/pages/cadastros/item/item_apelidos_section.dart';
 import 'package:bakepro/pages/cadastros/item/item_custos_section.dart';
+import 'package:bakepro/services/item_apelido_service.dart';
 import 'package:bakepro/pages/cadastros/item/item_embalagens_section.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -3331,6 +3333,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         }
       }
 
+      // Item novo: avisa se já existe item parecido (pelo nome ou por um apelido).
+      if (_isItem && !_isEdit && !await _confirmarItemSemParecido()) return;
+
       final data = <String, dynamic>{};
       String? senhaUsuario;
       for (final f in widget.definition.fields) {
@@ -4186,6 +4191,45 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     );
   }
 
+  /// Nome já confirmado como "cadastrar mesmo assim" (não pergunta de novo).
+  String? _itemNomeConfirmado;
+
+  /// Item novo: procura itens parecidos (nome ou apelido) e pergunta se é
+  /// mesmo um item novo. Devolve true para seguir com o cadastro.
+  Future<bool> _confirmarItemSemParecido() async {
+    final nome = _ctrls['nome']?.text.trim() ?? '';
+    if (nome.isEmpty || nome == _itemNomeConfirmado) return true;
+    final achados = await ItemApelidoService.parecidos(context.read<AppSessionController>(), nome);
+    if (achados.isEmpty || !mounted) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Já existe item parecido'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('"$nome" parece com:'),
+            const SizedBox(height: AppSpacing.sm),
+            for (final a in achados)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(a.apelido == null ? '• ${a.nome}' : '• ${a.nome} (apelido: ${a.apelido})', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            const SizedBox(height: AppSpacing.sm),
+            const Text('Se for o mesmo item, use o que já existe e cadastre outra embalagem ou um apelido nele.'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Voltar')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Cadastrar mesmo assim')),
+        ],
+      ),
+    );
+    if (ok == true) _itemNomeConfirmado = nome;
+    return ok == true;
+  }
+
   void _failSave(String message) {
     if (!mounted) return;
     debugPrint('GenericCadastroFormSheet: failSave => $message');
@@ -4287,6 +4331,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                         // Item comprado (edição): os três custos e a escolha do custo em uso.
                         if (_itemEmbalagensId case final itemId?)
                           ItemCustosSection(itemId: itemId, onAplicado: () => _recarregarItemCustoOrigem(itemId)),
+                        // Item (edição): apelidos (outros nomes, para busca e contra duplicados).
+                        if (_isItem && _isEdit && widget.initialRow?['itemid'] is num)
+                          ItemApelidosSection(itemId: (widget.initialRow!['itemid'] as num).toInt()),
                         // Item comprado (edição): embalagens de compra (fornecedor, marca, tamanho).
                         if (_itemEmbalagensId case final itemId?)
                           ItemEmbalagensSection(

@@ -1311,7 +1311,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
 
     bool matches(Map<String, dynamic> row) {
-      if (!_nomeBate(row['nome'], palavras)) return false;
+      // O nome ou um apelido do item (ex.: "moça" acha "Leite condensado").
+      if (!_nomeBate(row['nome'], palavras) && !_itemApelidos(row).any((a) => _nomeBate(a, palavras))) return false;
       if (tipoId != null && (row['tipoitemid'] as num?)?.toInt() != tipoId) return false;
       // Sem valor gravado conta como Comprado (padrão).
       if (origem != null && _itemOrigem(row) != origem) return false;
@@ -1524,7 +1525,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         // + unidade de compra (relatório PDF: "Qtde comprada 2,00 Kg").
         // + fornecedor (nome fantasia) para o card da lista e o relatório PDF.
         // + receita que faz o item (receita que virou item), pela FK fk_item_receita.
-        select = '*, marca:marcaid(nome), tipoitem:tipoitemid(nome), unidade:unidadeid(unidade), compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade), fornecedor:fornecedorid(nomefantasia), receitaorigem:receita!fk_item_receita(nome)';
+        select = '*, marca:marcaid(nome), tipoitem:tipoitemid(nome), unidade:unidadeid(unidade), compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade), fornecedor:fornecedorid(nomefantasia), receitaorigem:receita!fk_item_receita(nome), apelidos:itemapelido(apelido)';
       } else if (shouldEmbedUnidadeForReceita) {
         // + item ligado (receita que virou item). A FK é nomeada porque
         // ingrediente/material também ligam receita e item.
@@ -5476,6 +5477,10 @@ class _ItemInlineInfoPills extends StatelessWidget {
       pills.add(_InlineInfoPill(icon: Icons.shopping_cart_rounded, label: 'Valor compra', value: formatPtBrCurrency(valorCompra), colorScheme: cs));
     }
     if (custoTxt != null) pills.add(_InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: '$custoTxt$custoSuffix', colorScheme: cs, calculated: true));
+    final apelidos = _itemApelidos(row);
+    if (apelidos.isNotEmpty) {
+      pills.add(_InlineInfoPill(icon: Icons.label_rounded, label: apelidos.length == 1 ? 'Apelido' : 'Apelidos', value: apelidos.join(', '), colorScheme: cs));
+    }
     // Três custos: compra nova mudou o último/médio e falta escolher o custo em uso.
     if (row['custorevisar'] == true) {
       pills.add(_InlineInfoPill(
@@ -8224,3 +8229,12 @@ class _ErrorPanel extends StatelessWidget {
   }
 }
 
+/// Apelidos do item (embutidos de `itemapelido` na lista de itens).
+List<String> _itemApelidos(Map<String, dynamic> row) {
+  final a = row['apelidos'];
+  if (a is! List) return const [];
+  return [
+    for (final x in a)
+      if (x is Map && (x['apelido']?.toString().trim() ?? '').isNotEmpty) x['apelido'].toString().trim(),
+  ];
+}

@@ -86,6 +86,8 @@ BEGIN
 			('pagamentoparcelado', 'compraid',      'compra',      'compraid'),
 			('embalagemcompra',    'itemid',        'item',        'itemid'),
 			('itemcustohistorico', 'itemid',        'item',        'itemid'),
+			('itemapelido',        'itemid',        'item',        'itemid'),
+			('embalagemdescricao', 'embalagemcompraid', 'embalagemcompra', 'embalagemcompraid'),
 			('estoquelote',        'estoqueid',     'estoque',     'estoqueid'),
 			('ingrediente',        'receitaid',     'receita',     'receitaid'),
 			('material',           'receitaid',     'receita',     'receitaid'),

@@ -16,7 +16,7 @@ class EmbalagemCompraService {
   static const select = 'embalagemcompraid, itemid, fornecedorid, marcaid, descricao, compraunidadeid, '
       'qtditemporembalagem, conteudoitem, conteudounidadeid, fatorconversao, qtdusoporembalagem, '
       'codigobarras, codigofornecedor, status, '
-      'item:itemid!inner(itemid, nome, empresaid, receitaid, unidade:unidadeid(unidade)), '
+      'item:itemid!inner(itemid, nome, empresaid, receitaid, unidade:unidadeid(unidade), apelidos:itemapelido(apelido)), '
       'fornecedor:fornecedorid(nomefantasia), marca:marcaid(nome), '
       'compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade)';
 
@@ -118,6 +118,19 @@ class EmbalagemCompraService {
   /// "10.000 g": quanto 1 embalagem rende na unidade de uso do item.
   static String equivale(Map<String, dynamic> row) =>
       [numero(qtdUsoPorEmbalagem(row)), unidadeUso(row)].where((s) => s.isNotEmpty).join(' ');
+
+  /// Texto extra da busca (não aparece na lista): apelidos do item e códigos.
+  static String textoBusca(Map<String, dynamic> row) {
+    final item = row['item'];
+    final apelidos = item is Map ? item['apelidos'] : null;
+    return [
+      if (apelidos is List)
+        for (final a in apelidos)
+          if (a is Map) (a['apelido'] ?? '').toString().trim(),
+      row['codigobarras']?.toString().trim() ?? '',
+      row['codigofornecedor']?.toString().trim() ?? '',
+    ].where((t) => t.isNotEmpty).join(' ');
+  }
 
   /// Rótulo para escolher a embalagem: "Farinha de trigo — 5 kg · Dona Benta (Atacadão)".
   static String rotulo(Map<String, dynamic> row) {

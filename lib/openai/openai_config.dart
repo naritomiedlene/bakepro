@@ -157,4 +157,7 @@ class ImportedCompraLine {
 
   /// Embalagem escolhida no De/Para (o itemid acompanha o da embalagem).
   int? embalagemId;
+
+  /// A embalagem veio de uma descrição aprendida em importação anterior.
+  bool reconhecida = false;
 }

@@ -7,10 +7,14 @@ import 'package:flutter/services.dart';
 
 /// Uma opção do [SearchableSelectField].
 class SearchableOption<T> {
-  const SearchableOption({required this.value, required this.label});
+  const SearchableOption({required this.value, required this.label, this.searchText});
 
   final T value;
   final String label;
+
+  /// Texto extra que a busca também procura, sem aparecer na lista
+  /// (ex.: apelidos do item, código de barras).
+  final String? searchText;
 }
 
 /// Combobox com busca: substitui o `DropdownButtonFormField` quando a lista de
@@ -383,7 +387,9 @@ class _SearchableSelectPanelState<T> extends State<_SearchableSelectPanel<T>> {
   late final TextEditingController _query = TextEditingController(text: widget.initialQuery)
     ..selection = TextSelection.collapsed(offset: widget.initialQuery.length);
   final ScrollController _scroll = ScrollController();
-  late final List<String> _normalized = widget.options.map((o) => semAcentoMinusculo(o.label)).toList(growable: false);
+  late final List<String> _normalized = widget.options
+      .map((o) => semAcentoMinusculo(o.searchText == null || o.searchText!.isEmpty ? o.label : '${o.label}\n${o.searchText}'))
+      .toList(growable: false);
 
   List<_Match<T>> _filtered = const [];
   bool _hasQuery = false;
@@ -678,7 +684,10 @@ class _SearchableSelectPanelState<T> extends State<_SearchableSelectPanel<T>> {
     if (m.ranges.isEmpty) return TextSpan(text: label, style: base);
     final spans = <TextSpan>[];
     var pos = 0;
-    for (final (start, end) in m.ranges) {
+    for (final (start, rawEnd) in m.ranges) {
+      // Trecho achado só no [searchText] (fora do rótulo): não destaca.
+      if (start >= label.length || start < pos) continue;
+      final end = math.min(rawEnd, label.length);
       if (start > pos) spans.add(TextSpan(text: label.substring(pos, start)));
       spans.add(TextSpan(text: label.substring(start, end), style: match));
       pos = end;
