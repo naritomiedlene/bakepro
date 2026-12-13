@@ -6,6 +6,8 @@ import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_item_import_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
+import 'package:bakepro/components/info_pill.dart';
+import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
@@ -83,7 +85,10 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       }
       final itens = await SupabaseService.select(
         'compraitem',
-        select: 'compraitemid,compraid,itemid,quantidade,valorunitario,datavalidade, item:itemid(nome)',
+        select: 'compraitemid,compraid,itemid,embalagemcompraid,quantidade,valorunitario,datavalidade, item:itemid(nome, unidade:unidadeid(unidade)), '
+            'embalagem:embalagemcompraid(descricao, qtditemporembalagem, conteudoitem, qtdusoporembalagem, '
+            'marca:marcaid(nome), fornecedor:fornecedorid(nomefantasia), '
+            'compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade))',
         filters: {'compraid': compraId},
         orderBy: 'compraitemid',
         ascending: true,
@@ -174,6 +179,9 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     }
   }
 
+  /// Fornecedor da compra: as embalagens dele aparecem primeiro na escolha.
+  int? get _fornecedorId => (_compra?['fornecedorid'] as num?)?.toInt();
+
   Future<void> _addItem() async {
     final compraId = widget.compraId;
     if (compraId == null) return;
@@ -183,7 +191,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => CompraItemFormSheet(compraId: compraId),
+      builder: (context) => CompraItemFormSheet(compraId: compraId, fornecedorId: _fornecedorId),
     );
     if (ok == true) await _load(silent: true);
   }
@@ -197,7 +205,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => CompraItemImportSheet(compraId: compraId),
+      builder: (context) => CompraItemImportSheet(compraId: compraId, fornecedorId: _fornecedorId),
     );
     if (ok == true) await _load(silent: true);
   }
@@ -213,7 +221,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => CompraItemFormSheet(compraId: compraId, initialRow: row),
+      builder: (context) => CompraItemFormSheet(compraId: compraId, fornecedorId: _fornecedorId, initialRow: row),
     );
     if (ok == true) await _load(silent: true);
     mostrarRegistroEditado();
@@ -369,12 +377,25 @@ class CompraItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final itemNome = ((row['item'] as Map?)?['nome'] ?? row['itemid'] ?? 'Item').toString();
-    final qtd = _formatPtBrDecimal(row['quantidade']);
-    final unit = _formatPtBrCurrency(row['valorunitario']);
-    final total = _formatPtBrCurrency((_num(row['quantidade']) ?? 0) * (_num(row['valorunitario']) ?? 0));
+    final qtdN = _num(row['quantidade']) ?? 0;
+    final unitN = _num(row['valorunitario']) ?? 0;
+    final qtd = EmbalagemCompraService.numero(qtdN);
+    final unit = _formatPtBrCurrency(unitN);
+    final total = _formatPtBrCurrency(qtdN * unitN);
     final validade = _formatBrDate(row['datavalidade']);
+
+    // Embalagem comprada (itens lançados antes das embalagens não têm).
+    final embRaw = row['embalagem'];
+    final emb = embRaw is Map ? Map<String, dynamic>.from(embRaw) : null;
+    final item = row['item'];
+    if (emb != null && item is Map) emb['item'] = item;
+    final embTitulo = emb == null ? '' : EmbalagemCompraService.titulo(emb);
+    final marca = emb == null ? '' : EmbalagemCompraService.marcaNome(emb);
+    final porEmb = emb == null ? null : EmbalagemCompraService.qtdUsoPorEmbalagem(emb);
+    final unidadeUso = emb == null ? '' : EmbalagemCompraService.unidadeUso(emb);
+    final qtdUso = porEmb == null ? null : qtdN * porEmb;
+    final custoUso = (qtdUso == null || qtdUso <= 0) ? null : (qtdN * unitN) / qtdUso;
 
     final acoes = <Widget>[
       // Padrão do app: lápis e lixeira em uma única linha.
@@ -384,38 +405,98 @@ class CompraItemCard extends StatelessWidget {
     ];
     final posicao = this.posicao;
     final totalItens = this.total;
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+
+    final cards = Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (embTitulo.isNotEmpty) InfoPill(icon: Icons.inventory_2_rounded, label: 'Embalagem', value: embTitulo),
+        if (marca.isNotEmpty) InfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marca),
+        InfoPill(icon: Icons.numbers_rounded, label: 'Qtde', value: emb == null ? qtd : '$qtd emb.'),
+        InfoPill(icon: Icons.payments_rounded, label: emb == null ? 'Unit.' : 'Por emb.', value: unit),
+        if (qtdUso != null && unidadeUso.isNotEmpty)
+          InfoPill(icon: Icons.scale_rounded, label: 'Entrou', value: '${EmbalagemCompraService.numero(qtdUso)} $unidadeUso'),
+        if (custoUso != null && unidadeUso.isNotEmpty)
+          InfoPill(label: 'Custo', value: '${_formatPtBrCurrency4(custoUso)}/$unidadeUso', calculated: true),
+        if (validade.isNotEmpty) InfoPill(icon: Icons.event_rounded, label: 'Validade', value: validade),
+        InfoPill(label: 'Total', value: total, total: true),
+      ],
+    );
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
       decoration: registroCardDecoration(context, destaque: destaque),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(itemNome, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleSmall)),
+                      // Computador: os cards ao lado dos ícones; celular: embaixo, na largura toda.
+                      if (!estreito) ...[const SizedBox(height: AppSpacing.xs), cards],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                if (posicao != null && totalItens != null)
+                  AcoesComPosicao(acoes: acoes, posicao: posicao, total: totalItens)
+                else
+                  ...acoes,
+              ],
+            ),
+            if (estreito) ...[const SizedBox(height: AppSpacing.xs), cards],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Conversão do item da compra para a unidade de uso do item:
+/// "2 embalagens × 5.000 g = 10.000 g · custo R$ 0,0851/g".
+class _ConversaoEmbalagem extends StatelessWidget {
+  const _ConversaoEmbalagem({required this.embalagem, required this.qtdEmbalagens, required this.valorEmbalagem});
+
+  final Map<String, dynamic> embalagem;
+  final num qtdEmbalagens;
+  final num valorEmbalagem;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final porEmb = EmbalagemCompraService.qtdUsoPorEmbalagem(embalagem);
+    final unidade = EmbalagemCompraService.unidadeUso(embalagem);
+    final qtdUso = porEmb == null ? null : qtdEmbalagens * porEmb;
+    final custo = (qtdUso == null || qtdUso <= 0) ? null : (qtdEmbalagens * valorEmbalagem) / qtdUso;
+    final linhas = <String>[
+      '1 embalagem = ${EmbalagemCompraService.equivale(embalagem)}',
+      if (qtdUso != null && qtdEmbalagens > 0) 'Entrou: ${EmbalagemCompraService.numero(qtdUso)} $unidade',
+      if (custo != null && valorEmbalagem > 0) 'Custo: ${_formatPtBrCurrency4(custo)}/$unidade',
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(itemNome, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleSmall)),
-                  const SizedBox(height: 4),
-                  Text('Qtd: $qtd • Unit: $unit', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Expanded(child: Text('Total: $total', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurface, height: 1.25))),
-                      if (validade.isNotEmpty)
-                        Text('Val: $validade', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            Icon(Icons.scale_rounded, size: 18, color: cs.primary),
             const SizedBox(width: AppSpacing.sm),
-            if (posicao != null && totalItens != null)
-              AcoesComPosicao(acoes: acoes, posicao: posicao, total: totalItens)
-            else
-              ...acoes,
+            Expanded(child: Text(linhas.join('  ·  '), style: t.bodySmall?.copyWith(color: cs.onSurface, height: 1.35))),
           ],
         ),
       ),
@@ -424,9 +505,12 @@ class CompraItemCard extends StatelessWidget {
 }
 
 class CompraItemFormSheet extends StatefulWidget {
-  const CompraItemFormSheet({super.key, required this.compraId, this.initialRow});
+  const CompraItemFormSheet({super.key, required this.compraId, this.fornecedorId, this.initialRow});
 
   final int compraId;
+
+  /// Fornecedor da compra: as embalagens dele aparecem primeiro.
+  final int? fornecedorId;
   final Map<String, dynamic>? initialRow;
 
   @override
@@ -434,7 +518,11 @@ class CompraItemFormSheet extends StatefulWidget {
 }
 
 class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
-  final _itemCtrl = TextEditingController();
+  /// Embalagem escolhida (fornecedor, marca e tamanho de um item).
+  int? _embalagemId;
+
+  /// Item do registro em edição (itens lançados antes das embalagens).
+  int? _itemLegadoId;
   final _qtdCtrl = TextEditingController(text: '0,00');
   final _unitCtrl = TextEditingController(text: '0,00');
   final _validadeCtrl = TextEditingController();
@@ -442,7 +530,16 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
   bool _loadingOptions = true;
   bool _saving = false;
   String? _error;
-  List<Map<String, dynamic>> _itemOptions = const [];
+  List<Map<String, dynamic>> _embalagens = const [];
+
+  Map<String, dynamic>? get _embalagem {
+    final id = _embalagemId;
+    if (id == null) return null;
+    for (final e in _embalagens) {
+      if ((e['embalagemcompraid'] as num?)?.toInt() == id) return e;
+    }
+    return null;
+  }
 
   bool get _isEdit => widget.initialRow != null;
 
@@ -452,8 +549,8 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
 
     final row = widget.initialRow;
     if (row != null) {
-      final itemId = row['itemid'];
-      if (itemId is num) _itemCtrl.text = itemId.toInt().toString();
+      _embalagemId = (row['embalagemcompraid'] as num?)?.toInt();
+      _itemLegadoId = (row['itemid'] as num?)?.toInt();
       final qtd = _num(row['quantidade']);
       if (qtd != null) _qtdCtrl.text = _formatPtBrMoney(qtd);
       final unit = _num(row['valorunitario']);
@@ -468,7 +565,6 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
 
   @override
   void dispose() {
-    _itemCtrl.dispose();
     _qtdCtrl.dispose();
     _unitCtrl.dispose();
     _validadeCtrl.dispose();
@@ -485,32 +581,65 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
 
     try {
       final session = context.read<AppSessionController>();
-      final empresaId = session.empresaId;
-      final filters = <String, dynamic>{};
-      if (empresaId != null && !session.isSuperAdmin) filters['empresaid'] = empresaId;
-
-      final rows = await SupabaseService.select(
-        'item',
-        select: 'itemid,nome,receitaid',
-        filters: filters.isEmpty ? null : filters,
-        orderBy: 'nome',
-        ascending: true,
-        limit: 1000,
+      final rows = await EmbalagemCompraService.listarParaCompra(
+        session: session,
+        fornecedorId: widget.fornecedorId,
+        incluirIds: {if (_embalagemId != null) _embalagemId!},
       );
       if (!mounted) return;
-      // Item feito por uma receita (receita que virou item) não é comprado;
-      // fica só se já for o item deste registro.
-      final atual = int.tryParse(_itemCtrl.text);
-      setState(() => _itemOptions = rows
-          .where((r) => r['receitaid'] == null || (r['itemid'] is num && (r['itemid'] as num).toInt() == atual))
-          .toList(growable: false));
+      setState(() {
+        _embalagens = rows;
+        // Item lançado antes das embalagens: se o item tem uma só embalagem, já vem escolhida.
+        if (_embalagemId == null && _itemLegadoId != null) {
+          final doItem = rows.where((r) => (r['itemid'] as num?)?.toInt() == _itemLegadoId).toList();
+          if (doItem.length == 1) _embalagemId = (doItem.first['embalagemcompraid'] as num?)?.toInt();
+        }
+      });
     } catch (e) {
-      debugPrint('Load item options failed: $e');
+      debugPrint('Load embalagem options failed: $e');
       if (!mounted) return;
-      setState(() => _error = 'Não foi possível carregar os itens.');
+      setState(() => _error = 'Não foi possível carregar as embalagens.');
     } finally {
       if (mounted) setState(() => _loadingOptions = false);
     }
+  }
+
+  /// "5 kg · Calconut · Mercado Livre": tamanho, marca e fornecedor.
+  String _detalheEmbalagem(Map<String, dynamic> e) => [
+        EmbalagemCompraService.titulo(e),
+        EmbalagemCompraService.marcaNome(e),
+        EmbalagemCompraService.fornecedorNome(e),
+      ].where((t) => t.isNotEmpty).join(' · ');
+
+  /// "Cadastrar embalagem": abre o cadastro da embalagem (escolhendo o item, ou
+  /// cadastrando-o) com o fornecedor da compra já preenchido; ao salvar, ela
+  /// entra na lista e fica escolhida.
+  Future<int?> _cadastrarEmbalagem(String query) async {
+    final def = Cadastros.byKey('embalagemcompra');
+    if (def == null) return null;
+    final res = await showModalBottomSheet<Object?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (_) => GenericCadastroFormSheet(
+        definition: def,
+        parentLabel: 'Item da compra',
+        prefillValues: {if (widget.fornecedorId != null) 'fornecedorid': widget.fornecedorId},
+      ),
+    );
+    if (!mounted || res is! Map) return null;
+    final id = (res['embalagemcompraid'] as num?)?.toInt();
+    if (id == null) return null;
+    try {
+      final nova = await EmbalagemCompraService.carregar(id);
+      if (nova != null && mounted) setState(() => _embalagens = [nova, ..._embalagens]);
+    } catch (e) {
+      debugPrint('Carregar embalagem nova $id falhou: $e');
+    }
+    return id;
   }
 
   num? _parsePtBrNumber(String raw) {
@@ -569,9 +698,10 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
     });
 
     try {
-      final itemId = int.tryParse(_itemCtrl.text.trim());
-      if (itemId == null) {
-        setState(() => _error = 'Preencha: Item');
+      final embalagem = _embalagem;
+      final itemId = (embalagem?['itemid'] as num?)?.toInt();
+      if (embalagem == null || itemId == null) {
+        setState(() => _error = 'Preencha: Embalagem');
         return;
       }
       final qtd = _parsePtBrNumber(_qtdCtrl.text) ?? 0;
@@ -592,6 +722,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
       final data = <String, dynamic>{
         'compraid': widget.compraId,
         'itemid': itemId,
+        'embalagemcompraid': _embalagemId,
         'quantidade': qtd,
         'valorunitario': unit,
         'valortotalitem': totalItem,
@@ -666,25 +797,25 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
               SearchableSelectField<int>(
                 // Cursor no primeiro campo ao abrir.
                 autofocus: true,
-                value: int.tryParse(_itemCtrl.text),
-                hint: _loadingOptions ? 'Carregando...' : 'Selecione...',
-                options: _itemOptions
+                value: _embalagemId,
+                hint: _loadingOptions ? 'Carregando...' : 'Item, marca ou fornecedor',
+                options: _embalagens
                     .map((r) {
-                      final id = r['itemid'];
+                      final id = r['embalagemcompraid'];
                       if (id is! num) return null;
-                      final label = (r['nome'] ?? id).toString();
-                      return SearchableOption<int>(value: id.toInt(), label: label);
+                      return SearchableOption<int>(value: id.toInt(), label: EmbalagemCompraService.rotulo(r));
                     })
                     .whereType<SearchableOption<int>>()
                     .toList(growable: false),
-                onChanged: (_loadingOptions || _saving)
-                    ? null
-                    : (v) {
-                        _itemCtrl.text = v.toString();
-                        setState(() {});
-                      },
+                optionMaxLines: 2,
+                createLabel: 'Cadastrar embalagem',
+                onCreate: (_loadingOptions || _saving) ? null : _cadastrarEmbalagem,
+                onChanged: (_loadingOptions || _saving) ? null : (v) => setState(() => _embalagemId = v),
                 decoration: InputDecoration(
-                  labelText: 'Item *',
+                  labelText: 'Embalagem *',
+                  // O rótulo é cortado em tela estreita: o detalhe fica embaixo.
+                  helperText: _embalagem == null ? null : _detalheEmbalagem(_embalagem!),
+                  helperMaxLines: 2,
                   prefixIcon: _loadingOptions
                       ? Padding(
                           padding: const EdgeInsets.all(12),
@@ -702,7 +833,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                       enabled: !_saving,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: false),
                       inputFormatters: const [PtBrDecimalThousands2Formatter(maxIntDigits: 5)],
-                      decoration: const InputDecoration(labelText: 'Quantidade *'),
+                      decoration: const InputDecoration(labelText: 'Qtde de embalagens *'),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -712,7 +843,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                       enabled: !_saving,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: false),
                       inputFormatters: const [PtBrDecimalThousands2Formatter(maxIntDigits: 5)],
-                      decoration: const InputDecoration(labelText: 'Valor unitário *'),
+                      decoration: const InputDecoration(labelText: 'Valor por embalagem *'),
                     ),
                   ),
                 ],
@@ -728,6 +859,15 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                   ),
                 ),
               ),
+              // Conversão para a unidade de uso do item: quanto entrou e o custo.
+              if (_embalagem case final emb?) ...[
+                const SizedBox(height: AppSpacing.sm),
+                _ConversaoEmbalagem(
+                  embalagem: emb,
+                  qtdEmbalagens: _parsePtBrNumber(_qtdCtrl.text) ?? 0,
+                  valorEmbalagem: _parsePtBrNumber(_unitCtrl.text) ?? 0,
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: _validadeCtrl,
@@ -832,6 +972,9 @@ class PtBrDecimalThousands2Formatter extends TextInputFormatter {
     return TextEditingValue(text: formatted, selection: TextSelection.collapsed(offset: formatted.length));
   }
 }
+
+/// R\$ com 4 casas (custo por grama/ml), ex.: R\$ 0,0851.
+String _formatPtBrCurrency4(num v) => 'R\$ ${v.toStringAsFixed(4).replaceAll('.', ',')}';
 
 num? _num(dynamic v) {
   if (v is num) return v;
@@ -1024,8 +1167,6 @@ class _PagamentoCartaoCard extends StatelessWidget {
 }
 
 String _formatPtBrCurrency(dynamic v) => 'R\$ ${_formatPtBrMoney(v)}';
-
-String _formatPtBrDecimal(dynamic v) => _formatPtBrMoney(v);
 
 class _InfoPill extends StatelessWidget {
   const _InfoPill({required this.icon, required this.label});

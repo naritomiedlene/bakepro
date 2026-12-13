@@ -154,4 +154,7 @@ class ImportedCompraLine {
   final num custoUnitario;
   final num custoTotal;
   int? itemId;
+
+  /// Embalagem escolhida no De/Para (o itemid acompanha o da embalagem).
+  int? embalagemId;
 }

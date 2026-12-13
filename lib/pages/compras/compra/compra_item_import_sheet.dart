@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/openai/openai_config.dart';
-import 'package:bakepro/services/item_service.dart';
+import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
@@ -18,9 +18,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 class CompraItemImportSheet extends StatefulWidget {
-  const CompraItemImportSheet({super.key, required this.compraId});
+  const CompraItemImportSheet({super.key, required this.compraId, this.fornecedorId});
 
   final int compraId;
+
+  /// Fornecedor da compra: as embalagens dele aparecem primeiro no De/Para.
+  final int? fornecedorId;
 
   @override
   State<CompraItemImportSheet> createState() => _CompraItemImportSheetState();
@@ -32,9 +35,8 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
   List<ImportedCompraLine> _lines = const [];
 
   bool _loadingItems = true;
+  /// Embalagens de compra para o De/Para (cada uma já aponta para o item).
   List<Map<String, dynamic>> _itemOptions = const [];
-
-  final _itemService = const ItemService();
 
   Future<PickedFileBytes?> _pickBytes({required FileType type, List<String>? allowedExtensions}) async {
     try {
@@ -84,7 +86,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
 
     try {
       final session = context.read<AppSessionController>();
-      final rows = await _itemService.listForCompraImport(session: session, tipoItemId: 1);
+      final rows = await EmbalagemCompraService.listarParaCompra(session: session, fornecedorId: widget.fornecedorId);
       if (!mounted) return;
       setState(() => _itemOptions = rows);
     } catch (e) {
@@ -280,7 +282,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       setState(() => _error = 'Nenhum item para processar.');
       return;
     }
-    final missing = _lines.where((l) => l.itemId == null).length;
+    final missing = _lines.where((l) => l.embalagemId == null || l.itemId == null).length;
     if (missing > 0) {
       setState(() => _error = 'Defina o De/Para de todos os itens antes de processar.');
       return;
@@ -299,6 +301,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
         return <String, dynamic>{
           'compraid': widget.compraId,
           'itemid': l.itemId,
+          'embalagemcompraid': l.embalagemId,
           'quantidade': qtd,
           'valorunitario': unit,
           'valortotalitem': total,
@@ -397,9 +400,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                       return _ImportedLineCard(
                         line: line,
                         itemOptions: _itemOptions,
-                        onChanged: (newItemId) {
+                        onChanged: (embalagemId) {
+                          // O item é sempre o da embalagem escolhida.
+                          final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embalagemId).firstOrNull;
                           setState(() {
-                            _lines[index].itemId = newItemId;
+                            _lines[index].embalagemId = embalagemId;
+                            _lines[index].itemId = (emb?['itemid'] as num?)?.toInt();
                           });
                         },
                       );
@@ -529,19 +535,20 @@ class _ImportedLineCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
+            // De/Para: a embalagem comprada (item, tamanho, marca e fornecedor).
             SearchableSelectField<int>(
-              value: line.itemId,
+              value: line.embalagemId,
               options: itemOptions
                   .map((r) {
-                    final id = r['itemid'];
+                    final id = r['embalagemcompraid'];
                     if (id is! num) return null;
-                    final label = (r['nome'] ?? id).toString();
-                    return SearchableOption<int>(value: id.toInt(), label: label);
+                    return SearchableOption<int>(value: id.toInt(), label: EmbalagemCompraService.rotulo(r));
                   })
                   .whereType<SearchableOption<int>>()
                   .toList(growable: false),
               onChanged: onChanged,
-              decoration: const InputDecoration(labelText: 'De/Para *'),
+              optionMaxLines: 2,
+              decoration: const InputDecoration(labelText: 'De/Para (embalagem) *'),
             ),
           ],
         ),

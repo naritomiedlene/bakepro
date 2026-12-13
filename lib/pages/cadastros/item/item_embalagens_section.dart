@@ -3,9 +3,9 @@ import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
+import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
-import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -97,7 +97,7 @@ class _ItemEmbalagensSectionState extends State<ItemEmbalagensSection> {
       builder: (_) => ConfirmDeleteSheet(
         title: 'Excluir embalagem?',
         message: 'A embalagem deixa de aparecer para novas compras deste item.',
-        recordIdentifier: _titulo(row),
+        recordIdentifier: EmbalagemCompraService.titulo(row),
       ),
     );
     if (ok != true || !mounted) return;
@@ -118,36 +118,6 @@ class _ItemEmbalagensSectionState extends State<ItemEmbalagensSection> {
       debugPrint('ItemEmbalagensSection: falha ao excluir $id: $e');
       messenger.showSnackBar(const SnackBar(content: Text('Não foi possível excluir a embalagem.')));
     }
-  }
-
-  static String _num(dynamic v) {
-    final n = v is num ? v : parsePtBrNumber(v);
-    if (n == null) return '';
-    var s = formatPtBrMoneyThousands(n, decimalDigits: 4);
-    // Tira zeros finais (e a vírgula, se sobrar): 1,0000 -> 1; 2,0100 -> 2,01.
-    s = s.replaceFirst(RegExp(r',?0+$'), '');
-    return s;
-  }
-
-  static String _nomeEmbutido(Map<String, dynamic> row, String chave, String coluna) {
-    final m = row[chave];
-    return (m is Map ? m[coluna] : null)?.toString().trim() ?? '';
-  }
-
-  /// Ex.: "Fardo · 10 × 1 kg"; com descrição, a descrição.
-  static String _titulo(Map<String, dynamic> row) {
-    final descricao = row['descricao']?.toString().trim() ?? '';
-    if (descricao.isNotEmpty) return descricao;
-    final unidadeCompra = _nomeEmbutido(row, 'compraunidade', 'unidade');
-    final unidadeConteudo = _nomeEmbutido(row, 'conteudounidade', 'unidade');
-    final porEmb = row['qtditemporembalagem'];
-    final porEmbN = porEmb is num ? porEmb : parsePtBrNumber(porEmb);
-    final conteudo = [_num(row['conteudoitem']), unidadeConteudo].where((s) => s.isNotEmpty).join(' ');
-    final umPorEmbalagem = porEmbN == null || porEmbN == 1;
-    final tamanho = umPorEmbalagem ? conteudo : '${_num(porEmbN)} × $conteudo';
-    // "kg · 5 kg" vira "5 kg": unidade de compra igual à do conteúdo, 1 por embalagem.
-    final repeteUnidade = umPorEmbalagem && unidadeCompra.toLowerCase() == unidadeConteudo.toLowerCase();
-    return [if (!repeteUnidade) unidadeCompra, tamanho].where((s) => s.isNotEmpty).join(' · ');
   }
 
   @override
@@ -176,10 +146,10 @@ class _ItemEmbalagensSectionState extends State<ItemEmbalagensSection> {
           for (final (i, row) in _embalagens.indexed) ...[
             if (i > 0) const SizedBox(height: AppSpacing.xs),
             _EmbalagemCard(
-              titulo: _titulo(row),
-              fornecedor: _nomeEmbutido(row, 'fornecedor', 'nomefantasia'),
-              marca: _nomeEmbutido(row, 'marca', 'nome'),
-              equivale: [_num(row['qtdusoporembalagem']), _unidadeUso].where((s) => s.isNotEmpty).join(' '),
+              titulo: EmbalagemCompraService.titulo(row),
+              fornecedor: EmbalagemCompraService.fornecedorNome(row),
+              marca: EmbalagemCompraService.marcaNome(row),
+              equivale: [EmbalagemCompraService.numero(row['qtdusoporembalagem']), _unidadeUso].where((s) => s.isNotEmpty).join(' '),
               codigoBarras: row['codigobarras']?.toString().trim() ?? '',
               inativa: (row['status'] ?? 'A').toString().trim().toUpperCase() == 'I',
               onEditar: () => _abrirFormulario(row: row),

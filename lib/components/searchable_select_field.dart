@@ -48,7 +48,11 @@ class SearchableSelectField<T> extends StatefulWidget {
     this.emptyText = 'Nenhuma opção disponível',
     this.createLabel,
     this.onCreate,
+    this.optionMaxLines = 1,
   });
+
+  /// Linhas de cada opção na lista (rótulos longos, ex.: embalagens de compra).
+  final int optionMaxLines;
 
   /// Texto da ação de cadastrar (ex.: "Cadastrar fornecedor"). Requer [onCreate].
   final String? createLabel;
@@ -135,6 +139,7 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
           emptyText: widget.emptyText,
           title: sheet ? title : null,
           createLabel: widget.onCreate != null ? widget.createLabel : null,
+          optionMaxLines: widget.optionMaxLines,
         );
 
     setState(() => _isOpen = true);
@@ -354,8 +359,10 @@ class _SearchableSelectPanel<T> extends StatefulWidget {
     required this.emptyText,
     this.title,
     this.createLabel,
+    this.optionMaxLines = 1,
   });
 
+  final int optionMaxLines;
   final List<SearchableOption<T>> options;
   final int selectedIndex;
   final bool showSearch;
@@ -370,7 +377,8 @@ class _SearchableSelectPanel<T> extends StatefulWidget {
 }
 
 class _SearchableSelectPanelState<T> extends State<_SearchableSelectPanel<T>> {
-  static const double _itemExtent = 44;
+  /// Altura fixa de cada opção (para a rolagem pelo teclado); +20 por linha extra.
+  late final double _itemExtent = 44.0 + 20.0 * (widget.optionMaxLines - 1);
 
   late final TextEditingController _query = TextEditingController(text: widget.initialQuery)
     ..selection = TextSelection.collapsed(offset: widget.initialQuery.length);
@@ -562,7 +570,7 @@ class _SearchableSelectPanelState<T> extends State<_SearchableSelectPanel<T>> {
                     Expanded(
                       child: Text.rich(
                         _highlightSpans(m, baseStyle.copyWith(fontWeight: isSelected ? FontWeight.w700 : null), matchStyle),
-                        maxLines: 1,
+                        maxLines: widget.optionMaxLines,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
