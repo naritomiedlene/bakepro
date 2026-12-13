@@ -9,6 +9,7 @@ import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
+import 'package:bakepro/components/info_pill.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -249,13 +250,54 @@ class _CompraCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
+    final t = Theme.of(context).textTheme;
+
     final id = row['compraid'];
     final fornecedor = row['fornecedor'];
-    final fornecedorNome = (fornecedor is Map ? fornecedor['nomefantasia'] : null)?.toString().trim();
-    final numeroNf = row['numeronf']?.toString().trim();
+    final fornecedorNome = (fornecedor is Map ? fornecedor['nomefantasia'] : null)?.toString().trim() ?? '';
+    final numeroNf = row['numeronf']?.toString().trim() ?? '';
     final data = _formatBrDate(row['datacompra']);
     final valor = _formatPtBrCurrency(row['valorcompra']);
-    final pagamento = compraPagamentoResumo(row);
+    final forma = compraFormaPagamentoNome(row['formapagamento']);
+    final parcelas = compraParcelasResumo(row);
+    final cartao = row['cartao'];
+    final cartaoTexto = cartao is Map ? cartaoPagamentoRotulo(Map<String, dynamic>.from(cartao)) : '';
+
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+
+    // Cards: NF e pagamento; o Total fica à parte (padrão dos totais).
+    final cardNf = numeroNf.isEmpty ? null : InfoPill(icon: Icons.receipt_long_rounded, label: 'NF', value: numeroNf);
+    final cardsPagamento = <Widget>[
+      if (forma != null) InfoPill(icon: Icons.account_balance_wallet_rounded, label: 'Pagamento', value: forma),
+      if (parcelas != null) InfoPill(icon: Icons.calendar_view_month_rounded, label: 'Parcelas', value: parcelas),
+      if (cartaoTexto.isNotEmpty) InfoPill(icon: Icons.credit_card_rounded, label: 'Cartão', value: cartaoTexto),
+    ];
+    // Celular: sem o rótulo "Total" (fica o ícone, o valor e a borda dourada),
+    // para caber na mesma linha da NF ao lado dos ícones.
+    final chipTotal = InfoPill(label: estreito ? '' : 'Total', value: valor, total: true);
+
+    Widget cards(List<Widget> children) => Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: children,
+        );
+
+    // Para caber mais compras na tela sem rolar, os cards sobem para o lado
+    // dos ícones, logo abaixo do título.
+    // Computador: todos os cards ali, com o Total na mesma linha da NF.
+    // Celular: ao lado dos ícones só NF e Total (cards curtos, para não cortar);
+    // pagamento, parcelas e cartão embaixo, na largura do card.
+    final Widget aoLadoDosIcones = estreito
+        ? cards([if (cardNf != null) cardNf, chipTotal])
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: cards([if (cardNf != null) cardNf, ...cardsPagamento])),
+              const SizedBox(width: AppSpacing.sm),
+              chipTotal,
+            ],
+          );
 
     return InkWell(
       onTap: (id is num) ? () => onOpen(id.toInt()) : null,
@@ -265,39 +307,44 @@ class _CompraCard extends StatelessWidget {
         decoration: registroCardDecoration(context, destaque: destaque),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Data da compra = identificador do registro (laranja).
-                    Text(data, style: AppDestaque.nomeRegistro(context, Theme.of(context).textTheme.titleSmall, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    if (fornecedorNome != null && fornecedorNome.isNotEmpty)
-                      Text(fornecedorNome, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurface)),
-                    const SizedBox(height: 2),
-                    if (numeroNf != null && numeroNf.isNotEmpty)
-                      Text('NF: $numeroNf', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                    const SizedBox(height: 2),
-                    Text(valor, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                    if (pagamento != null) ...[
-                      const SizedBox(height: 2),
-                      Text(pagamento, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Data da compra (identificador, laranja) e fornecedor na mesma linha.
+                        Text(
+                          [data, if (fornecedorNome.isNotEmpty) fornecedorNome].join(' • '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        aoLadoDosIcones,
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  AcoesComPosicao(
+                    posicao: posicao,
+                    total: total,
+                    acoes: [
+                      AppActionIconButton.delete(onPressed: onDelete),
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
                     ],
-                  ],
-                ),
-              ),
-              AcoesComPosicao(
-                posicao: posicao,
-                total: total,
-                acoes: [
-                  AppActionIconButton.delete(onPressed: onDelete),
-                  const SizedBox(width: 4),
-                  Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                  ),
                 ],
               ),
+              if (estreito && cardsPagamento.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                cards(cardsPagamento),
+              ],
             ],
           ),
         ),
