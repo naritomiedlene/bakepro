@@ -1,6 +1,7 @@
 
 import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/services/nfce_qrcode_service.dart';
+import 'package:bakepro/services/nfe_xml_service.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -10,6 +11,7 @@ import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/text_normalization.dart';
 import 'package:bakepro/utils/web_file_input.dart';
 import 'package:flutter/foundation.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -37,11 +39,12 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   final origem = await _escolherOrigem(context);
   if (origem == null || !context.mounted) return null;
 
+  final pelaXml = origem == _Origem.xml;
   Uint8List? bytes;
   try {
-    bytes = await _escolherFoto(camera: origem == _Origem.camera);
+    bytes = pelaXml ? await _escolherXml() : await _escolherFoto(camera: origem == _Origem.camera);
   } catch (e) {
-    debugPrint('Escolher foto da nota falhou: $e');
+    debugPrint('Escolher arquivo da nota falhou: $e');
   }
   if (bytes == null || bytes.isEmpty || !context.mounted) return null;
 
@@ -55,7 +58,7 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   ImportedCompraNota nota;
   NotaLidaDaImagem lida;
   try {
-    lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
+    lida = pelaXml ? NotaLidaDaImagem(NfeXmlService.ler(bytes)) : await NfceQrCodeService.lerNotaDaImagem(bytes);
     nota = lida.nota;
   } catch (e) {
     debugPrint('Ler nota falhou: $e');
@@ -69,7 +72,9 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   if (!context.mounted) return null;
 
   if (nota.itens.isEmpty && nota.numeroNf == null && nota.valorPago == null) {
-    messenger.showSnackBar(const SnackBar(content: Text('Não encontrei uma nota na foto. Tente uma foto mais nítida, com a nota inteira.')));
+    messenger.showSnackBar(SnackBar(
+      content: Text(pelaXml ? 'Não encontrei os dados da nota no XML.' : 'Não encontrei uma nota na foto. Tente uma foto mais nítida, com a nota inteira.'),
+    ));
     return null;
   }
 
@@ -106,8 +111,7 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
         title: const Text('Confira a nota'),
         content: Text(
           'Falta informar:\n${faltou.map((f) => '• $f').join('\n')}\n\n'
-          'Preencha no formulário. A leitura pela foto pode ter erros: na importação dos itens, '
-          'o botão "Ver na SEFAZ" abre a nota oficial para você conferir.',
+          '${pelaXml ? 'Preencha no formulário. Os dados vieram do XML da nota.' : 'Preencha no formulário. A leitura pela foto pode ter erros: na importação dos itens, o botão "Ver na SEFAZ" abre a nota oficial para você conferir.'}',
         ),
         actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Entendi'))],
       ),
@@ -118,7 +122,7 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   return CompraNotaLida(prefill: prefill, itens: nota.itens, urlSefaz: lida.urlSefaz);
 }
 
-enum _Origem { camera, galeria }
+enum _Origem { camera, galeria, xml }
 
 /// De onde vem a nota (null = desistiu).
 Future<_Origem?> _escolherOrigem(BuildContext context) {
@@ -137,8 +141,8 @@ Future<_Origem?> _escolherOrigem(BuildContext context) {
             Text('Nova compra pela nota', style: t.titleLarge),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Tire ou escolha uma foto da nota inteira. O fornecedor, o número, a data, o valor e o pagamento '
-              'vêm preenchidos; confira e salve. Depois os itens da nota abrem para o De/Para.',
+              'Tire ou escolha uma foto da nota inteira, ou carregue o XML da NF-e. O fornecedor, o número, a data, '
+              'o valor e o pagamento vêm preenchidos; confira e salve. Depois os itens da nota abrem para o De/Para.',
               style: t.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -152,12 +156,27 @@ Future<_Origem?> _escolherOrigem(BuildContext context) {
               title: const Text('Galeria'),
               onTap: () => Navigator.of(context).pop(_Origem.galeria),
             ),
+            ListTile(
+              leading: const Icon(Icons.code_rounded),
+              title: const Text('Arquivo XML da NF-e'),
+              subtitle: const Text('O XML que o fornecedor manda por e-mail: dados exatos, sem leitura de foto'),
+              onTap: () => Navigator.of(context).pop(_Origem.xml),
+            ),
 
           ],
         ),
       );
     },
   );
+}
+
+Future<Uint8List?> _escolherXml() async {
+  if (webFileInputAvailable) {
+    final file = await pickWebFileBytes(accept: '.xml,text/xml,application/xml');
+    return file?.bytes;
+  }
+  final res = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['xml'], withData: true);
+  return res?.files.firstOrNull?.bytes;
 }
 
 Future<Uint8List?> _escolherFoto({required bool camera}) async {

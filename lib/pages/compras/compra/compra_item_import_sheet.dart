@@ -6,6 +6,7 @@ import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/services/nfce_qrcode_service.dart';
+import 'package:bakepro/services/nfe_xml_service.dart';
 import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/services/item_apelido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -147,7 +148,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     try {
       final file = await _pickBytes(
         type: FileType.custom,
-        allowedExtensions: const ['txt', 'csv', 'png', 'jpg', 'jpeg', 'webp'],
+        allowedExtensions: const ['xml', 'txt', 'csv', 'png', 'jpg', 'jpeg', 'webp'],
       );
       if (file == null) return;
 
@@ -156,6 +157,15 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
 
       if (bytes.isEmpty) {
         setState(() => _error = 'Arquivo vazio.');
+        return;
+      }
+
+      // XML da NF-e: dados oficiais, lidos aqui mesmo (sem IA).
+      if (name.endsWith('.xml') || NfeXmlService.pareceXmlDeNota(bytes)) {
+        final nota = NfeXmlService.ler(bytes);
+        if (!mounted) return;
+        setState(() => _lines = List.of(nota.itens));
+        await _reconhecerAprendidas(nota.itens);
         return;
       }
 
@@ -588,6 +598,13 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                         return _ImportedLineCard(
                           key: ObjectKey(line),
                           line: line,
+                          numero: index + 1,
+                          total: _lines.length,
+                          repetida: _lines.any((o) =>
+                              !identical(o, line) &&
+                              o.descricao.trim().toLowerCase() == line.descricao.trim().toLowerCase() &&
+                              o.quantidade == line.quantidade &&
+                              o.totalPago == line.totalPago),
                           itemOptions: _itemOptions,
                           // Correção manual (descrição, quantidade, valores): atualiza o resumo.
                           onEdited: () => setState(() {}),
@@ -744,7 +761,18 @@ class _ImportedLineCard extends StatefulWidget {
     required this.onChanged,
     required this.onEdited,
     required this.onRemove,
+    required this.numero,
+    required this.total,
+    this.repetida = false,
   });
+
+  /// Há outra linha igual (descrição, quantidade e valor): a leitura pode ter repetido.
+  final bool repetida;
+
+  /// Posição da linha (1, 2, 3...) e quantas há: ao excluir uma linha igual
+  /// à seguinte, a numeração mostra que a lista mudou.
+  final int numero;
+  final int total;
 
   final ImportedCompraLine line;
   final List<Map<String, dynamic>> itemOptions;
@@ -840,7 +868,7 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
                   child: TextField(
                     controller: _desc,
                     style: t.bodyMedium,
-                    decoration: denso.copyWith(labelText: 'Descrição na nota'),
+                    decoration: denso.copyWith(labelText: 'Linha ${widget.numero} de ${widget.total} · Descrição na nota'),
                     onChanged: (v) => line.descricao = v.trim(),
                   ),
                 ),
@@ -864,6 +892,22 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
               spacing: AppSpacing.sm,
               runSpacing: 6,
               children: [
+                if (widget.repetida)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: cs.errorContainer.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.content_copy_rounded, size: 14, color: cs.error),
+                        const SizedBox(width: 4),
+                        Text('Linha repetida: confira na nota', style: t.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
                 if (line.codigoBarras != null) _MiniPill(icon: Icons.qr_code_2_rounded, label: line.codigoBarras!),
                 if (line.reconhecida && line.embalagemId != null) _MiniPill(icon: Icons.auto_awesome_rounded, label: line.reconhecidaPorCodigo ? 'Reconhecida pelo código' : 'Reconhecida'),
               ],

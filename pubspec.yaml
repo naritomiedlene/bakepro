@@ -27,6 +27,7 @@ dependencies:
   url_launcher: ^6.3.3
   zxing2: ^0.2.4
   image: ^4.13.1
+  xml: ^7.0.1
 
 dev_dependencies:
   flutter_test:
