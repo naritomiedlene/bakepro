@@ -3,6 +3,7 @@ import 'package:bakepro/pages/cadastros/cupom_fiscal_config.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
+import 'package:bakepro/services/item_custo_service.dart';
 import 'package:flutter/services.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/utils/text_normalization.dart';
@@ -210,6 +211,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     });
     try {
       await ConfiguracaoService.gravarTexto(empresaId, ConfiguracaoService.custoMedioDias, '$dias');
+      // O médio dos itens usa o período novo (não muda o custo em uso nas receitas).
+      try {
+        await ItemCustoService.recalcularEmpresa(empresaId);
+      } catch (e) {
+        debugPrint('ConfiguracoesPage: falha ao recalcular o custo médio: $e');
+      }
       if (!mounted) return;
       setState(() {
         _custoMedioDiasSalvo = dias;

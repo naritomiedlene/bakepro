@@ -310,7 +310,8 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
 
       await SupabaseService.insertMultiple('compraitem', data);
       if (!mounted) return;
-      context.pop(true);
+      // Devolve os itens gravados (para perguntar o custo de cada um).
+      context.pop(<int>{for (final l in _lines) if (l.itemId != null) l.itemId!});
     } catch (e) {
       debugPrint('Process import failed: $e');
       if (!mounted) return;
@@ -338,7 +339,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
               Row(
                 children: [
                   Expanded(child: Text('Importar itens', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
-                  IconButton(onPressed: _loading ? null : () => context.pop(false), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
+                  IconButton(onPressed: _loading ? null : () => context.pop(), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
@@ -417,7 +418,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                   children: [
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: _loading ? null : () => context.pop(false),
+                        onPressed: _loading ? null : () => context.pop(),
                         child: const Text('Cancelar'),
                       ),
                     ),

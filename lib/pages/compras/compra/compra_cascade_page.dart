@@ -3,6 +3,7 @@ import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
+import 'package:bakepro/pages/cadastros/item/item_custo_escolha_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_item_import_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
@@ -186,28 +187,44 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     final compraId = widget.compraId;
     if (compraId == null) return;
 
-    final ok = await showModalBottomSheet<bool>(
+    // O formulário devolve o itemid salvo.
+    final salvo = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => CompraItemFormSheet(compraId: compraId, fornecedorId: _fornecedorId),
     );
-    if (ok == true) await _load(silent: true);
+    if (salvo == null) return;
+    await _load(silent: true);
+    await _revisarCustos({salvo});
+  }
+
+  /// Depois de mexer em itens de compra: o banco recalcula último e médio; se
+  /// algum item ficou "a revisar", pergunta qual custo vai para as receitas.
+  Future<void> _revisarCustos(Set<int> itemIds) async {
+    if (!mounted || itemIds.isEmpty) return;
+    final aplicou = await ItemCustoEscolhaSheet.abrirSeHouverRevisao(context, itemIds);
+    if (aplicou && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Custo aplicado nas receitas.')));
+    }
   }
 
   Future<void> _importItems() async {
     final compraId = widget.compraId;
     if (compraId == null) return;
 
-    final ok = await showModalBottomSheet<bool>(
+    // A importação devolve os itemids gravados.
+    final itens = await showModalBottomSheet<Set<int>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => CompraItemImportSheet(compraId: compraId, fornecedorId: _fornecedorId),
     );
-    if (ok == true) await _load(silent: true);
+    if (itens == null) return;
+    await _load(silent: true);
+    await _revisarCustos(itens);
   }
 
   Future<void> _editItem(Map<String, dynamic> row) async {
@@ -216,15 +233,18 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     // Ao voltar (salvando ou cancelando), o item fica em destaque.
     marcarRegistroEditado(row['compraitemid']);
 
-    final ok = await showModalBottomSheet<bool>(
+    final antes = (row['itemid'] as num?)?.toInt();
+    final salvo = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => CompraItemFormSheet(compraId: compraId, fornecedorId: _fornecedorId, initialRow: row),
     );
-    if (ok == true) await _load(silent: true);
+    if (salvo != null) await _load(silent: true);
     mostrarRegistroEditado();
+    // Trocou a embalagem para outro item: os dois itens mudam de custo.
+    if (salvo != null) await _revisarCustos({salvo, if (antes != null) antes});
   }
 
   Future<void> _deleteItem(Map<String, dynamic> row) async {
@@ -253,6 +273,8 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       await SupabaseService.delete('compraitem', filters: {'compraitemid': id});
       if (!mounted) return;
       await _load(silent: true);
+      final itemId = (row['itemid'] as num?)?.toInt();
+      if (itemId != null) await _revisarCustos({itemId});
     } catch (e) {
       debugPrint('Delete compraitem failed: $e');
       if (!mounted) return;
@@ -741,7 +763,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
       }
 
       if (!mounted) return;
-      context.pop(true);
+      context.pop(itemId);
     } catch (e) {
       debugPrint('Save compraitem failed: $e');
       if (!mounted) return;
@@ -770,7 +792,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
               Row(
                 children: [
                   Expanded(child: Text(_isEdit ? 'Editar item' : 'Novo item', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
-                  IconButton(onPressed: _saving ? null : () => context.pop(false), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
+                  IconButton(onPressed: _saving ? null : () => context.pop(), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
@@ -888,7 +910,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: _saving ? null : () => context.pop(false),
+                      onPressed: _saving ? null : () => context.pop(),
                       child: const Text('Cancelar'),
                     ),
                   ),

@@ -8,6 +8,7 @@ import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
+import 'package:bakepro/pages/cadastros/item/item_custos_section.dart';
 import 'package:bakepro/pages/cadastros/item/item_embalagens_section.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -562,6 +563,23 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   /// Id do item para a seção de embalagens de compra: só na edição de item
   /// comprado (origem 'C'); item produzido pela empresa não tem embalagem.
+  /// Origem do custo em uso do item ('C' cadastro, 'U' último, 'M' médio,
+  /// 'A' anterior). Fora de 'C', o custo veio das compras e o Salvar do item
+  /// não o recalcula pelos campos de compra do cadastro.
+  late String _itemCustoOrigem = (widget.initialRow?['custoorigem'] ?? 'C').toString();
+
+  bool get _itemCustoDasCompras => _isItem && _isEdit && _itemCustoOrigem != 'C';
+
+  Future<void> _recarregarItemCustoOrigem(int itemId) async {
+    try {
+      final r = await SupabaseConfig.client.from('item').select('custoorigem, custounitario').eq('itemid', itemId).maybeSingle();
+      if (r == null || !mounted) return;
+      setState(() => _itemCustoOrigem = (r['custoorigem'] ?? 'C').toString());
+    } catch (e) {
+      debugPrint('Recarregar origem do custo do item $itemId falhou: $e');
+    }
+  }
+
   int? get _itemEmbalagensId {
     if (!_isItem || !_isEdit) return null;
     final row = widget.initialRow!;
@@ -1938,7 +1956,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   /// O valor continua no controller `custounitario` e é recalculado no save.
   Widget _buildItemCustoUnitarioCard(BuildContext context) {
     final unidade = _itemUnidadeLabel('unidadeid');
-    final label = unidade == null ? 'Custo unitário (R\$)' : 'Custo unitário (R\$/$unidade)';
+    final nome = _itemCustoDasCompras ? 'Custo do cadastro' : 'Custo unitário';
+    final label = unidade == null ? '$nome (R\$)' : '$nome (R\$/$unidade)';
     // Sem dados de compra (ex.: item antigo na edição), mostra o custo gravado
     // que está no controller até o usuário mexer em qtde/fator/valor.
     final custo = _computeItemCustoUnitario() ?? _parsePtBrNumber(_ctrls['custounitario']?.text ?? '');
@@ -3558,8 +3577,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         data['valorparcela'] = valorParcela;
       }
 
-      // Item: custo unitário sempre recalculado a partir dos dados da compra.
-      if (_isItem && !_isHidden('custounitario')) {
+      // Item: custo unitário recalculado a partir dos dados de compra do
+      // cadastro, exceto quando o custo em uso veio das compras (três custos).
+      if (_isItem && _itemCustoDasCompras) {
+        data.remove('custounitario');
+      } else if (_isItem && !_isHidden('custounitario')) {
         final custo = _computeItemCustoUnitario();
         if (custo == null) {
           _failSave('Não foi possível calcular o custo unitário.');
@@ -4262,6 +4284,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                     child: Column(
                       children: [
                         ..._buildFormChildren(context),
+                        // Item comprado (edição): os três custos e a escolha do custo em uso.
+                        if (_itemEmbalagensId case final itemId?)
+                          ItemCustosSection(itemId: itemId, onAplicado: () => _recarregarItemCustoOrigem(itemId)),
                         // Item comprado (edição): embalagens de compra (fornecedor, marca, tamanho).
                         if (_itemEmbalagensId case final itemId?)
                           ItemEmbalagensSection(

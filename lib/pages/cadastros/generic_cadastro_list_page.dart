@@ -5476,6 +5476,17 @@ class _ItemInlineInfoPills extends StatelessWidget {
       pills.add(_InlineInfoPill(icon: Icons.shopping_cart_rounded, label: 'Valor compra', value: formatPtBrCurrency(valorCompra), colorScheme: cs));
     }
     if (custoTxt != null) pills.add(_InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: '$custoTxt$custoSuffix', colorScheme: cs, calculated: true));
+    // Três custos: compra nova mudou o último/médio e falta escolher o custo em uso.
+    if (row['custorevisar'] == true) {
+      pills.add(_InlineInfoPill(
+        icon: Icons.warning_amber_rounded,
+        label: '',
+        value: 'Custo a revisar',
+        colorScheme: cs,
+        backgroundColor: AppStatusColors.lucroAtencaoBackground,
+        foregroundColor: Colors.white,
+      ));
+    }
 
     if (pills.isEmpty) return const SizedBox.shrink();
 
