@@ -43,13 +43,26 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   if (origem == null || !context.mounted) return null;
 
   final pelaXml = origem == _Origem.xml;
-  Uint8List? bytes;
+  Uint8List? xml;
+  var fotos = <Uint8List>[];
   try {
-    bytes = pelaXml ? await _escolherXml() : await _escolherFoto(camera: origem == _Origem.camera);
+    if (pelaXml) {
+      xml = await _escolherXml();
+    } else {
+      fotos = origem == _Origem.camera ? await tirarFotosDaNota(context) : await escolherFotosDaNotaNaGaleria();
+    }
   } catch (e) {
     debugPrint('Escolher arquivo da nota falhou: $e');
   }
-  if (bytes == null || bytes.isEmpty || !context.mounted) return null;
+  if (!context.mounted) return null;
+  if (pelaXml ? (xml == null || xml.isEmpty) : fotos.isEmpty) return null;
+  if (!pelaXml) {
+    final problema = problemaNasFotosDaNota(fotos);
+    if (problema != null) {
+      messenger.showSnackBar(SnackBar(content: Text(problema)));
+      return null;
+    }
+  }
 
   final navigator = Navigator.of(context, rootNavigator: true);
   showDialog<void>(
@@ -61,7 +74,7 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
   ImportedCompraNota nota;
   NotaLidaDaImagem lida;
   try {
-    lida = pelaXml ? NotaLidaDaImagem(NfeXmlService.ler(bytes)) : await NfceQrCodeService.lerNotaDaImagem(bytes);
+    lida = pelaXml ? NotaLidaDaImagem(NfeXmlService.ler(xml!)) : await NfceQrCodeService.lerNotaDasImagens(fotos);
     nota = lida.nota;
   } catch (e) {
     debugPrint('Ler nota falhou: $e');
@@ -122,7 +135,8 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
     if (!context.mounted) return null;
   }
 
-  return CompraNotaLida(prefill: prefill, itens: nota.itens, urlSefaz: lida.urlSefaz, origem: pelaXml ? 'XML da NF-e' : lida.origem);
+  final origemTexto = pelaXml ? 'XML da NF-e' : (fotos.length > 1 ? '${lida.origem} · ${fotos.length} fotos' : lida.origem);
+  return CompraNotaLida(prefill: prefill, itens: nota.itens, urlSefaz: lida.urlSefaz, origem: origemTexto);
 }
 
 enum _Origem { camera, galeria, xml }
@@ -132,10 +146,12 @@ Future<_Origem?> _escolherOrigem(BuildContext context) {
   return showModalBottomSheet<_Origem>(
     context: context,
     useSafeArea: true,
+    // Altura pelo conteúdo (no celular passa da metade da tela) e rolagem se faltar espaço.
+    isScrollControlled: true,
     shape: _bordaJanela(context, soTopo: true),
     builder: (context) {
       final t = Theme.of(context).textTheme;
-      return Padding(
+      return SingleChildScrollView(
         padding: AppSpacing.paddingLg,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -144,19 +160,22 @@ Future<_Origem?> _escolherOrigem(BuildContext context) {
             Text('Nova compra pela nota', style: t.titleLarge),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Tire ou escolha uma foto da nota inteira, ou carregue o XML da NF-e. O fornecedor, o número, a data, '
-              'o valor e o pagamento vêm preenchidos; confira e salve. Depois os itens da nota abrem para o De/Para.',
+              'Tire ou escolha uma foto da nota inteira (nota grande: uma foto de cada parte), ou carregue o XML da NF-e. '
+              'O fornecedor, o número, a data, o valor e o pagamento vêm preenchidos; confira e salve. '
+              'Depois os itens da nota abrem para o De/Para.',
               style: t.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
             ListTile(
               leading: const Icon(Icons.photo_camera_rounded),
               title: const Text('Câmera'),
+              subtitle: const Text('Nota grande: tire uma foto de cada parte, do topo ao rodapé'),
               onTap: () => Navigator.of(context).pop(_Origem.camera),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_rounded),
               title: const Text('Galeria'),
+              subtitle: const Text('Imagens JPG, PNG ou WEBP. Nota grande: escolha várias fotos, até $maxFotosDaNota'),
               onTap: () => Navigator.of(context).pop(_Origem.galeria),
             ),
             ListTile(
@@ -182,13 +201,83 @@ Future<Uint8List?> _escolherXml() async {
   return res?.files.firstOrNull?.bytes;
 }
 
-Future<Uint8List?> _escolherFoto({required bool camera}) async {
+/// Fotos de uma nota só (nota grande fotografada em partes).
+const maxFotosDaNota = 6;
+
+/// Tipos que a leitura aceita (a IA não lê HEIC).
+const _acceptImagens = '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp';
+
+/// Motivo para não ler as fotos escolhidas (formato que a IA não lê, ou
+/// fotos demais), ou null se estão boas.
+String? problemaNasFotosDaNota(List<Uint8List> fotos) {
+  final recusadas = fotos.where((f) => !_imagemAceita(f)).length;
+  if (recusadas > 0) {
+    return '${recusadas == 1 ? 'Uma foto não está' : '$recusadas fotos não estão'} em JPG, PNG ou WEBP '
+        '(ex.: HEIC do iPhone). Exporte como JPG e tente de novo.';
+  }
+  if (fotos.length > maxFotosDaNota) {
+    return 'Escolha no máximo $maxFotosDaNota fotos da nota (você escolheu ${fotos.length}).';
+  }
+  return null;
+}
+
+/// JPG, PNG ou WEBP, pelo começo do arquivo.
+bool _imagemAceita(Uint8List b) {
+  if (b.length < 12) return false;
+  final jpg = b[0] == 0xFF && b[1] == 0xD8;
+  final png = b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
+  final webp = b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50;
+  return jpg || png || webp;
+}
+
+/// Galeria: uma ou várias fotos da mesma nota. No navegador vão na ordem do
+/// nome do arquivo (o celular nomeia pela hora, ou seja, na ordem em que
+/// foram tiradas); no app, na ordem em que foram marcadas.
+Future<List<Uint8List>> escolherFotosDaNotaNaGaleria() async {
   if (webFileInputAvailable) {
-    final file = await pickWebFileBytes(accept: 'image/*', captureFromCamera: camera);
+    final files = await pickWebFilesBytes(accept: _acceptImagens, multiple: true);
+    final ordenados = [...files]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return [for (final f in ordenados) f.bytes];
+  }
+  final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
+  return [for (final p in picked) await p.readAsBytes()];
+}
+
+Future<Uint8List?> _tirarFoto() async {
+  if (webFileInputAvailable) {
+    final file = await pickWebFileBytes(accept: 'image/*', captureFromCamera: true);
     return file?.bytes;
   }
-  final picked = await ImagePicker().pickImage(source: camera ? ImageSource.camera : ImageSource.gallery, imageQuality: 85);
+  final picked = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 85);
   return picked == null ? null : await picked.readAsBytes();
+}
+
+/// Câmera: tira a foto e pergunta se a nota tem mais partes, até o usuário
+/// terminar (ou chegar ao limite). Desistir da câmera numa parte seguinte
+/// lê só as fotos já tiradas.
+Future<List<Uint8List>> tirarFotosDaNota(BuildContext context) async {
+  final fotos = <Uint8List>[];
+  while (fotos.length < maxFotosDaNota) {
+    final foto = await _tirarFoto();
+    if (foto == null || foto.isEmpty) break;
+    fotos.add(foto);
+    if (fotos.length >= maxFotosDaNota || !context.mounted) break;
+    final mais = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: _bordaJanela(context),
+        title: Text(fotos.length == 1 ? 'Foto tirada' : '${fotos.length} fotos tiradas'),
+        content: const Text('A nota tem mais partes? Tire a próxima continuando de onde esta parou '
+            '(pode repetir um pedaço da anterior, a leitura junta as partes).'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Tirar mais uma parte')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Ler a nota')),
+        ],
+      ),
+    );
+    if (mais != true) break;
+  }
+  return fotos;
 }
 
 /// Fornecedor da empresa com o CNPJ da nota. Se não houver, oferece

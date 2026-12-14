@@ -9,16 +9,28 @@ import 'package:bakepro/utils/picked_file_bytes.dart';
 const bool webFileInputAvailable = true;
 
 Future<PickedFileBytes?> pickWebFileBytes({required String accept, bool captureFromCamera = false}) async {
+  final files = await pickWebFilesBytes(accept: accept, captureFromCamera: captureFromCamera);
+  return files.isEmpty ? null : files.first;
+}
+
+/// Como [pickWebFileBytes], mas com [multiple] deixa escolher vários arquivos
+/// de uma vez (na ordem do navegador). Lista vazia se o usuário desistiu.
+Future<List<PickedFileBytes>> pickWebFilesBytes({
+  required String accept,
+  bool multiple = false,
+  bool captureFromCamera = false,
+}) async {
   // Some browsers (notably Safari/WebKit) can block `input.click()` when the
   // element is not attached to the DOM. Attach it temporarily to be safe.
   final input = html.FileUploadInputElement();
   input.accept = accept;
+  input.multiple = multiple;
   input.style.display = 'none';
   if (captureFromCamera) input.setAttribute('capture', 'environment');
 
   html.document.body?.append(input);
 
-  final completer = Completer<PickedFileBytes?>();
+  final completer = Completer<List<PickedFileBytes>>();
 
   void cleanup() {
     input.value = '';
@@ -26,62 +38,42 @@ Future<PickedFileBytes?> pickWebFileBytes({required String accept, bool captureF
   }
 
   input.onChange.first.then((_) async {
+    final lidos = <PickedFileBytes>[];
     try {
-      final files = input.files;
-      if (files == null || files.isEmpty) {
-        cleanup();
-        completer.complete(null);
-        return;
+      final files = input.files ?? const <html.File>[];
+      for (final file in files) {
+        final bytes = await _lerArquivo(file);
+        if (bytes == null || bytes.isEmpty) continue;
+        lidos.add(PickedFileBytes(bytes: bytes, name: file.name, mimeType: file.type.isEmpty ? null : file.type));
       }
-
-      final file = files.first;
-      final reader = html.FileReader();
-      reader.onError.first.then((_) {
-        try {
-          final err = reader.error;
-          html.window.console.warn('pickWebFileBytes: FileReader error: $err');
-        } catch (_) {}
-      });
-      reader.readAsArrayBuffer(file);
-      await reader.onLoadEnd.first;
-      final result = reader.result;
-
-      Uint8List? bytes;
-      if (result is ByteBuffer) {
-        bytes = Uint8List.view(result);
-      } else if (result is Uint8List) {
-        bytes = result;
-      } else if (result is List<int>) {
-        bytes = Uint8List.fromList(result);
-      }
-
-      if (bytes == null || bytes.isEmpty) {
-        html.window.console.warn('pickWebFileBytes: Unexpected FileReader.result type=${result.runtimeType}');
-        cleanup();
-        completer.complete(null);
-        return;
-      }
-
-      cleanup();
-      completer.complete(
-        PickedFileBytes(
-          bytes: bytes,
-          name: file.name,
-          mimeType: file.type.isEmpty ? null : file.type,
-        ),
-      );
-    } catch (_) {
-      cleanup();
-      completer.complete(null);
-    }
+    } catch (_) {}
+    cleanup();
+    completer.complete(lidos);
   });
 
   try {
     input.click();
   } catch (_) {
     cleanup();
-    return null;
+    return const [];
   }
 
   return completer.future;
+}
+
+Future<Uint8List?> _lerArquivo(html.File file) async {
+  final reader = html.FileReader();
+  reader.onError.first.then((_) {
+    try {
+      html.window.console.warn('pickWebFilesBytes: FileReader error: ${reader.error}');
+    } catch (_) {}
+  });
+  reader.readAsArrayBuffer(file);
+  await reader.onLoadEnd.first;
+  final result = reader.result;
+  if (result is ByteBuffer) return Uint8List.view(result);
+  if (result is Uint8List) return result;
+  if (result is List<int>) return Uint8List.fromList(result);
+  html.window.console.warn('pickWebFilesBytes: Unexpected FileReader.result type=${result.runtimeType}');
+  return null;
 }

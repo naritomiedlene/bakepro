@@ -2,10 +2,10 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "bakepro-web-8080",
+      "name": "bakepro-web-8085",
       "runtimeExecutable": "C:\\src\\flutter\\bin\\flutter.bat",
-      "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8080", "--web-hostname", "localhost"],
-      "port": 8080,
+      "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8085", "--web-hostname", "localhost"],
+      "port": 8085,
       "autoPort": false
     },
     {

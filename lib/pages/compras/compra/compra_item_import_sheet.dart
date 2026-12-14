@@ -16,13 +16,13 @@ import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:bakepro/utils/picked_file_bytes.dart';
+import 'package:bakepro/utils/text_normalization.dart';
 import 'package:bakepro/utils/web_file_input.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 
@@ -231,137 +231,49 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     }
   }
 
-  Future<void> _startImportFromCamera() async {
-    if (webFileInputAvailable) {
-      await _startImportFromWebCamera();
+  /// Câmera ou Galeria: uma ou várias fotos da mesma nota (nota grande em
+  /// partes), lidas juntas pela IA, como no "Nova compra - Ler nota".
+  Future<void> _importarFotos({required bool camera}) async {
+    if (_loading) return;
+    List<Uint8List> fotos;
+    try {
+      fotos = camera ? await tirarFotosDaNota(context) : await escolherFotosDaNotaNaGaleria();
+    } catch (e, st) {
+      debugPrint('Escolher fotos da nota falhou: $e\n$st');
+      if (!mounted) return;
+      setState(() => _error = e is MissingPluginException
+          ? 'O recurso de Galeria/Câmera não está disponível neste ambiente (MissingPluginException).'
+          : (kDebugMode ? 'Falha ao escolher as fotos.\n$e' : 'Falha ao escolher as fotos.'));
+      return;
+    }
+    fotos = fotos.where((f) => f.isNotEmpty).toList();
+    if (fotos.isEmpty || !mounted) return;
+    final problema = problemaNasFotosDaNota(fotos);
+    if (problema != null) {
+      setState(() => _error = problema);
       return;
     }
 
-    await _startImportFromImage(source: ImageSource.camera);
-  }
-
-  Future<void> _startImportFromGallery() async {
-    if (webFileInputAvailable) {
-      await _startImportFromWebGallery();
-      return;
-    }
-    await _startImportFromImage(source: ImageSource.gallery);
-  }
-
-  Future<void> _startImportFromWebCamera() async {
-    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
       _lines = [];
       _removida = null;
     });
-
     try {
-      final file = await pickWebFileBytes(accept: 'image/*', captureFromCamera: true);
-      if (file == null) return;
-      final bytes = file.bytes;
-      if (bytes.isEmpty) {
-        setState(() => _error = 'Arquivo de imagem vazio.');
-        return;
-      }
-
-      final lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
+      final lida = await NfceQrCodeService.lerNotaDasImagens(fotos);
       final lines = lida.nota.itens;
       if (!mounted) return;
       setState(() {
         _urlSefaz = lida.urlSefaz ?? _urlSefaz;
-        _origem = lida.origem;
+        _origem = fotos.length > 1 ? '${lida.origem} · ${fotos.length} fotos' : lida.origem;
         _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
       await _reconhecerAprendidas(lines);
     } catch (e, st) {
-      debugPrint('Import from web camera failed: $e\n$st');
+      debugPrint('Importar fotos da nota falhou: $e\n$st');
       if (!mounted) return;
-      setState(() => _error = kDebugMode ? 'Falha ao importar.\n$e' : 'Falha ao importar.');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _startImportFromWebGallery() async {
-    if (_loading) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-      _lines = [];
-      _removida = null;
-    });
-
-    try {
-      // No Web (Preview), o image_picker pode lançar MissingPluginException. Usamos FilePicker.
-      final file = await _pickBytes(type: FileType.image);
-      if (file == null) return;
-      final bytes = file.bytes;
-      if (bytes.isEmpty) {
-        setState(() => _error = 'Arquivo de imagem vazio.');
-        return;
-      }
-
-      final lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
-      final lines = lida.nota.itens;
-      if (!mounted) return;
-      setState(() {
-        _urlSefaz = lida.urlSefaz ?? _urlSefaz;
-        _origem = lida.origem;
-        _lines = List.of(lines);
-        if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
-      });
-      await _reconhecerAprendidas(lines);
-    } catch (e, st) {
-      debugPrint('Import from web gallery failed: $e\n$st');
-      if (!mounted) return;
-      if (e is MissingPluginException) {
-        setState(() => _error = 'O seletor de arquivos/imagens não está disponível neste ambiente (MissingPluginException).');
-        return;
-      }
-      setState(() => _error = kDebugMode ? 'Falha ao importar.\n$e' : 'Falha ao importar.');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _startImportFromImage({required ImageSource source}) async {
-    if (_loading) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-      _lines = [];
-      _removida = null;
-    });
-
-    try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(source: source, imageQuality: 85);
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-
-      final lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
-      final lines = lida.nota.itens;
-      if (!mounted) return;
-      setState(() {
-        _urlSefaz = lida.urlSefaz ?? _urlSefaz;
-        _origem = lida.origem;
-        _lines = List.of(lines);
-        if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
-      });
-      await _reconhecerAprendidas(lines);
-    } catch (e, st) {
-      debugPrint('Import from image failed: $e\n$st');
-      if (!mounted) return;
-      if (e is MissingPluginException) {
-        setState(
-          () => _error = 'O recurso de Galeria/Câmera não está disponível neste ambiente (MissingPluginException).\n'
-              'No Preview Web, use “Arquivo”/“Galeria” (seletor) ou rode no Android/iOS.',
-        );
-        return;
-      }
       setState(() => _error = kDebugMode ? 'Falha ao importar.\n$e' : 'Falha ao importar.');
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -394,6 +306,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
     final def = Cadastros.byKey('embalagemcompra');
     if (def == null) return null;
     final preco = line.unitarioPago;
+    final nomeItem = query.trim().isNotEmpty ? query.trim() : line.descricao.trim();
+    // Item com esse nome já cadastrado: a embalagem já vem com ele escolhido.
+    // Senão, o cadastro do item novo abre junto (com esse nome) e, ao salvar,
+    // fica escolhido na embalagem.
+    final itemExistente = await _itemPeloNome(nomeItem);
+    if (!mounted) return null;
     final res = await showModalBottomSheet<Object?>(
       context: context,
       isScrollControlled: true,
@@ -404,10 +322,17 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       builder: (_) => GenericCadastroFormSheet(
         definition: def,
         parentLabel: line.descricao.trim().isEmpty ? 'Linha da nota' : 'Nota: ${line.descricao.trim()}',
+        abrirCadastroFk: itemExistente == null && nomeItem.isNotEmpty ? 'itemid' : null,
         prefillValues: {
+          if (itemExistente != null) 'itemid': itemExistente,
           if (widget.fornecedorId != null) 'fornecedorid': widget.fornecedorId,
           if ((line.codigoBarras ?? '').trim().isNotEmpty) 'codigobarras': line.codigoBarras!.trim(),
           if (preco > 0) 'precoembalagem': formatPtBrMoneyThousands(preco, decimalDigits: 2),
+        },
+        // "Cadastrar item" (item ainda não existe) já vem com o nome digitado
+        // na busca do De/Para; sem busca, com a descrição da nota.
+        inlineCreateSugestoes: {
+          if (nomeItem.isNotEmpty) 'itemid': nomeItem,
         },
       ),
     );
@@ -421,6 +346,25 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       debugPrint('Carregar embalagem nova $id falhou: $e');
     }
     return id;
+  }
+
+  /// Id do item da empresa com exatamente esse nome (sem diferenciar
+  /// maiúsculas e acentos), ou null.
+  Future<int?> _itemPeloNome(String nome) async {
+    final alvo = semAcentoMinusculo(nome.trim());
+    if (alvo.isEmpty) return null;
+    try {
+      var q = SupabaseConfig.client.from('item').select('itemid, nome');
+      final empresaId = context.read<AppSessionController>().empresaId;
+      if (empresaId != null) q = q.eq('empresaid', empresaId);
+      final rows = List<Map<String, dynamic>>.from(await q);
+      for (final r in rows) {
+        if (semAcentoMinusculo((r['nome'] ?? '').toString().trim()) == alvo) return (r['itemid'] as num?)?.toInt();
+      }
+    } catch (e) {
+      debugPrint('Buscar item pelo nome falhou: $e');
+    }
+    return null;
   }
 
   void _removerLinha(ImportedCompraLine line) {
@@ -690,12 +634,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                   _ActionChip(
                     icon: Icons.photo_camera_rounded,
                     label: 'Câmera',
-                    onPressed: _loading ? null : _startImportFromCamera,
+                    onPressed: _loading ? null : () => _importarFotos(camera: true),
                   ),
                   _ActionChip(
                     icon: Icons.photo_library_rounded,
                     label: 'Galeria',
-                    onPressed: _loading ? null : _startImportFromGallery,
+                    onPressed: _loading ? null : () => _importarFotos(camera: false),
                   ),
                   _ActionChip(
                     icon: Icons.open_in_new_rounded,
@@ -704,13 +648,12 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                   ),
                 ],
               ),
-              if (webFileInputAvailable) ...[
-                const SizedBox(height: 6),
-                Text(
-                  'No Web, a seleção abre o seletor do navegador (pode pedir permissão).',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
-                ),
-              ],
+              const SizedBox(height: 6),
+              Text(
+                'Câmera e Galeria: fotos JPG, PNG ou WEBP; nota grande em até $maxFotosDaNota fotos, uma de cada parte, '
+                'do topo ao rodapé. Arquivo: XML da NF-e, CSV, TXT ou uma foto.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25),
+              ),
               const SizedBox(height: AppSpacing.md),
               if (_loadingItems)
                 Row(

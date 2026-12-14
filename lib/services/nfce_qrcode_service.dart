@@ -66,16 +66,27 @@ class NfceQrCodeService {
   /// Lê a nota da foto pela IA e guarda o endereço da página da SEFAZ (do
   /// QR Code ou montado pela chave de acesso), para o usuário conferir os
   /// itens oficiais. A SEFAZ não aceita consulta automática: só a pessoa abre.
-  static Future<NotaLidaDaImagem> lerNotaDaImagem(Uint8List bytes) async {
+  static Future<NotaLidaDaImagem> lerNotaDaImagem(Uint8List bytes) => lerNotaDasImagens([bytes]);
+
+  /// Como [lerNotaDaImagem], para a nota fotografada em partes (na ordem):
+  /// todas vão juntas para a IA, e o QR Code é procurado da última para a
+  /// primeira (ele fica no rodapé).
+  static Future<NotaLidaDaImagem> lerNotaDasImagens(List<Uint8List> imagens) async {
     if (OpenAiConfig.endpoint.isEmpty) {
       throw Exception('A leitura por foto não está configurada (chave do OpenAI).');
     }
     // Deixa a tela de espera aparecer antes do trabalho pesado (no web roda na mesma thread).
     await Future<void>.delayed(const Duration(milliseconds: 60));
-    final qr = await lerQrCode(bytes);
-    final urlQr = (qr != null && qrCodeDeConsulta(qr)) ? qr.trim() : null;
+    String? urlQr;
+    for (final bytes in imagens.reversed) {
+      final qr = await lerQrCode(bytes);
+      if (qr != null && qrCodeDeConsulta(qr)) {
+        urlQr = qr.trim();
+        break;
+      }
+    }
     debugPrint(urlQr != null ? 'QR Code da NFC-e encontrado.' : 'QR Code da NFC-e não encontrado na foto.');
-    final nota = await OpenAiConfig.extractCompraNota(imageBytes: bytes);
+    final nota = await OpenAiConfig.extractCompraNota(imagensBytes: imagens);
     final chave = nota.chaveAcesso;
     return NotaLidaDaImagem(nota, urlSefaz: urlQr ?? (chave == null ? null : urlConsultaPelaChave(chave)), qrCodeLido: urlQr != null);
   }

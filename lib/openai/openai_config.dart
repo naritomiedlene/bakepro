@@ -36,11 +36,19 @@ class OpenAiConfig {
 
   /// Lê a nota inteira: o cabeçalho (emitente, número, data, valor pago e
   /// pagamento) e os itens. Campos que a IA não achar ficam nulos.
+  ///
+  /// [imagensBytes]: nota grande fotografada em partes (topo, meio, rodapé),
+  /// na ordem; vão todas na mesma leitura, como uma nota só.
   static Future<ImportedCompraNota> extractCompraNota({
     Uint8List? imageBytes,
+    List<Uint8List>? imagensBytes,
     String? textContent,
   }) async {
-    if ((imageBytes == null || imageBytes.isEmpty) && (textContent == null || textContent.trim().isEmpty)) {
+    final imagens = <Uint8List>[
+      if (imageBytes != null && imageBytes.isNotEmpty) imageBytes,
+      ...?imagensBytes?.where((b) => b.isNotEmpty),
+    ];
+    if (imagens.isEmpty && (textContent == null || textContent.trim().isEmpty)) {
       throw Exception('Arquivo inválido: sem conteúdo para ler.');
     }
     if (endpoint.isEmpty) {
@@ -80,11 +88,20 @@ class OpenAiConfig {
           'type': 'text',
           'text': 'CONTEÚDO (texto/CSV):\n$textContent',
         },
-      if (imageBytes != null && imageBytes.isNotEmpty)
+      if (imagens.length > 1)
+        {
+          'type': 'text',
+          'text': 'ATENÇÃO: as ${imagens.length} imagens a seguir são PARTES DA MESMA NOTA, fotografada em pedaços, na ordem '
+              '(a 1ª é o topo, a última o rodapé). Leia como uma nota só: um único cabeçalho e uma única lista de itens. '
+              'As partes podem se sobrepor: um item que aparece no fim de uma foto e de novo no começo da seguinte '
+              '(mesmo número de item, ou mesma descrição, quantidade e valores na emenda das fotos) é UM item só; não repita. '
+              'O cabeçalho (emitente, número, data) costuma estar na 1ª foto; total, pagamento e chave de acesso na última.',
+        },
+      for (final bytes in imagens)
         {
           'type': 'image_url',
           // detail high: o cupom tem letras pequenas; em baixa resolução a IA erra dígitos.
-          'image_url': {'url': 'data:${_mimeImagem(imageBytes)};base64,${base64Encode(imageBytes)}', 'detail': 'high'},
+          'image_url': {'url': 'data:${_mimeImagem(bytes)};base64,${base64Encode(bytes)}', 'detail': 'high'},
         },
     ];
 
@@ -93,7 +110,7 @@ class OpenAiConfig {
       'model': 'gpt-4o',
       'temperature': 0,
       // Nota grande cabe com folga; limita o custo se a IA entrar em repetição.
-      'max_tokens': 6000,
+      'max_tokens': imagens.length > 1 ? 12000 : 6000,
       'response_format': {'type': 'json_object'},
       'messages': [
         sys,

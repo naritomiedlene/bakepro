@@ -257,6 +257,8 @@ class GenericCadastroFormSheet extends StatefulWidget {
     this.hiddenColumns = const <String>{},
     this.readOnlyColumns = const <String>{},
     this.prefillValues,
+    this.inlineCreateSugestoes,
+    this.abrirCadastroFk,
     this.parentLabel,
     this.aviso,
     this.subtitulo,
@@ -268,6 +270,17 @@ class GenericCadastroFormSheet extends StatefulWidget {
   /// Valores iniciais sugeridos (editáveis, ao contrário de [forcedValues]).
   /// Ex.: o texto buscado no combobox vira o Nome fantasia do novo fornecedor.
   final Map<String, dynamic>? prefillValues;
+
+  /// Nome sugerido ao cadastrar um registro novo pelo combobox de uma FK
+  /// (coluna da FK -> nome), usado quando nada foi digitado na busca.
+  /// Ex.: De/Para da importação de compra -> "Cadastrar item" já vem com a
+  /// descrição da nota.
+  final Map<String, String>? inlineCreateSugestoes;
+
+  /// Coluna de FK cujo cadastro ("Cadastrar ...") já abre junto com o
+  /// formulário; ao salvar, o registro novo fica escolhido no campo. Ex.: De/Para
+  /// -> nova embalagem de um item que ainda não existe: abre o Novo Item.
+  final String? abrirCadastroFk;
 
   /// Cadastro aberto de dentro de outro formulário (ex.: "Item: Adesivo").
   /// Mostra essa trilha acima do título, borda em destaque e o botão
@@ -1377,6 +1390,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadForeignKeyOptions();
+      final abrirFk = widget.abrirCadastroFk;
+      if (abrirFk != null) _abrirCadastroFkAoAbrir(abrirFk);
 
       if (_isFornecedor) _loadFornecedorConfiguracoes();
       if (_temFatorAuto) _iniciarFatorAuto();
@@ -1942,12 +1957,27 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     return Cadastros.byTable(fk.table);
   }
 
+  /// [GenericCadastroFormSheet.abrirCadastroFk]: abre o cadastro da FK e, se
+  /// salvo, escolhe o registro novo no campo (como o "Cadastrar ..." do combobox).
+  Future<void> _abrirCadastroFkAoAbrir(String column) async {
+    final f = widget.definition.fields.where((x) => x.column == column).firstOrNull;
+    if (f == null || f.fk == null) return;
+    final def = _inlineCreateDefinitionFor(f);
+    if (def == null) return;
+    final id = await _createFkInline(f, def, '');
+    if (!mounted || id == null) return;
+    _ctrls[column]?.text = id.toString();
+    if (_temFatorAuto && !_isItem && column == 'itemid') _carregarItemDaEmbalagem();
+    setState(() {});
+  }
+
   /// Abre o cadastro de [def] numa janela menor por cima deste formulário,
   /// com [query] (texto buscado no combobox) como nome sugerido. Ao salvar,
   /// inclui o novo registro nas opções do campo e devolve o id para o
   /// combobox selecioná-lo. Devolve null se cancelado.
   Future<num?> _createFkInline(CadastroField f, CadastroDefinition def, String query) async {
     final fk = f.fk!;
+    if (query.trim().isEmpty) query = widget.inlineCreateSugestoes?[f.column]?.trim() ?? '';
     final nomeOrigem = _ctrls['nome']?.text.trim() ?? '';
     final parentLabel = nomeOrigem.isEmpty ? _entityTitle : '$_entityTitle: $nomeOrigem';
     var forced = _inlineCreateForced['${widget.definition.keyName}.${f.column}'];

@@ -22,7 +22,7 @@ flutter run -d chrome --dart-define=OPENAI_PROXY_API_KEY=... --dart-define=OPENA
 
 Não existe pasta `test/` — não há testes automatizados. Valide com `flutter analyze` e rodando o app.
 
-**Toda mudança visível na tela deve ser conferida no computador e no celular.** Rode o app em web-server (`.claude/launch.json`, config `bakepro-web-8080`) e confira na largura de desktop e em largura de celular (375×812; no painel do navegador, `resize_window` com `preset: "mobile"`, voltando depois para `"desktop"`). Procure título cortado, botões fora da tela, faixas amarelas/pretas de estouro (overflow) e textos cortados. O app usa 600px como limite de "tela estreita" (ex.: `_ListHeader`, cards abaixo do nome); siga esse padrão em telas novas. Não salve/exclua dados reais para testar sem pedir ao usuário.
+**Toda mudança visível na tela deve ser conferida no computador e no celular.** Rode o app em web-server (`.claude/launch.json`, config `bakepro-web-8085`) e confira na largura de desktop e em largura de celular (375×812; no painel do navegador, `resize_window` com `preset: "mobile"`, voltando depois para `"desktop"`). Procure título cortado, botões fora da tela, faixas amarelas/pretas de estouro (overflow) e textos cortados. O app usa 600px como limite de "tela estreita" (ex.: `_ListHeader`, cards abaixo do nome); siga esse padrão em telas novas. Não salve/exclua dados reais para testar sem pedir ao usuário.
 
 ## Arquitetura
 
