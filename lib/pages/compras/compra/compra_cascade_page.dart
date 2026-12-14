@@ -7,6 +7,7 @@ import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/cadastros/item/item_custo_escolha_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_item_import_sheet.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
+import 'package:bakepro/pages/compras/compra/compra_status.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/services/embalagem_compra_service.dart';
@@ -60,7 +61,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
   Future<void> _iniciar() async {
     await _load();
     final itens = widget.itensNota;
-    if (!mounted || itens == null || itens.isEmpty || _compra == null) return;
+    if (!mounted || itens == null || itens.isEmpty || _compra == null || !_editavel) return;
     await _importItems(linhasIniciais: itens);
   }
 
@@ -134,6 +135,50 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       setState(() => _error = 'Não foi possível carregar a compra.');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String get _status => CompraStatus.de(_compra);
+
+  /// Só Em elaboração deixa mexer nos dados e nos itens.
+  bool get _editavel => CompraStatus.editavel(_status);
+
+  bool _mudandoStatus = false;
+
+  /// Concluir (E→P), Reabrir (P→E) ou Reativar (X→E).
+  Future<void> _mudarStatus(String novo) async {
+    final compraId = widget.compraId;
+    if (compraId == null) return;
+    final (titulo, texto, botao) = switch (novo) {
+      CompraStatus.processado => (
+          'Concluir compra?',
+          'A compra fica como "Processado": os dados e os itens ficam só para consulta. Para mudar algo depois, use "Reabrir".',
+          'Concluir',
+        ),
+      _ when _status == CompraStatus.excluido => (
+          'Reativar compra?',
+          'A compra volta para "Em elaboração" e os itens dela voltam a contar no custo dos itens.',
+          'Reativar',
+        ),
+      _ => ('Reabrir compra?', 'A compra volta para "Em elaboração" e os dados e os itens podem ser alterados.', 'Reabrir'),
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(titulo),
+        content: Text(texto),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(botao)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _mudandoStatus = true);
+    try {
+      if (await CompraStatus.mudar(context, compraId, novo) && mounted) await _load(silent: true);
+    } finally {
+      if (mounted) setState(() => _mudandoStatus = false);
     }
   }
 
@@ -359,26 +404,35 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                   ? _ErrorPanel(message: _error!, onRetry: _load)
                   : ListView(
                       children: [
-                        _CompraHeaderCard(compra: compra ?? const {}, onEdit: _editCompra),
+                        _CompraStatusCard(
+                          status: _status,
+                          ocupado: _mudandoStatus,
+                          onConcluir: () => _mudarStatus(CompraStatus.processado),
+                          onReabrir: () => _mudarStatus(CompraStatus.elaboracao),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        _CompraHeaderCard(compra: compra ?? const {}, onEdit: _editavel ? _editCompra : null),
                         const SizedBox(height: AppSpacing.lg),
                         if (compraTipoCartaoDaForma((compra?['formapagamento'] ?? '').toString().trim()) != null) ...[
                           _PagamentoCartaoCard(
                             credito: (compra?['formapagamento'] ?? '').toString().trim() == '3',
                             parcelas: _parcelas,
                             movendo: _movendoFatura,
-                            onFaturaSeguinte: _passarParaFaturaSeguinte,
+                            onFaturaSeguinte: _editavel ? _passarParaFaturaSeguinte : null,
                           ),
                           const SizedBox(height: AppSpacing.lg),
                         ],
                         _SectionHeader(
                           title: 'Itens da compra',
-                          subtitle: 'Cadastre os itens comprados com validade e valores.',
+                          subtitle: _editavel
+                              ? 'Cadastre os itens comprados com validade e valores.'
+                              : '${_status == CompraStatus.excluido ? 'Compra excluída' : 'Compra concluída'}: os itens ficam só para consulta.',
                           primaryActionLabel: 'Adicionar',
                           primaryActionIcon: Icons.add_rounded,
-                          onPrimaryAction: _addItem,
+                          onPrimaryAction: _editavel ? _addItem : null,
                           secondaryActionLabel: 'Importar',
                           secondaryActionIcon: Icons.upload_file_rounded,
-                          onSecondaryAction: _importItems,
+                          onSecondaryAction: _editavel ? _importItems : null,
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         if (_itens.isEmpty)
@@ -393,8 +447,8 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                                 posicao: i + 1,
                                 total: _itens.length,
                                 destaque: registroEmDestaque(_itens[i]['compraitemid']),
-                                onEdit: () => _editItem(_itens[i]),
-                                onDelete: () => _deleteItem(_itens[i]),
+                                onEdit: _editavel ? () => _editItem(_itens[i]) : null,
+                                onDelete: _editavel ? () => _deleteItem(_itens[i]) : null,
                               ),
                             ),
                       ],
@@ -426,8 +480,8 @@ class CompraItemCard extends StatelessWidget {
 
   /// Item que acabou de ser editado: borda laranja até a próxima ação.
   final bool destaque;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -451,11 +505,12 @@ class CompraItemCard extends StatelessWidget {
     final qtdUso = porEmb == null ? null : qtdN * porEmb;
     final custoUso = (qtdUso == null || qtdUso <= 0) ? null : (qtdN * unitN) / qtdUso;
 
+    // Padrão do app: lápis e lixeira em uma única linha. Compra só para
+    // consulta (sem ações): sem os botões.
     final acoes = <Widget>[
-      // Padrão do app: lápis e lixeira em uma única linha.
-      AppActionIconButton.edit(onPressed: onEdit),
-      const SizedBox(width: 6),
-      AppActionIconButton.delete(onPressed: onDelete),
+      if (onEdit != null) AppActionIconButton.edit(onPressed: onEdit),
+      if (onEdit != null && onDelete != null) const SizedBox(width: 6),
+      if (onDelete != null) AppActionIconButton.delete(onPressed: onDelete),
     ];
     final posicao = this.posicao;
     final totalItens = this.total;
@@ -1069,7 +1124,9 @@ class _CompraHeaderCard extends StatelessWidget {
   const _CompraHeaderCard({required this.compra, required this.onEdit});
 
   final Map<String, dynamic> compra;
-  final VoidCallback onEdit;
+
+  /// null = compra processada/excluída (só consulta).
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -1103,11 +1160,13 @@ class _CompraHeaderCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ),
-                FilledButton.icon(
-                  onPressed: onEdit,
-                  icon: Icon(Icons.edit_rounded, color: cs.onPrimary),
-                  label: Text('Editar dados', style: TextStyle(color: cs.onPrimary)),
-                ),
+                // Compra só para consulta: sem o botão.
+                if (onEdit != null)
+                  FilledButton.icon(
+                    onPressed: onEdit,
+                    icon: Icon(Icons.edit_rounded, color: cs.onPrimary),
+                    label: Text('Editar dados', style: TextStyle(color: cs.onPrimary)),
+                  ),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
@@ -1147,7 +1206,7 @@ class _PagamentoCartaoCard extends StatelessWidget {
   final bool credito;
   final List<Map<String, dynamic>> parcelas;
   final bool movendo;
-  final VoidCallback onFaturaSeguinte;
+  final VoidCallback? onFaturaSeguinte;
 
   @override
   Widget build(BuildContext context) {
@@ -1271,7 +1330,7 @@ class _SectionHeader extends StatelessWidget {
   final String subtitle;
   final String primaryActionLabel;
   final IconData primaryActionIcon;
-  final VoidCallback onPrimaryAction;
+  final VoidCallback? onPrimaryAction;
   final String? secondaryActionLabel;
   final IconData? secondaryActionIcon;
   final VoidCallback? onSecondaryAction;
@@ -1304,19 +1363,22 @@ class _SectionHeader extends StatelessWidget {
         Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 2),
         Text(subtitle, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
-        const SizedBox(height: AppSpacing.sm),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            alignment: WrapAlignment.end,
-            children: [
-              if (secondaryBtn != null) secondaryBtn,
-              primaryBtn,
-            ],
+        // Sem ação (compra só para consulta): sem botões.
+        if (onPrimaryAction != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              alignment: WrapAlignment.end,
+              children: [
+                if (secondaryBtn != null) secondaryBtn,
+                primaryBtn,
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -1374,6 +1436,75 @@ class _ErrorPanel extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Status da compra no topo da tela, com o botão da próxima ação:
+/// Em elaboração → "Concluir compra"; Processado → "Reabrir";
+/// Excluído → "Reativar".
+class _CompraStatusCard extends StatelessWidget {
+  const _CompraStatusCard({required this.status, required this.ocupado, required this.onConcluir, required this.onReabrir});
+
+  final String status;
+  final bool ocupado;
+  final VoidCallback onConcluir;
+  final VoidCallback onReabrir;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final cor = CompraStatus.color(context, status);
+    final texto = switch (status) {
+      CompraStatus.processado => 'Compra concluída: dados e itens só para consulta.',
+      CompraStatus.excluido => 'Compra excluída: os itens não contam no custo dos itens.',
+      _ => 'Lance ou importe os itens e conclua a compra quando terminar.',
+    };
+    final botao = switch (status) {
+      CompraStatus.elaboracao => FilledButton.icon(
+          onPressed: ocupado ? null : onConcluir,
+          icon: Icon(Icons.task_alt_rounded, color: cs.onPrimary),
+          label: Text('Concluir compra', style: TextStyle(color: cs.onPrimary)),
+        ),
+      CompraStatus.excluido => OutlinedButton.icon(
+          onPressed: ocupado ? null : onReabrir,
+          icon: Icon(Icons.restore_rounded, color: cs.primary),
+          label: Text('Reativar', style: TextStyle(color: cs.primary)),
+        ),
+      _ => OutlinedButton.icon(
+          onPressed: ocupado ? null : onReabrir,
+          icon: Icon(Icons.lock_open_rounded, color: cs.primary),
+          label: Text('Reabrir', style: TextStyle(color: cs.primary)),
+        ),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: cor.withValues(alpha: 0.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+        child: Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CompraStatusSelo(status: status),
+                const SizedBox(height: 4),
+                Text(texto, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.3)),
+              ],
+            ),
+            botao,
+          ],
         ),
       ),
     );

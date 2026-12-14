@@ -107,7 +107,7 @@ class _ItemCustosVerSheetState extends State<ItemCustosVerSheet> {
       final compras = await client
           .from('compraitem')
           .select('compraitemid, quantidade, valorunitario, '
-              'compra:compraid!inner(compraid, datacompra, numeronf, fornecedor:fornecedorid(nomefantasia)), '
+              'compra:compraid!inner(*, fornecedor:fornecedorid(nomefantasia)), '
               'embalagem:embalagemcompraid(descricao, qtditemporembalagem, conteudoitem, qtdusoporembalagem, '
               'marca:marcaid(nome), compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade))')
           .eq('itemid', widget.itemId)
@@ -120,7 +120,11 @@ class _ItemCustosVerSheetState extends State<ItemCustosVerSheet> {
           .limit(30);
       final dias = await ConfiguracaoService.lerCustoMedioDias(empresaId);
 
-      final lista = [for (final r in List<Map<String, dynamic>>.from(compras)) _CompraDoItem(r)];
+      // Compras excluídas (status X) não entram no custo: ficam fora da lista.
+      final lista = [
+        for (final r in List<Map<String, dynamic>>.from(compras))
+          if ((r['compra'] is Map ? (r['compra'] as Map)['status'] : null)?.toString() != 'X') _CompraDoItem(r),
+      ];
       // Mais recente primeiro (data da compra; empate = último lançado), como o banco escolhe o "último".
       lista.sort((a, b) {
         final c = (b.data ?? DateTime(0)).compareTo(a.data ?? DateTime(0));

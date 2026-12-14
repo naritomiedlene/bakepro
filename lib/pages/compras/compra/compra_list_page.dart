@@ -1,10 +1,12 @@
 import 'package:bakepro/components/action_icon_button.dart';
+import 'package:bakepro/components/count_badge.dart';
+import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/pages/compras/compra/compra_status.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
-import 'package:bakepro/services/fk_delete_guard.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
@@ -26,6 +28,27 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _rows = const [];
+
+  /// Filtro de status: [_ativas] (em elaboração e processado), [_todas] ou um código.
+  static const _ativas = '';
+  static const _todas = '*';
+  String _filtroStatus = _ativas;
+
+  /// Filtro de fornecedor: null = todos.
+  int? _filtroFornecedor;
+
+  bool _statusOk(Map<String, dynamic> r, String filtro) {
+    final st = CompraStatus.de(r);
+    if (filtro == _todas) return true;
+    if (filtro == _ativas) return st != CompraStatus.excluido;
+    return st == filtro;
+  }
+
+  static int? _fornecedorId(Map<String, dynamic> r) => (r['fornecedorid'] as num?)?.toInt();
+
+  bool _fornecedorOk(Map<String, dynamic> r) => _filtroFornecedor == null || _fornecedorId(r) == _filtroFornecedor;
+
+  List<Map<String, dynamic>> get _filtrados => _rows.where((r) => _statusOk(r, _filtroStatus) && _fornecedorOk(r)).toList();
 
   @override
   void initState() {
@@ -56,7 +79,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
         filters: filters.isEmpty ? null : filters,
         orderBy: 'datacompra',
         ascending: false,
-        limit: 200,
+        limit: 2000,
       );
 
       if (!mounted) return;
@@ -126,34 +149,12 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
     mostrarRegistroEditado();
   }
 
+  /// Lixeira: só marca a compra como Excluída (continua gravada e pode ser
+  /// reativada); os itens dela deixam de entrar no último/médio dos itens.
   Future<void> _delete(Map<String, dynamic> row) async {
     final cs = Theme.of(context).colorScheme;
     final id = row['compraid'];
     if (id is! num) return;
-
-    final decision = await FkDeleteGuard.checkBeforeDelete(keyName: 'compra', table: 'compra', id: id);
-    if (decision.type == FkDeleteDecisionType.unknown) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'O registro não pode ser excluído, pois está associado a outras informações.',
-          ),
-        ),
-      );
-      return;
-    }
-    if (decision.type == FkDeleteDecisionType.blocked) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Não é possível excluir esta compra porque ela está associada a outro cadastro (${decision.block!.reference.referencingTitle}).',
-          ),
-        ),
-      );
-      return;
-    }
 
     final fornecedorNome = ((row['fornecedor'] as Map?)?['nomefantasia'] ?? '').toString().trim();
     final identifier = fornecedorNome.isNotEmpty ? 'Compra • $fornecedorNome' : 'Compra • #${id.toInt()}';
@@ -165,32 +166,92 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
       builder: (context) => ConfirmDeleteSheet(
         title: 'Excluir compra?',
         recordIdentifier: identifier,
-        message: 'Esta ação excluirá também os itens da compra.\n\nEsta ação não poderá ser desfeita.',
+        message: 'A compra fica marcada como Excluída e os itens dela deixam de contar no custo dos itens (último e médio).\n\n'
+            'Ela continua no filtro "Excluído" e pode ser reativada.',
         confirmLabel: 'Excluir',
         confirmColor: cs.error,
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    if (await CompraStatus.mudar(context, id.toInt(), CompraStatus.excluido) && mounted) await _load(silent: true);
+  }
 
-    try {
-      await SupabaseService.delete('compra', filters: {'compraid': id});
-      if (!mounted) return;
-      await _load(silent: true);
-    } catch (e) {
-      debugPrint('Delete compra failed: $e');
-      if (!mounted) return;
+  /// Compra excluída volta para Em elaboração (e volta a contar no custo).
+  Future<void> _reativar(Map<String, dynamic> row) async {
+    final id = row['compraid'];
+    if (id is! num) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reativar compra?'),
+        content: const Text('A compra volta para "Em elaboração" e os itens dela voltam a contar no custo dos itens.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Reativar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (await CompraStatus.mudar(context, id.toInt(), CompraStatus.elaboracao) && mounted) await _load(silent: true);
+  }
 
-      final msg = e.toString().toLowerCase();
-      final isFkViolation = msg.contains('foreign key') || msg.contains('violates foreign key') || msg.contains('23503');
-      if (isFkViolation) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Não é possível excluir porque este registro está associado a outros dados.')),
-        );
-        return;
-      }
+  /// Filtros de status e de fornecedor; cada opção mostra quantas compras tem.
+  Widget _filtros(BuildContext context) {
+    int contarStatus(String f) => _rows.where((r) => _statusOk(r, f) && _fornecedorOk(r)).length;
+    final status = SearchableSelectField<String>(
+      options: [
+        SearchableOption(value: _ativas, label: 'Ativas (${contarStatus(_ativas)})'),
+        for (final st in CompraStatus.todos) SearchableOption(value: st, label: '${CompraStatus.label(st)} (${contarStatus(st)})'),
+        SearchableOption(value: _todas, label: 'Todas (${contarStatus(_todas)})'),
+      ],
+      value: _filtroStatus,
+      onChanged: (v) => setState(() => _filtroStatus = v),
+      decoration: const InputDecoration(labelText: 'Status', prefixIcon: Icon(Icons.flag_rounded)),
+    );
 
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível excluir.')));
+    // Fornecedores das compras carregadas, em ordem alfabética.
+    final nomes = <int, String>{};
+    final porFornecedor = <int, int>{};
+    for (final r in _rows) {
+      final fid = _fornecedorId(r);
+      if (fid == null) continue;
+      nomes[fid] ??= ((r['fornecedor'] as Map?)?['nomefantasia'] ?? 'Fornecedor $fid').toString().trim();
+      if (_statusOk(r, _filtroStatus)) porFornecedor[fid] = (porFornecedor[fid] ?? 0) + 1;
     }
+    final ids = nomes.keys.toList()..sort((a, b) => nomes[a]!.toLowerCase().compareTo(nomes[b]!.toLowerCase()));
+    final totalStatus = _rows.where((r) => _statusOk(r, _filtroStatus)).length;
+    final fornecedor = SearchableSelectField<int?>(
+      options: [
+        SearchableOption<int?>(value: null, label: 'Todos ($totalStatus)'),
+        for (final fid in ids) SearchableOption<int?>(value: fid, label: '${nomes[fid]} (${porFornecedor[fid] ?? 0})'),
+      ],
+      value: _filtroFornecedor,
+      onChanged: (v) => setState(() => _filtroFornecedor = v),
+      decoration: const InputDecoration(labelText: 'Fornecedor', prefixIcon: Icon(Icons.storefront_rounded)),
+    );
+
+    final n = _filtrados.length;
+    final contador = CountBadge(n == 1 ? '1 compra' : '$n compras');
+    // Celular: um filtro por linha; o contador ao lado do status.
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [Expanded(child: status), const SizedBox(width: AppSpacing.sm), contador]),
+          const SizedBox(height: AppSpacing.sm),
+          fornecedor,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Flexible(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 320), child: status)),
+        const SizedBox(width: AppSpacing.md),
+        Flexible(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 360), child: fornecedor)),
+        const SizedBox(width: AppSpacing.sm),
+        contador,
+      ],
+    );
   }
 
   @override
@@ -236,6 +297,10 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
               );
             }),
             const SizedBox(height: AppSpacing.md),
+            if (!_loading && _error == null && _rows.isNotEmpty) ...[
+              _filtros(context),
+              const SizedBox(height: AppSpacing.sm),
+            ],
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
@@ -243,19 +308,23 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
                   ? _ErrorPanel(message: _error!, onRetry: _load)
                   : _rows.isEmpty
                   ? const _EmptyPanel()
+                  : _filtrados.isEmpty
+                  ? const _EmptyPanel(texto: 'Nenhuma compra neste filtro.')
                   : ListView.separated(
-                        itemCount: _rows.length,
+                        itemCount: _filtrados.length,
                         separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
                         itemBuilder: (context, i) {
-                          final row = _rows[i];
+                          final lista = _filtrados;
+                          final row = lista[i];
                           return _CompraCard(
                             key: chaveDoRegistro(row['compraid']),
                             row: row,
                             posicao: i + 1,
-                            total: _rows.length,
+                            total: lista.length,
                             destaque: registroEmDestaque(row['compraid']),
                             onOpen: _open,
                             onDelete: () => _delete(row),
+                            onReativar: () => _reativar(row),
                           );
                         },
                       ),
@@ -276,6 +345,7 @@ class _CompraCard extends StatelessWidget {
     required this.destaque,
     required this.onOpen,
     required this.onDelete,
+    required this.onReativar,
   });
 
   final Map<String, dynamic> row;
@@ -284,6 +354,7 @@ class _CompraCard extends StatelessWidget {
   final bool destaque;
   final void Function(int compraId) onOpen;
   final VoidCallback onDelete;
+  final VoidCallback onReativar;
 
   @override
   Widget build(BuildContext context) {
@@ -302,6 +373,8 @@ class _CompraCard extends StatelessWidget {
     final cartaoTexto = cartao is Map ? cartaoPagamentoRotulo(Map<String, dynamic>.from(cartao)) : '';
 
     final estreito = MediaQuery.sizeOf(context).width < 600;
+    final status = CompraStatus.de(row);
+    final excluida = status == CompraStatus.excluido;
 
     // Cards: NF e pagamento; o Total fica à parte (padrão dos totais).
     final cardNf = numeroNf.isEmpty ? null : InfoPill(icon: Icons.receipt_long_rounded, label: 'NF', value: numeroNf);
@@ -372,6 +445,8 @@ class _CompraCard extends StatelessWidget {
                           style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: AppSpacing.xs),
+                        CompraStatusSelo(status: status),
+                        const SizedBox(height: AppSpacing.xs),
                         aoLadoDosIcones,
                       ],
                     ),
@@ -385,7 +460,11 @@ class _CompraCard extends StatelessWidget {
                       // Lápis (abrir/editar) e lixeira, no padrão das outras listas.
                       AppActionIconButton.edit(onPressed: (id is num) ? () => onOpen(id.toInt()) : null),
                       const SizedBox(width: 4),
-                      AppActionIconButton.delete(onPressed: onDelete),
+                      // Excluída: a lixeira vira "Reativar".
+                      if (excluida)
+                        AppActionIconButton.reativar(onPressed: onReativar)
+                      else
+                        AppActionIconButton.delete(onPressed: onDelete),
                     ],
                   ),
                 ],
@@ -437,7 +516,9 @@ String _formatPtBrMoney(dynamic v) {
 String _formatPtBrCurrency(dynamic v) => 'R\$ ${_formatPtBrMoney(v)}';
 
 class _EmptyPanel extends StatelessWidget {
-  const _EmptyPanel();
+  const _EmptyPanel({this.texto = 'Nenhuma compra cadastrada.'});
+
+  final String texto;
 
   @override
   Widget build(BuildContext context) {
@@ -451,7 +532,7 @@ class _EmptyPanel extends StatelessWidget {
         ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Text('Nenhuma compra cadastrada.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          child: Text(texto, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
         ),
       ),
     );
