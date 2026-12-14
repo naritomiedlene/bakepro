@@ -86,10 +86,12 @@ class ItemPdfReport {
           ],
         ];
       }
+      // Da 2ª embalagem em diante: item, unidade, custo em uso e data em branco.
+      final vazio = ['', '', ''];
       return [
-        for (final e in embs)
+        for (final (i, e) in embs.indexed)
           [
-            ...base,
+            ...(i == 0 ? base : vazio),
             txt(EmbalagemCompraService.tamanho(e)),
             txt(EmbalagemCompraService.fornecedorNome(e)),
             txt(EmbalagemCompraService.marcaNome(e)),
@@ -97,7 +99,7 @@ class ItemPdfReport {
             umaEmb(e),
             preco(e),
             custoEmb(e, r),
-            data(r['dataatualizacao']),
+            i == 0 ? data(r['dataatualizacao']) : '',
           ],
       ];
     }
