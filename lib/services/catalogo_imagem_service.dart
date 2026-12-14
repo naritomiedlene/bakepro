@@ -30,6 +30,9 @@ class CatalogoImagemService {
   /// Produto: tabela `produtoimagem`, bucket `produto-imagens`.
   static const produto = CatalogoImagemService._(entidade: 'produto', bucket: 'produto-imagens');
 
+  /// Item: tabela `itemimagem`, bucket `item-imagens` (sql/compras_10_item_imagem.sql).
+  static const item = CatalogoImagemService._(entidade: 'item', bucket: 'item-imagens');
+
   /// Nome da entidade em minúsculas (`kit`/`produto`), base dos nomes de
   /// tabela, colunas e pastas.
   final String entidade;

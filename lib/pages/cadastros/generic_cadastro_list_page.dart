@@ -29,6 +29,7 @@ import 'package:bakepro/components/produto_pdf_dialog.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/services/fk_delete_guard.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
+import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
@@ -969,6 +970,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final service = switch (widget.definition.keyName) {
       'kit' => CatalogoImagemService.kit,
       'produto' => CatalogoImagemService.produto,
+      'item' => CatalogoImagemService.item,
       _ => null,
     };
     if (service == null) return;
@@ -1700,7 +1702,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         await _attachCustoProducaoToProdutoRows(rows);
       }
 
-      // Kit/Produto: quantidade de imagens do catálogo de cada registro
+      // Kit/Produto/Item: quantidade de imagens de cada registro
       // (`_qtd_imagens`), para o botão de imagens indicar quem tem imagem.
       await _attachQtdImagens(rows);
 
@@ -2077,6 +2079,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final itens = List<Map<String, dynamic>>.from(rows);
     final filtroNome = _itemSearchQuery.trim();
     final empresa = session.empresaLabel;
+    // Item comprado: os dados de compra vêm das embalagens (uma linha por embalagem).
+    final embalagens = await EmbalagemCompraService.ativasPorItem([
+      for (final r in itens)
+        if (r['itemid'] is num) (r['itemid'] as num).toInt(),
+    ]);
+    if (!mounted) return;
     await _showPdfPreview(
       titulo: 'Relatório de itens',
       arquivo: 'itens',
@@ -2087,6 +2095,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         filtroOrigem: _itemOrigemFiltro == null ? 'TODOS' : _itemOrigemLabels[_itemOrigemFiltro]!,
         filtroNome: filtroNome,
         itens: itens,
+        embalagensPorItem: embalagens,
       ),
     );
   }
@@ -3522,6 +3531,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     if (ok != true) return;
 
     try {
+      // Item: imagens no Storage não somem com a cascata do banco.
+      if (widget.definition.keyName == 'item' && id is num) {
+        await CatalogoImagemService.item.excluirTodas(id.toInt());
+      }
       if (widget.definition.keyName == 'receita' && id is num) {
         await ReceitaService().deleteCascade(id.toInt());
       } else if (widget.definition.keyName == 'kit' && id is num) {
@@ -7880,6 +7893,7 @@ class _RowActions extends StatelessWidget {
     final imagensService = switch (definition.keyName) {
       'kit' => CatalogoImagemService.kit,
       'produto' => CatalogoImagemService.produto,
+      'item' => CatalogoImagemService.item,
       _ => null,
     };
     final imagensDonoId = imagensService == null ? null : row[definition.idColumn];

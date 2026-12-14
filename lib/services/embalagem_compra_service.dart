@@ -15,7 +15,7 @@ class EmbalagemCompraService {
   /// fornecedor, marca e unidades. `!inner` no item permite filtrar pela empresa.
   static const select = 'embalagemcompraid, itemid, fornecedorid, marcaid, descricao, compraunidadeid, '
       'qtditemporembalagem, conteudoitem, conteudounidadeid, fatorconversao, qtdusoporembalagem, '
-      'codigobarras, codigofornecedor, status, '
+      'codigobarras, codigofornecedor, status, precoembalagem, '
       'item:itemid!inner(itemid, nome, empresaid, receitaid, unidade:unidadeid(unidade), apelidos:itemapelido(apelido)), '
       'fornecedor:fornecedorid(nomefantasia), marca:marcaid(nome), '
       'compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade)';
@@ -64,6 +64,28 @@ class EmbalagemCompraService {
   }
 
   /// Uma embalagem com os mesmos dados de [listarParaCompra] (ex.: recém-criada).
+  /// Embalagens ativas dos itens [itemIds], agrupadas pelo item (relatório de itens).
+  static Future<Map<int, List<Map<String, dynamic>>>> ativasPorItem(List<int> itemIds) async {
+    final out = <int, List<Map<String, dynamic>>>{};
+    if (itemIds.isEmpty) return out;
+    try {
+      final rows = List<Map<String, dynamic>>.from(await SupabaseConfig.client
+          .from('embalagemcompra')
+          .select(select)
+          .inFilter('itemid', itemIds)
+          .eq('status', 'A')
+          .order('embalagemcompraid')
+          .limit(5000));
+      for (final r in rows) {
+        final id = (r['itemid'] as num?)?.toInt();
+        if (id != null) out.putIfAbsent(id, () => []).add(r);
+      }
+    } catch (e) {
+      debugPrint('EmbalagemCompraService.ativasPorItem: $e');
+    }
+    return out;
+  }
+
   static Future<Map<String, dynamic>?> carregar(int embalagemId) async {
     final row = await SupabaseConfig.client.from('embalagemcompra').select(select).eq('embalagemcompraid', embalagemId).maybeSingle();
     return row == null ? null : Map<String, dynamic>.from(row);

@@ -270,7 +270,7 @@ class _CatalogoImagensSheetState extends State<_CatalogoImagensSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Imagens do catálogo',
+                          widget.service.entidade == 'item' ? 'Imagens do item' : 'Imagens do catálogo',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppDestaque.tituloTela(context, theme.textTheme.titleLarge),

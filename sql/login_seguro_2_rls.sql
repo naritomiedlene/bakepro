@@ -55,7 +55,7 @@ BEGIN
 		'cartaopagamento', 'categoria', 'classificacaokit', 'cliente', 'clienteendereco', 'compra',
 		'configuracao', 'despesafixa', 'despesavariavel', 'empresadelivery',
 		'empresasetup', 'entregarapida', 'estoque', 'estoqueprod', 'fornecedor',
-		'item', 'kit', 'kitimagem', 'kitpreco', 'marca', 'pedido', 'pedidokit',
+		'item', 'itemimagem', 'kit', 'kitimagem', 'kitpreco', 'marca', 'pedido', 'pedidokit',
 		'produto', 'produtoimagem', 'receita', 'tipoendereco', 'totaldespesas',
 		'vendadireta'
 	] LOOP
