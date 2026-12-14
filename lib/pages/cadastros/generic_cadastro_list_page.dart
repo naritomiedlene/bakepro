@@ -176,6 +176,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   int? _itemTipoFiltroId;
   // Item: origem selecionada no filtro ('C' comprado, 'P' produzido; null = TODOS).
   String? _itemOrigemFiltro;
+  // Item: só os com custo a revisar (compra mudou o último/médio e o custo
+  // em uso ainda não foi escolhido).
+  bool _itemCustoRevisarFiltro = false;
 
   // Produto list: computed from produtoreceita + receita (same formula used in ProdutoCascadePage).
   // Stored directly in each row as "_custo_producao".
@@ -1062,6 +1065,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       _itemSearchController.text = '';
       _itemTipoFiltroId = null;
       _itemOrigemFiltro = null;
+      _itemCustoRevisarFiltro = false;
       _applyItemFilter();
       _kitClassificacaoFiltroId = null;
       _kitCanalFiltro = null;
@@ -1308,7 +1312,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final palavras = _palavrasDaBusca(_itemSearchQuery);
     final tipoId = _itemTipoFiltroId;
     final origem = _itemOrigemFiltro;
-    if (palavras.isEmpty && tipoId == null && origem == null) {
+    final revisar = _itemCustoRevisarFiltro;
+    if (palavras.isEmpty && tipoId == null && origem == null && !revisar) {
       _itemFilteredRows = _rows;
       return;
     }
@@ -1319,6 +1324,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       if (tipoId != null && (row['tipoitemid'] as num?)?.toInt() != tipoId) return false;
       // Sem valor gravado conta como Comprado (padrão).
       if (origem != null && _itemOrigem(row) != origem) return false;
+      if (revisar && row['custorevisar'] != true) return false;
       return true;
     }
 
@@ -4351,6 +4357,49 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ),
           );
 
+    // Item: só os itens com custo a revisar (TODOS = sem filtro).
+    final itemCustoRevisarFilterField = !isItem
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(AppRadius.xl),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.14)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded, size: 18, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Text('Custo:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SearchableSelectField<bool>(
+                        decoration: _filtroSemBordaDecoration,
+                        hint: 'TODOS',
+                        value: _itemCustoRevisarFiltro,
+                        options: [
+                          const SearchableOption<bool>(value: false, label: 'TODOS'),
+                          SearchableOption<bool>(
+                            value: true,
+                            label: 'Custo a revisar (${_rows.where((r) => r['custorevisar'] == true).length})',
+                          ),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _itemCustoRevisarFiltro = v;
+                          _applyItemFilter();
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
     final itemFilterField = !isItem
         ? const SizedBox.shrink()
         : Padding(
@@ -4552,6 +4601,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             fornecedorFilterField,
             itemTipoFilterField,
             itemOrigemFilterField,
+            itemCustoRevisarFilterField,
             kitNomeFilterField,
             kitFilterField,
             nomeFilterField,

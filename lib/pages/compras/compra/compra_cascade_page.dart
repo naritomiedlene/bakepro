@@ -1,3 +1,4 @@
+import 'package:bakepro/nav.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
@@ -176,7 +177,18 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     if (ok != true || !mounted) return;
     setState(() => _mudandoStatus = true);
     try {
-      if (await CompraStatus.mudar(context, compraId, novo) && mounted) await _load(silent: true);
+      final mudou = await CompraStatus.mudar(context, compraId, novo);
+      if (!mudou || !mounted) return;
+      // Concluída: volta para a lista, que destaca esta compra.
+      if (novo == CompraStatus.processado) {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AppRoutes.compras);
+        }
+        return;
+      }
+      await _load(silent: true);
     } finally {
       if (mounted) setState(() => _mudandoStatus = false);
     }
@@ -409,6 +421,8 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                           ocupado: _mudandoStatus,
                           onConcluir: () => _mudarStatus(CompraStatus.processado),
                           onReabrir: () => _mudarStatus(CompraStatus.elaboracao),
+                          // Reabrir compra concluída: só o administrador da empresa.
+                          podeReabrir: context.watch<AppSessionController>().isAdminEmpresa,
                         ),
                         const SizedBox(height: AppSpacing.md),
                         _CompraHeaderCard(compra: compra ?? const {}, onEdit: _editavel ? _editCompra : null),
@@ -1302,21 +1316,21 @@ class _PagamentoCartaoCard extends StatelessWidget {
             else
               for (final p in parcelas)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
                     children: [
-                      Icon(Icons.event_available_rounded, size: 18, color: cs.primary),
+                      Icon(Icons.event_available_rounded, size: 16, color: cs.primary.withValues(alpha: 0.8)),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
                           '${credito ? '${(p['parcela'] as num?)?.toInt() ?? '-'}/$total' : 'Débito'} · ${_formatBrDate(p['datapagamento'])}',
-                          style: tt.bodyMedium?.copyWith(color: cs.onSurface),
+                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: AppSpacing.sm),
-                      Text(_formatPtBrCurrency(p['valor']), style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      Text(_formatPtBrCurrency(p['valor']), style: tt.bodySmall?.copyWith(color: cs.onSurface, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),
@@ -1345,15 +1359,16 @@ class _InfoPill extends StatelessWidget {
         border: Border.all(color: cs.primary.withValues(alpha: 0.18)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
+        // Dados da compra: texto discreto (peso normal, cor secundária).
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 5),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: cs.primary, size: 18),
+            Icon(icon, color: cs.primary.withValues(alpha: 0.8), size: 16),
             const SizedBox(width: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: cs.onSurface, fontWeight: FontWeight.w700)),
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w500)),
             ),
           ],
         ),
@@ -1494,12 +1509,21 @@ class _ErrorPanel extends StatelessWidget {
 /// Em elaboração → "Concluir compra"; Processado → "Reabrir";
 /// Excluído → "Reativar".
 class _CompraStatusCard extends StatelessWidget {
-  const _CompraStatusCard({required this.status, required this.ocupado, required this.onConcluir, required this.onReabrir});
+  const _CompraStatusCard({
+    required this.status,
+    required this.ocupado,
+    required this.onConcluir,
+    required this.onReabrir,
+    required this.podeReabrir,
+  });
 
   final String status;
   final bool ocupado;
   final VoidCallback onConcluir;
   final VoidCallback onReabrir;
+
+  /// Reabrir uma compra concluída é só do administrador da empresa.
+  final bool podeReabrir;
 
   @override
   Widget build(BuildContext context) {
@@ -1507,11 +1531,13 @@ class _CompraStatusCard extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final cor = CompraStatus.color(context, status);
     final texto = switch (status) {
-      CompraStatus.processado => 'Compra concluída: dados e itens só para consulta.',
+      CompraStatus.processado => podeReabrir
+          ? 'Compra concluída: dados e itens só para consulta.'
+          : 'Compra concluída: dados e itens só para consulta. Só o administrador da empresa pode reabrir.',
       CompraStatus.excluido => 'Compra excluída: os itens não contam no custo dos itens.',
       _ => 'Lance ou importe os itens e conclua a compra quando terminar.',
     };
-    final botao = switch (status) {
+    final Widget? botao = switch (status) {
       CompraStatus.elaboracao => FilledButton.icon(
           onPressed: ocupado ? null : onConcluir,
           icon: Icon(Icons.task_alt_rounded, color: cs.onPrimary),
@@ -1522,6 +1548,7 @@ class _CompraStatusCard extends StatelessWidget {
           icon: Icon(Icons.restore_rounded, color: cs.primary),
           label: Text('Reativar', style: TextStyle(color: cs.primary)),
         ),
+      _ when !podeReabrir => null,
       _ => OutlinedButton.icon(
           onPressed: ocupado ? null : onReabrir,
           icon: Icon(Icons.lock_open_rounded, color: cs.primary),
@@ -1551,7 +1578,7 @@ class _CompraStatusCard extends StatelessWidget {
                 Text(texto, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.3)),
               ],
             ),
-            botao,
+            if (botao != null) botao,
           ],
         ),
       ),

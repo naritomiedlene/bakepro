@@ -108,7 +108,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
     if (res is Map) {
       final id = res['compraid'];
       if (id is num && mounted) {
-        context.push('/compras/compra/${id.toInt()}');
+        await _open(id.toInt());
         return;
       }
     }
@@ -133,17 +133,14 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
     );
     if (res is Map) {
       final id = res['compraid'];
-      if (id is num && mounted) {
-        await context.push('/compras/compra/${id.toInt()}', extra: lida);
-        if (mounted) await _load(silent: true);
-      }
+      if (id is num && mounted) await _open(id.toInt(), extra: lida);
     }
   }
 
   /// Abre a compra; ao voltar, recarrega no lugar e destaca a compra aberta.
-  Future<void> _open(int compraId) async {
+  Future<void> _open(int compraId, {Object? extra}) async {
     marcarRegistroEditado(compraId);
-    await context.push('/compras/compra/$compraId');
+    await context.push('/compras/compra/$compraId', extra: extra);
     if (!mounted) return;
     await _load(silent: true);
     mostrarRegistroEditado();
