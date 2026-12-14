@@ -20,7 +20,10 @@ import 'package:provider/provider.dart';
 /// Resultado da leitura da nota para criar a compra: valores iniciais do
 /// formulário da compra e os itens, que vão para a importação depois de salvar.
 class CompraNotaLida {
-  const CompraNotaLida({required this.prefill, required this.itens, this.urlSefaz});
+  const CompraNotaLida({required this.prefill, required this.itens, this.urlSefaz, this.origem});
+
+  /// Como a nota foi lida (XML, foto pela IA, QR Code), para mostrar na importação.
+  final String? origem;
 
   final Map<String, dynamic> prefill;
   final List<ImportedCompraLine> itens;
@@ -119,7 +122,7 @@ Future<CompraNotaLida?> lerNotaParaNovaCompra(BuildContext context) async {
     if (!context.mounted) return null;
   }
 
-  return CompraNotaLida(prefill: prefill, itens: nota.itens, urlSefaz: lida.urlSefaz);
+  return CompraNotaLida(prefill: prefill, itens: nota.itens, urlSefaz: lida.urlSefaz, origem: pelaXml ? 'XML da NF-e' : lida.origem);
 }
 
 enum _Origem { camera, galeria, xml }

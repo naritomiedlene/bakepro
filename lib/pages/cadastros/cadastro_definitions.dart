@@ -628,16 +628,19 @@ class Cadastros {
           fk: CadastroForeignKey(table: 'unidade', idColumn: 'unidadeid', labelColumn: 'unidade', scopedByEmpresa: false),
         ),
         CadastroField(column: 'qtditemporembalagem', label: 'Qtde de itens por embalagem', type: CadastroFieldType.number, required: true),
-        CadastroField(column: 'conteudoitem', label: 'Qtde de conteúdo por item', type: CadastroFieldType.number, required: true),
+        // Unidade antes da quantidade: o rótulo da quantidade mostra a unidade (ex.: "(g)").
         CadastroField(
           column: 'conteudounidadeid',
           label: 'Unidade de conteúdo',
           type: CadastroFieldType.number,
           fk: CadastroForeignKey(table: 'unidade', idColumn: 'unidadeid', labelColumn: 'unidade', scopedByEmpresa: false),
         ),
+        CadastroField(column: 'conteudoitem', label: 'Qtde de conteúdo por item', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'fatorconversao', label: 'Fator de conversão', type: CadastroFieldType.number, required: true),
+        // Preço de 1 embalagem: base do custo do cadastro do item (calculado pelo banco).
+        CadastroField(column: 'precoembalagem', label: 'Preço da embalagem (R\$)', type: CadastroFieldType.number, required: false),
         CadastroField(column: 'descricao', label: 'Descrição (opcional)', type: CadastroFieldType.text),
-        CadastroField(column: 'codigobarras', label: 'Código de barras', type: CadastroFieldType.text),
+        CadastroField(column: 'codigobarras', label: 'Código de barras (EAN)', type: CadastroFieldType.text),
         CadastroField(column: 'codigofornecedor', label: 'Código no fornecedor', type: CadastroFieldType.text),
         CadastroField(
           column: 'status',

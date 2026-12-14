@@ -22,7 +22,7 @@ import 'package:provider/provider.dart';
 /// Editor em cascata de Compra:
 /// Compra -> CompraItem
 class CompraCascadePage extends StatefulWidget {
-  const CompraCascadePage({super.key, required this.compraId, this.itensNota, this.urlSefaz});
+  const CompraCascadePage({super.key, required this.compraId, this.itensNota, this.urlSefaz, this.origemNota});
 
   final int? compraId;
 
@@ -32,6 +32,9 @@ class CompraCascadePage extends StatefulWidget {
 
   /// Página da nota na SEFAZ (da foto lida no "Ler nota").
   final String? urlSefaz;
+
+  /// Como a nota foi lida (XML, foto pela IA, QR Code).
+  final String? origemNota;
 
   @override
   State<CompraCascadePage> createState() => _CompraCascadePageState();
@@ -245,6 +248,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
         fornecedorId: _fornecedorId,
         linhasIniciais: linhasIniciais,
         urlSefaz: linhasIniciais != null ? widget.urlSefaz : null,
+        origem: linhasIniciais != null ? widget.origemNota : null,
         valorCompra: _valorCompra,
         fornecedorNome: ((_compra?['fornecedor'] as Map?)?['nomefantasia'] ?? '').toString().trim(),
         dataCompra: _formatBrDate(_compra?['datacompra']),

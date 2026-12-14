@@ -34,7 +34,11 @@ class CompraItemImportSheet extends StatefulWidget {
     this.fornecedorNome,
     this.dataCompra,
     this.urlSefaz,
+    this.origem,
   });
+
+  /// Como os itens iniciais foram lidos (XML, foto pela IA, QR Code).
+  final String? origem;
 
   /// Página da nota na SEFAZ (QR Code ou chave da foto lida), para conferir os itens.
   final String? urlSefaz;
@@ -66,6 +70,9 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
 
   /// Página da nota na SEFAZ: vem da compra lida pela foto ou da última foto importada.
   late String? _urlSefaz = widget.urlSefaz;
+
+  /// Como os itens da lista foram importados (mostrado no cabeçalho).
+  late String? _origem = widget.origem;
 
   bool _loadingItems = true;
 
@@ -143,6 +150,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       _loading = true;
       _error = null;
       _lines = [];
+      _removida = null;
     });
 
     try {
@@ -164,7 +172,10 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       if (name.endsWith('.xml') || NfeXmlService.pareceXmlDeNota(bytes)) {
         final nota = NfeXmlService.ler(bytes);
         if (!mounted) return;
-        setState(() => _lines = List.of(nota.itens));
+        setState(() {
+          _origem = 'XML da NF-e';
+          _lines = List.of(nota.itens);
+        });
         await _reconhecerAprendidas(nota.itens);
         return;
       }
@@ -173,12 +184,29 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       final isText = name.endsWith('.txt') || name.endsWith('.csv');
       final isImage = name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.webp');
 
+      // Foto da nota: igual à Galeria (procura o QR Code e guarda o
+      // endereço da nota para o "Ver na SEFAZ").
+      if (isImage) {
+        final lida = await NfceQrCodeService.lerNotaDaImagem(bytes);
+        final lines = lida.nota.itens;
+        if (!mounted) return;
+        setState(() {
+          _urlSefaz = lida.urlSefaz ?? _urlSefaz;
+          _origem = lida.origem;
+          _lines = List.of(lines);
+          if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
+        });
+        await _reconhecerAprendidas(lines);
+        return;
+      }
+
       final lines = await OpenAiConfig.extractCompraItems(
         imageBytes: isImage ? bytes : null,
         textContent: isText ? utf8.decode(bytes, allowMalformed: true) : null,
       );
       if (!mounted) return;
       setState(() {
+        _origem = 'Arquivo (IA)';
         _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens no arquivo. Tente uma foto mais nítida ou um CSV.';
       });
@@ -224,6 +252,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       _loading = true;
       _error = null;
       _lines = [];
+      _removida = null;
     });
 
     try {
@@ -240,6 +269,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       if (!mounted) return;
       setState(() {
         _urlSefaz = lida.urlSefaz ?? _urlSefaz;
+        _origem = lida.origem;
         _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
@@ -259,6 +289,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       _loading = true;
       _error = null;
       _lines = [];
+      _removida = null;
     });
 
     try {
@@ -276,6 +307,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       if (!mounted) return;
       setState(() {
         _urlSefaz = lida.urlSefaz ?? _urlSefaz;
+        _origem = lida.origem;
         _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
@@ -299,6 +331,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       _loading = true;
       _error = null;
       _lines = [];
+      _removida = null;
     });
 
     try {
@@ -312,6 +345,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
       if (!mounted) return;
       setState(() {
         _urlSefaz = lida.urlSefaz ?? _urlSefaz;
+        _origem = lida.origem;
         _lines = List.of(lines);
         if (lines.isEmpty) _error = 'Não encontrei itens na imagem. Tente recortar/centralizar a lista de itens.';
       });
@@ -347,6 +381,27 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
   /// Já escolhe a embalagem das linhas reconhecidas: primeiro pelo código de
   /// barras (o mais confiável); depois pela descrição já ligada a uma
   /// embalagem em importações anteriores.
+  /// Última linha tirada da importação, para "Desfazer".
+  ({ImportedCompraLine linha, int posicao})? _removida;
+
+  void _removerLinha(ImportedCompraLine line) {
+    final i = _lines.indexWhere((l) => identical(l, line));
+    if (i < 0) return;
+    setState(() {
+      _lines.removeAt(i);
+      _removida = (linha: line, posicao: i);
+    });
+  }
+
+  void _desfazerRemocao() {
+    final r = _removida;
+    if (r == null) return;
+    setState(() {
+      _lines.insert(r.posicao.clamp(0, _lines.length), r.linha);
+      _removida = null;
+    });
+  }
+
   Future<void> _reconhecerAprendidas(List<ImportedCompraLine> lines) async {
     if (lines.isEmpty) return;
     setState(() {
@@ -479,11 +534,39 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
   }
 
   /// Item que a leitura não trouxe (ou trouxe errado): linha nova, em branco, no fim da lista.
+  /// Lista dos itens: rola até a linha nova ao "Incluir linha".
+  final ScrollController _listaScroll = ScrollController();
+
+  /// Linha nova (vazia): recebe o foco na descrição ao aparecer.
+  ImportedCompraLine? _linhaNova;
+
+  void _incluirLinha() {
+    final nova = ImportedCompraLine(descricao: '', quantidade: 1, custoUnitario: 0, custoTotal: 0);
+    setState(() {
+      _lines.add(nova);
+      _linhaNova = nova;
+    });
+    // Depois de desenhar, leva a lista até o fim para a linha nova ficar à vista.
+    // Espera a linha nova ser medida (o fim da lista muda depois do 1º quadro).
+    Future<void>.delayed(const Duration(milliseconds: 80), () {
+      if (!mounted || !_listaScroll.hasClients) return;
+      _listaScroll.animateTo(
+        _listaScroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _listaScroll.dispose();
+    super.dispose();
+  }
+
   Widget _botaoIncluirLinha(ColorScheme cs) {
     return OutlinedButton.icon(
-      onPressed: _loading
-          ? null
-          : () => setState(() => _lines.add(ImportedCompraLine(descricao: '', quantidade: 1, custoUnitario: 0, custoTotal: 0))),
+      onPressed: _loading ? null : _incluirLinha,
       icon: Icon(Icons.add_rounded, color: cs.primary),
       label: Text('Incluir linha', style: TextStyle(color: cs.primary)),
     );
@@ -516,13 +599,34 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Importar itens', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                        if ((widget.fornecedorNome ?? '').isNotEmpty || (widget.dataCompra ?? '').isNotEmpty)
-                          Text(
-                            [
-                              if ((widget.fornecedorNome ?? '').isNotEmpty) widget.fornecedorNome!,
-                              if ((widget.dataCompra ?? '').isNotEmpty) widget.dataCompra!,
-                            ].join(' · '),
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppDestaque.cor(context), fontWeight: FontWeight.w600),
+                        if (_origem != null || (widget.fornecedorNome ?? '').isNotEmpty || (widget.dataCompra ?? '').isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                // Forma usada para importar: o XML é exato; a foto pela IA pede conferência.
+                                if (_origem != null)
+                                  _MiniPill(
+                                    icon: _origem!.startsWith('XML')
+                                        ? Icons.code_rounded
+                                        : _origem!.contains('QR')
+                                            ? Icons.qr_code_2_rounded
+                                            : Icons.auto_awesome_rounded,
+                                    label: _origem!,
+                                  ),
+                                if ((widget.fornecedorNome ?? '').isNotEmpty || (widget.dataCompra ?? '').isNotEmpty)
+                                  Text(
+                                    [
+                                      if ((widget.fornecedorNome ?? '').isNotEmpty) widget.fornecedorNome!,
+                                      if ((widget.dataCompra ?? '').isNotEmpty) widget.dataCompra!,
+                                    ].join(' · '),
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppDestaque.cor(context), fontWeight: FontWeight.w600),
+                                  ),
+                              ],
+                            ),
                           ),
                       ],
                     ),
@@ -581,7 +685,8 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
               if (_loading) ...[
                 const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: AppSpacing.lg), child: CircularProgressIndicator())),
               ] else if (_lines.isEmpty) ...[
-                Text('Importe um arquivo/nota para listar os itens aqui, ou inclua as linhas à mão.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
+                Text('Importe um arquivo/nota para listar os itens aqui, ou inclua as linhas à mão.',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25)),
                 const SizedBox(height: AppSpacing.sm),
                 Align(alignment: Alignment.centerLeft, child: _botaoIncluirLinha(cs)),
               ] else ...[
@@ -590,6 +695,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 420),
                     child: ListView.separated(
+                      controller: _listaScroll,
                       shrinkWrap: true,
                       itemCount: _lines.length,
                       separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
@@ -599,17 +705,14 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                           key: ObjectKey(line),
                           line: line,
                           numero: index + 1,
+                          focarDescricao: identical(line, _linhaNova),
+                          valorCompra: widget.valorCompra,
                           total: _lines.length,
-                          repetida: _lines.any((o) =>
-                              !identical(o, line) &&
-                              o.descricao.trim().toLowerCase() == line.descricao.trim().toLowerCase() &&
-                              o.quantidade == line.quantidade &&
-                              o.totalPago == line.totalPago),
                           itemOptions: _itemOptions,
                           // Correção manual (descrição, quantidade, valores): atualiza o resumo.
                           onEdited: () => setState(() {}),
                           // Linha lida errado (item que não existe na nota): sai da importação.
-                          onRemove: () => setState(() => _lines.remove(line)),
+                          onRemove: () => _removerLinha(line),
                           onChanged: (embalagemId) {
                             // O item é sempre o da embalagem escolhida.
                             final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embalagemId).firstOrNull;
@@ -621,7 +724,8 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                               // Outras linhas com o mesmo código de barras ainda sem
                               // De/Para (ex.: o mesmo produto em 2 linhas) recebem a mesma embalagem.
                               final codigo = _codigoChave(_lines[index].codigoBarras);
-                              if (codigo.length >= 8) {
+                              // Ao limpar o De/Para (null), só esta linha volta a "Selecione...".
+                              if (embalagemId != null && codigo.length >= 8) {
                                 for (final l in _lines) {
                                   if (l.embalagemId == null && _codigoChave(l.codigoBarras) == codigo) {
                                     l.embalagemId = embalagemId;
@@ -637,55 +741,92 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                Align(alignment: Alignment.centerLeft, child: _botaoIncluirLinha(cs)),
+                // Rodapé separado da lista: incluir linha, resumo e botões num card.
+                Divider(height: 1, color: cs.outlineVariant),
                 const SizedBox(height: AppSpacing.sm),
-                // Resumo para conferir com o "valor a pagar" da nota.
-                Builder(builder: (context) {
-                  final pago = _lines.fold<num>(0, (a, l) => a + l.totalPago);
-                  final desc = _lines.fold<num>(0, (a, l) => a + l.desconto);
-                  final faltam = _lines.where((l) => l.embalagemId == null).length;
-                  final valor = widget.valorCompra;
-                  final naoBate = valor != null && valor > 0 && (pago - valor).abs() > 0.05;
-                  final t = Theme.of(context).textTheme;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Container(
+                  // Tela estreita: menos folga, para "Processar" caber numa linha.
+                  padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? AppSpacing.sm : AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    border: Border.all(color: cs.outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        '${_lines.length} ${_lines.length == 1 ? 'item' : 'itens'} · Total pago R\$ ${_formatPtBrMoney(pago)}'
-                        '${desc > 0 ? ' (descontos R\$ ${_formatPtBrMoney(desc)})' : ''}'
-                        '${faltam > 0 ? ' · Faltam $faltam De/Para' : ''}',
-                        style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _botaoIncluirLinha(cs),
+                          if (_removida != null) ...[
+                            Text(
+                              'Linha removida: ${_removida!.linha.descricao.trim().isEmpty ? '(sem descrição)' : _removida!.linha.descricao.trim()}',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            TextButton.icon(
+                              onPressed: _desfazerRemocao,
+                              icon: const Icon(Icons.undo_rounded, size: 18),
+                              label: const Text('Desfazer'),
+                            ),
+                          ],
+                        ],
                       ),
-                      if (naoBate)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.xs),
-                          child: Text(
-                            'A soma dos itens não bate com o valor da compra (R\$ ${_formatPtBrMoney(valor)}). '
-                            'Confira quantidades, valores e descontos antes de processar.',
-                            style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+                      const SizedBox(height: AppSpacing.sm),
+                      // Resumo para conferir com o "valor a pagar" da nota.
+                      Builder(builder: (context) {
+                        final pago = _lines.fold<num>(0, (a, l) => a + l.totalPago);
+                        final desc = _lines.fold<num>(0, (a, l) => a + l.desconto);
+                        final faltam = _lines.where((l) => l.embalagemId == null).length;
+                        final valor = widget.valorCompra;
+                        final naoBate = valor != null && valor > 0 && (pago - valor).abs() > 0.05;
+                        final t = Theme.of(context).textTheme;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${_lines.length} ${_lines.length == 1 ? 'item' : 'itens'} · Total pago R\$ ${_formatPtBrMoney(pago)}'
+                              '${desc > 0 ? ' (descontos R\$ ${_formatPtBrMoney(desc)})' : ''}'
+                              '${faltam > 0 ? ' · Faltam $faltam De/Para' : ''}',
+                              style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            if (naoBate)
+                              Padding(
+                                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                                child: Text(
+                                  'A soma dos itens não bate com o valor da compra (R\$ ${_formatPtBrMoney(valor)}). '
+                                  'Confira quantidades, valores e descontos antes de processar.',
+                                  style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                          ],
+                        );
+                      }),
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _loading ? null : () => context.pop(),
+                              child: const Text('Cancelar'),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: (_loading || _loadingItems) ? null : _process,
+                              icon: MediaQuery.sizeOf(context).width < 600 ? const SizedBox.shrink() : Icon(Icons.playlist_add_check_rounded, color: cs.onPrimary),
+                              label: Text('Processar', style: TextStyle(color: cs.onPrimary)),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
-                  );
-                }),
-                const SizedBox(height: AppSpacing.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _loading ? null : () => context.pop(),
-                        child: const Text('Cancelar'),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: (_loading || _loadingItems) ? null : _process,
-                        icon: Icon(Icons.playlist_add_check_rounded, color: cs.onPrimary),
-                        label: Text('Processar', style: TextStyle(color: cs.onPrimary)),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ],
@@ -763,11 +904,16 @@ class _ImportedLineCard extends StatefulWidget {
     required this.onRemove,
     required this.numero,
     required this.total,
-    this.repetida = false,
+    this.valorCompra,
+    this.focarDescricao = false,
   });
 
-  /// Há outra linha igual (descrição, quantidade e valor): a leitura pode ter repetido.
-  final bool repetida;
+  /// Linha recém-incluída: o cursor já vai para a descrição.
+  final bool focarDescricao;
+
+  /// Valor pago da compra: uma linha sozinha acima dele foi lida/digitada errado.
+  final num? valorCompra;
+
 
   /// Posição da linha (1, 2, 3...) e quantas há: ao excluir uma linha igual
   /// à seguinte, a numeração mostra que a lista mudou.
@@ -846,6 +992,16 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
             fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.35),
           ),
           onChanged: editavel ? (_) => _recalcular() : null,
+          // Ao sair do campo, o valor aparece formatado (ex.: 17.599,00),
+          // para ficar claro quando faltou a vírgula.
+          onTapOutside: editavel && prefixo != null
+              ? (_) {
+                  final v = _ler(c);
+                  final f = formatPtBrMoneyThousands(v);
+                  if (c.text != f) c.text = f;
+                  FocusManager.instance.primaryFocus?.unfocus();
+                }
+              : null,
         ),
       );
     }
@@ -867,6 +1023,7 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
                 Expanded(
                   child: TextField(
                     controller: _desc,
+                    autofocus: widget.focarDescricao,
                     style: t.bodyMedium,
                     decoration: denso.copyWith(labelText: 'Linha ${widget.numero} de ${widget.total} · Descrição na nota'),
                     onChanged: (v) => line.descricao = v.trim(),
@@ -892,7 +1049,7 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
               spacing: AppSpacing.sm,
               runSpacing: 6,
               children: [
-                if (widget.repetida)
+                if (widget.valorCompra != null && widget.valorCompra! > 0 && line.totalPago > widget.valorCompra!)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
@@ -902,31 +1059,60 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.content_copy_rounded, size: 14, color: cs.error),
+                        Icon(Icons.error_outline_rounded, size: 14, color: cs.error),
                         const SizedBox(width: 4),
-                        Text('Linha repetida: confira na nota', style: t.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
+                        Text('Total maior que o valor da nota: confira o Unit.', style: t.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
                       ],
                     ),
                   ),
                 if (line.codigoBarras != null) _MiniPill(icon: Icons.qr_code_2_rounded, label: line.codigoBarras!),
-                if (line.reconhecida && line.embalagemId != null) _MiniPill(icon: Icons.auto_awesome_rounded, label: line.reconhecidaPorCodigo ? 'Reconhecida pelo código' : 'Reconhecida'),
+                if (line.reconhecida && line.embalagemId != null)
+                  _MiniPill(icon: Icons.auto_awesome_rounded, label: line.reconhecidaPorCodigo ? 'Reconhecida pelo código' : 'Reconhecida'),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
             // De/Para: a embalagem comprada (item, tamanho, marca e fornecedor).
-            SearchableSelectField<int>(
-              value: line.embalagemId,
-              options: widget.itemOptions
-                  .map((r) {
-                    final id = r['embalagemcompraid'];
-                    if (id is! num) return null;
-                    return SearchableOption<int>(value: id.toInt(), label: EmbalagemCompraService.rotulo(r), searchText: EmbalagemCompraService.textoBusca(r));
-                  })
-                  .whereType<SearchableOption<int>>()
-                  .toList(growable: false),
-              onChanged: widget.onChanged,
-              optionMaxLines: 2,
-              decoration: const InputDecoration(labelText: 'De/Para (embalagem) *'),
+            // O ícone à esquerda mostra se a linha já está ligada a uma embalagem.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Tooltip(
+                  message: line.embalagemId != null ? 'De/Para definido' : 'Falta escolher a embalagem',
+                  child: Icon(
+                    line.embalagemId != null ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                    size: 22,
+                    color: line.embalagemId != null
+                        ? (Theme.of(context).brightness == Brightness.dark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground)
+                        : cs.onSurfaceVariant.withValues(alpha: 0.6),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: SearchableSelectField<int>(
+                    value: line.embalagemId,
+                    options: widget.itemOptions
+                        .map((r) {
+                          final id = r['embalagemcompraid'];
+                          if (id is! num) return null;
+                          return SearchableOption<int>(
+                              value: id.toInt(), label: EmbalagemCompraService.rotulo(r), searchText: EmbalagemCompraService.textoBusca(r));
+                        })
+                        .whereType<SearchableOption<int>>()
+                        .toList(growable: false),
+                    onChanged: widget.onChanged,
+                    optionMaxLines: 2,
+                    decoration: const InputDecoration(labelText: 'De/Para (embalagem) *'),
+                  ),
+                ),
+                // Limpa o De/Para: a linha volta a "Selecione..." e o visto some.
+                if (line.embalagemId != null)
+                  IconButton(
+                    onPressed: () => widget.onChanged(null),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    tooltip: 'Limpar o De/Para',
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
             ),
           ],
         ),

@@ -259,6 +259,7 @@ class GenericCadastroFormSheet extends StatefulWidget {
     this.prefillValues,
     this.parentLabel,
     this.aviso,
+    this.subtitulo,
   });
 
   final CadastroDefinition definition;
@@ -287,6 +288,9 @@ class GenericCadastroFormSheet extends StatefulWidget {
   /// Aviso no topo do formulário (ex.: item feito por uma receita, com os
   /// campos de custo e unidade travados).
   final String? aviso;
+
+  /// Linha em destaque abaixo do título (ex.: "Item: Avelã" na embalagem).
+  final String? subtitulo;
 
   @override
   State<GenericCadastroFormSheet> createState() => _GenericCadastroFormSheetState();
@@ -569,6 +573,25 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   // diferentes (unid -> g) = sugere o fator já usado no item. Continua editável
   // (pode ser rendimento: 1 kg de limão = 42 g de zeste).
   bool get _temFatorAuto => _isItem || widget.definition.table == 'embalagemcompra';
+
+  bool get _isEmbalagemCompraForm => widget.definition.table == 'embalagemcompra';
+
+  /// Embalagem: "1 emb. = 5.000 g · Custo: R$ 0,0851/g" (preço ÷ qtde na unidade de uso).
+  String? _embPrecoAjuda() {
+    double? n(String c) => _parsePtBrNumber(_ctrls[c]?.text ?? '')?.toDouble();
+    final itens = n('qtditemporembalagem');
+    final conteudo = n('conteudoitem');
+    final fator = n('fatorconversao');
+    final preco = n('precoembalagem');
+    if (itens == null || conteudo == null || fator == null || itens <= 0 || conteudo <= 0 || fator <= 0) {
+      return 'Preencha o tamanho da embalagem para ver o custo.';
+    }
+    final qtd = itens * conteudo * fator;
+    final unidade = _unidadesInfo[_embItemUnidadeId]?.nome ?? '';
+    final emb = '1 emb. = ${_formatPtBrThousands(qtd, qtd == qtd.roundToDouble() ? 0 : 2)} $unidade'.trim();
+    if (preco == null || preco <= 0) return '$emb · Informe o preço para calcular o custo.';
+    return '$emb · Custo: R\$ ${_formatPtBrFixed(preco / qtd, 4)}${unidade.isEmpty ? '' : '/$unidade'}';
+  }
   Map<int, UnidadeInfo> _unidadesInfo = const {};
 
   /// Embalagem: unidade de uso, unidade de conteúdo e fator do item escolhido.
@@ -708,7 +731,34 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   /// enviadas ao salvar (na edição, o valor já gravado é mantido).
   final Set<String> _configHiddenColumns = {};
 
-  bool _isHidden(String column) => widget.hiddenColumns.contains(column) || _configHiddenColumns.contains(column);
+  /// Muda quando uma embalagem é alterada, para a seção Custos recarregar.
+  int _custosVersao = 0;
+
+  bool _isHidden(String column) =>
+      widget.hiddenColumns.contains(column) || _configHiddenColumns.contains(column) || _itemColunaDaEmbalagem(column);
+
+  /// Item comprado: fornecedor, marca, tamanho, fator e preço ficam nas
+  /// Embalagens de compra (uma por forma de comprar). O custo do cadastro vem
+  /// do preço da embalagem, calculado pelo banco. Item produzido (P) mantém os campos.
+  static const Set<String> _itemColunasDaEmbalagem = {
+    'marcaid',
+    'fornecedorid',
+    'compraunidadeid',
+    'conteudounidadeid',
+    'qtdembalagem',
+    'qtditemporembalagem',
+    'conteudoitem',
+    'qtdecomprada',
+    'fatorconversao',
+    'valorcompra',
+    'custounitario',
+  };
+
+  bool _itemColunaDaEmbalagem(String column) {
+    if (!_isItem || !_itemColunasDaEmbalagem.contains(column)) return false;
+    final origem = (_ctrls['origem']?.text ?? 'C').trim().toUpperCase();
+    return origem != 'P' && widget.initialRow?['receitaid'] == null;
+  }
 
   /// Fornecedor: aplica as Configurações "CNPJ obrigatório" e "Razão social obrigatória".
   Future<void> _loadFornecedorConfiguracoes() async {
@@ -906,6 +956,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       if (remaining > 0 && remaining % 3 == 0) sb.write('.');
     }
     final formattedInt = sb.toString();
+    if (decimalDigits <= 0) return formattedInt;
     return '$formattedInt,${decPart.padRight(decimalDigits, '0')}';
   }
 
@@ -1127,6 +1178,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         return _formatPtBrFixed(parsed, 4);
       }
       if (_isItem && (f.column == 'qtdecomprada' || f.column == 'valorcompra')) {
+        return _formatPtBrThousands(parsed, 2);
+      }
+      if (widget.definition.table == 'embalagemcompra' && f.column == 'precoembalagem') {
         return _formatPtBrThousands(parsed, 2);
       }
       if (_isRateioDespesa && (f.column == 'totaldespesafixa' || f.column == 'valormensal')) {
@@ -2801,6 +2855,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         if (isEmpresaCep) _onEmpresaCepChanged(v);
         // Fator: o aviso de "diferente do padrão" acompanha o que é digitado.
         if (_temFatorAuto && f.column == 'fatorconversao') setState(() {});
+        // Embalagem: o custo por unidade de uso acompanha preço e tamanho.
+        if (_isEmbalagemCompraForm &&
+            const {'precoembalagem', 'qtditemporembalagem', 'conteudoitem', 'fatorconversao'}.contains(f.column)) {
+          setState(() {});
+        }
       },
       decoration: InputDecoration(
         hintText: isEmpresaCep ? '00000-000' : null,
@@ -2815,7 +2874,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                 ? 'Tudo o que o app desconta: comissão + taxa de pagamento online (use a do cartão).'
                 : (_temFatorAuto && f.column == 'fatorconversao')
                     ? _fatorAjuda()
-                    : null,
+                    : (_isEmbalagemCompraForm && f.column == 'precoembalagem')
+                        ? _embPrecoAjuda()
+                        : null,
         helperMaxLines: 2,
         errorText: isEmpresaCep ? _cepErro : null,
         errorMaxLines: 2,
@@ -2858,11 +2919,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                             final base = unidade == null ? f.label : '${f.label} ($unidade)';
                             return f.required ? '$base *' : base;
                           }()
-                    : (_isItem && (f.column == 'qtdecomprada' || f.column == 'conteudoitem'))
+                    : ((_isItem && (f.column == 'qtdecomprada' || f.column == 'conteudoitem')) ||
+                            (_isEmbalagemCompraForm && f.column == 'conteudoitem'))
                         ? () {
                             // Conteúdo por item e qtde comprada: unidade de conteúdo.
                             // (Itens por embalagem fica sem unidade no rótulo.)
-                            final unidade = _itemUnidadeLabel('conteudounidadeid');
+                            final unidade = _unidadeLabelFor('conteudounidadeid');
                             final base = unidade == null ? f.label : '${f.label} ($unidade)';
                             return f.required ? '$base *' : base;
                           }()
@@ -4447,6 +4509,13 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                   ),
                 ],
               ),
+              if (widget.subtitulo case final sub? when sub.trim().isNotEmpty)
+                Text(
+                  sub,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(color: destaque, fontWeight: FontWeight.w700),
+                ),
               const SizedBox(height: AppSpacing.sm),
               const SizedBox(height: AppSpacing.md),
               if (_pinnedField case final pinned?) ...[
@@ -4463,7 +4532,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                         ..._buildFormChildren(context),
                         // Item comprado (edição): os três custos e a escolha do custo em uso.
                         if (_itemEmbalagensId case final itemId?)
-                          ItemCustosSection(itemId: itemId, onAplicado: () => _recarregarItemCustoOrigem(itemId)),
+                          ItemCustosSection(
+                            key: ValueKey('custos-$_custosVersao'),
+                            itemId: itemId,
+                            onAplicado: () => _recarregarItemCustoOrigem(itemId),
+                          ),
                         // Item (edição): apelidos (outros nomes, para busca e contra duplicados).
                         if (_isItem && _isEdit && widget.initialRow?['itemid'] is num)
                           ItemApelidosSection(itemId: (widget.initialRow!['itemid'] as num).toInt()),
@@ -4472,6 +4545,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                           ItemEmbalagensSection(
                             itemId: itemId,
                             itemNome: widget.initialRow?['nome']?.toString().trim() ?? '',
+                            // O preço da embalagem muda o custo do cadastro: recarrega os Custos.
+                            onAlterada: () => setState(() => _custosVersao++),
                           ),
                       ],
                     ),

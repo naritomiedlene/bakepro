@@ -77,7 +77,7 @@ class NfceQrCodeService {
     debugPrint(urlQr != null ? 'QR Code da NFC-e encontrado.' : 'QR Code da NFC-e não encontrado na foto.');
     final nota = await OpenAiConfig.extractCompraNota(imageBytes: bytes);
     final chave = nota.chaveAcesso;
-    return NotaLidaDaImagem(nota, urlSefaz: urlQr ?? (chave == null ? null : urlConsultaPelaChave(chave)));
+    return NotaLidaDaImagem(nota, urlSefaz: urlQr ?? (chave == null ? null : urlConsultaPelaChave(chave)), qrCodeLido: urlQr != null);
   }
 
   /// Página de consulta da SEFAZ montada com a chave (formato do QR Code
@@ -111,7 +111,13 @@ class NfceQrCodeService {
 }
 
 class NotaLidaDaImagem {
-  NotaLidaDaImagem(this.nota, {this.urlSefaz});
+  NotaLidaDaImagem(this.nota, {this.urlSefaz, this.qrCodeLido = false});
+
+  /// O QR Code da NFC-e foi achado na foto.
+  final bool qrCodeLido;
+
+  /// Como a nota foi lida, para mostrar na importação.
+  String get origem => qrCodeLido ? 'Foto (IA) · QR Code lido' : 'Foto (IA)';
 
   final ImportedCompraNota nota;
 

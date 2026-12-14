@@ -219,6 +219,7 @@ class AppRouter {
                       compraId: id,
                       itensNota: extra is CompraNotaLida ? extra.itens : null,
                       urlSefaz: extra is CompraNotaLida ? extra.urlSefaz : null,
+                      origemNota: extra is CompraNotaLida ? extra.origem : null,
                     ),
                   );
                 },

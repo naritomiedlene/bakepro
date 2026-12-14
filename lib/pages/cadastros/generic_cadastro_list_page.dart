@@ -2808,6 +2808,22 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           if (mounted) await _reloadSilently();
         }
       }
+
+      // Item comprado novo: abre já em edição, onde ficam as Embalagens de compra
+      // (fornecedor, marca, tamanho), os Custos e os Apelidos.
+      if (widget.definition.keyName == 'item' && result is Map<String, dynamic>) {
+        final id = result[widget.definition.idColumn];
+        final comprado = (result['origem'] ?? 'C').toString().trim().toUpperCase() != 'P';
+        if (id is num && comprado && mounted) {
+          final row = _rows.where((r) => r[widget.definition.idColumn] == id).firstOrNull ?? result;
+          _formulariosAbertos++;
+          try {
+            await _openEditInner(row);
+          } finally {
+            _formulariosAbertos--;
+          }
+        }
+      }
     } finally {
       _aoVoltarDaEdicao();
     }
@@ -5464,16 +5480,24 @@ class _ItemInlineInfoPills extends StatelessWidget {
     final conteudoUnidade = _relatedStringField(row['conteudounidade'], 'unidade');
     final valorCompra = parsePtBrNumber(row['valorcompra']);
 
+    // Item comprado: marca, fornecedor e dados da compra ficam nas Embalagens de
+    // compra (os campos antigos do item não são mais atualizados).
+    final comprado = (row['origem'] ?? 'C').toString().trim().toUpperCase() != 'P' && row['receitaid'] == null;
+    if (comprado) {
+      marcaNome = null;
+      fornecedorNome = null;
+    }
+
     final pills = <Widget>[];
     if (unidadeTxt != null) pills.add(_InlineInfoPill(icon: Icons.straighten_rounded, label: 'Unid', value: unidadeTxt!, colorScheme: cs));
     if (marcaNome != null) pills.add(_InlineInfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marcaNome!, colorScheme: cs));
     if (tipoNome != null) pills.add(_InlineInfoPill(icon: Icons.category_rounded, label: 'Tipo', value: tipoNome!, colorScheme: cs));
     if (fornecedorNome != null) pills.add(_InlineInfoPill(icon: Icons.local_shipping_rounded, label: 'Fornecedor', value: fornecedorNome, colorScheme: cs));
-    if (qtdeComprada != null && qtdeComprada != 0) {
+    if (!comprado && qtdeComprada != null && qtdeComprada != 0) {
       final unidadeSuffix = (conteudoUnidade == null || conteudoUnidade == 'null') ? '' : ' $conteudoUnidade';
       pills.add(_InlineInfoPill(icon: Icons.inventory_2_rounded, label: 'Qtde comprada', value: '${formatPtBrMoneyThousands(qtdeComprada)}$unidadeSuffix', colorScheme: cs));
     }
-    if (valorCompra != null && valorCompra != 0) {
+    if (!comprado && valorCompra != null && valorCompra != 0) {
       pills.add(_InlineInfoPill(icon: Icons.shopping_cart_rounded, label: 'Valor compra', value: formatPtBrCurrency(valorCompra), colorScheme: cs));
     }
     if (custoTxt != null) pills.add(_InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: '$custoTxt$custoSuffix', colorScheme: cs, calculated: true));
