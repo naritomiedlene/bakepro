@@ -122,10 +122,15 @@ class EmbalagemCompraService {
   }
 
   /// Ex.: "Fardo · 10 × 1 kg"; "5 kg" quando a unidade de compra é a do
-  /// conteúdo e há 1 por embalagem; com descrição, a descrição.
+  /// conteúdo e há 1 por embalagem. A descrição (observação) vem depois do
+  /// tamanho: "100 g · Preço do Clube da Meire".
   static String titulo(Map<String, dynamic> row) {
     final descricao = row['descricao']?.toString().trim() ?? '';
-    if (descricao.isNotEmpty) return descricao;
+    return [tamanho(row), descricao].where((s) => s.isNotEmpty).join(' · ');
+  }
+
+  /// Só o tamanho, sem a descrição: "Fardo · 10 × 1 kg" (relatório de itens).
+  static String tamanho(Map<String, dynamic> row) {
     final unidadeCompra = _embutido(row, 'compraunidade', 'unidade');
     final unidadeConteudo = _embutido(row, 'conteudounidade', 'unidade');
     final porEmb = row['qtditemporembalagem'];

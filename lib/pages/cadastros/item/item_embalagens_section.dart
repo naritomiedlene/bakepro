@@ -172,7 +172,8 @@ class _ItemEmbalagensSectionState extends State<ItemEmbalagensSection> {
           for (final (i, row) in _embalagens.indexed) ...[
             if (i > 0) const SizedBox(height: AppSpacing.xs),
             _EmbalagemCard(
-              titulo: EmbalagemCompraService.titulo(row),
+              titulo: EmbalagemCompraService.tamanho(row),
+              observacao: row['descricao']?.toString().trim() ?? '',
               fornecedor: EmbalagemCompraService.fornecedorNome(row),
               marca: EmbalagemCompraService.marcaNome(row),
               equivale: [EmbalagemCompraService.numero(row['qtdusoporembalagem']), _unidadeUso].where((s) => s.isNotEmpty).join(' '),
@@ -244,6 +245,7 @@ class _ItemEmbalagensSectionState extends State<ItemEmbalagensSection> {
 class _EmbalagemCard extends StatelessWidget {
   const _EmbalagemCard({
     required this.titulo,
+    this.observacao = '',
     required this.fornecedor,
     required this.marca,
     required this.equivale,
@@ -256,6 +258,9 @@ class _EmbalagemCard extends StatelessWidget {
   });
 
   final String titulo;
+
+  /// Descrição da embalagem (observação), mostrada discreta abaixo do tamanho.
+  final String observacao;
   final String fornecedor;
   final String marca;
   final String equivale;
@@ -270,15 +275,28 @@ class _EmbalagemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final tituloTexto = Text(
-      titulo.isEmpty ? 'Embalagem' : titulo,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: t.bodyMedium?.copyWith(
-        fontWeight: FontWeight.w700,
-        color: inativa ? cs.onSurfaceVariant : cs.onSurface,
-        decoration: inativa ? TextDecoration.lineThrough : null,
-      ),
+    final tituloTexto = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          titulo.isEmpty ? 'Embalagem' : titulo,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: t.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: inativa ? cs.onSurfaceVariant : cs.onSurface,
+            decoration: inativa ? TextDecoration.lineThrough : null,
+          ),
+        ),
+        if (observacao.isNotEmpty)
+          Text(
+            observacao,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic),
+          ),
+      ],
     );
     final cards = Wrap(
       spacing: AppSpacing.xs,

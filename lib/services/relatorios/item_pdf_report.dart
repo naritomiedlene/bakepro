@@ -90,7 +90,7 @@ class ItemPdfReport {
         for (final e in embs)
           [
             ...base,
-            txt(EmbalagemCompraService.titulo(e)),
+            txt(EmbalagemCompraService.tamanho(e)),
             txt(EmbalagemCompraService.fornecedorNome(e)),
             txt(EmbalagemCompraService.marcaNome(e)),
             txt(e['codigobarras']?.toString() ?? ''),
