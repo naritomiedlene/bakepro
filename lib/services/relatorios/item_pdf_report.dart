@@ -60,7 +60,8 @@ class ItemPdfReport {
 
     String txt(String v) => v.trim().isEmpty ? '-' : v.trim();
 
-    // Uma linha por embalagem ativa; item sem embalagem (ou produzido) sai numa linha só.
+    // Uma linha por embalagem ativa; item sem embalagem (ou produzido) sai numa linha só,
+    // com o fornecedor e a marca do cadastro do item.
     List<List<String>> linhas(Map<String, dynamic> r) {
       final id = (r['itemid'] as num?)?.toInt();
       final embs = id == null ? const <Map<String, dynamic>>[] : (embalagensPorItem[id] ?? const []);
@@ -71,7 +72,18 @@ class ItemPdfReport {
       ];
       if (embs.isEmpty) {
         return [
-          [...base, '-', '-', '-', '-', '-', '-', '-', data(r['dataatualizacao'])],
+          // Item produzido (ou sem embalagem): fornecedor e marca do próprio cadastro.
+          [
+            ...base,
+            '-',
+            rel(r['fornecedor'], 'nomefantasia') ?? '-',
+            rel(r['marca'], 'nome') ?? '-',
+            '-',
+            '-',
+            '-',
+            '-',
+            data(r['dataatualizacao']),
+          ],
         ];
       }
       return [
