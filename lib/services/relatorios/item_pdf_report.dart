@@ -60,50 +60,117 @@ class ItemPdfReport {
 
     String txt(String v) => v.trim().isEmpty ? '-' : v.trim();
 
-    // Uma linha por embalagem ativa; item sem embalagem (ou produzido) sai numa linha só,
-    // com o fornecedor e a marca do cadastro do item.
-    List<List<String>> linhas(Map<String, dynamic> r) {
+    // Cada item é uma linha: [item, unidade, custo em uso, data] e as sub-linhas
+    // das embalagens ativas (7 colunas cada). Item produzido (ou sem embalagem):
+    // uma sub-linha com o fornecedor e a marca do cadastro do próprio item.
+    ({List<String> item, List<List<String>> embs}) linha(Map<String, dynamic> r) {
       final id = (r['itemid'] as num?)?.toInt();
       final embs = id == null ? const <Map<String, dynamic>>[] : (embalagensPorItem[id] ?? const []);
-      final base = [
+      final item = [
         (r['nome'] ?? '').toString().trim(),
         rel(r['unidade'], 'unidade') ?? '-',
         custo(r),
+        data(r['dataatualizacao']),
       ];
       if (embs.isEmpty) {
-        return [
-          // Item produzido (ou sem embalagem): fornecedor e marca do próprio cadastro.
-          [
-            ...base,
-            '-',
-            rel(r['fornecedor'], 'nomefantasia') ?? '-',
-            rel(r['marca'], 'nome') ?? '-',
-            '-',
-            '-',
-            '-',
-            '-',
-            data(r['dataatualizacao']),
+        return (
+          item: item,
+          embs: [
+            ['-', rel(r['fornecedor'], 'nomefantasia') ?? '-', rel(r['marca'], 'nome') ?? '-', '-', '-', '-', '-'],
           ],
-        ];
+        );
       }
-      // Da 2ª embalagem em diante: item, unidade, custo em uso e data em branco.
-      final vazio = ['', '', ''];
-      return [
-        for (final (i, e) in embs.indexed)
-          [
-            ...(i == 0 ? base : vazio),
-            txt(EmbalagemCompraService.tamanho(e)),
-            txt(EmbalagemCompraService.fornecedorNome(e)),
-            txt(EmbalagemCompraService.marcaNome(e)),
-            txt(e['codigobarras']?.toString() ?? ''),
-            umaEmb(e),
-            preco(e),
-            custoEmb(e, r),
-            i == 0 ? data(r['dataatualizacao']) : '',
-          ],
-      ];
+      return (
+        item: item,
+        embs: [
+          for (final e in embs)
+            [
+              txt(EmbalagemCompraService.tamanho(e)),
+              txt(EmbalagemCompraService.fornecedorNome(e)),
+              txt(EmbalagemCompraService.marcaNome(e)),
+              txt(e['codigobarras']?.toString() ?? ''),
+              umaEmb(e),
+              preco(e),
+              custoEmb(e, r),
+            ],
+        ],
+      );
     }
 
+    // Tabela "mesclada": colunas do item centralizadas na altura de todas as
+    // embalagens dele; as embalagens ficam numa sub-tabela com as mesmas larguras.
+    const larguraItem = [1.7, 0.8, 1.3];
+    const larguraEmb = [1.4, 1.3, 1.1, 1.25, 1.1, 1.1, 1.3];
+    const larguraData = 1.0;
+    const esquerdaEmb = {0, 1, 2, 3};
+    const fonte = pw.TextStyle(fontSize: 9);
+    final fonteCab = pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.white);
+    const borda = PdfColors.grey700;
+    const pad = pw.EdgeInsets.symmetric(horizontal: 3, vertical: 3);
+
+    pw.Widget cel(String t, {bool esquerda = false, pw.TextStyle? estilo}) => pw.Container(
+          padding: pad,
+          alignment: esquerda ? pw.Alignment.centerLeft : pw.Alignment.centerRight,
+          child: pw.Text(t, style: estilo ?? fonte, textAlign: esquerda ? pw.TextAlign.left : pw.TextAlign.right),
+        );
+
+    pw.Widget subTabela(List<List<String>> linhas, {bool cabecalho = false}) => pw.Table(
+          border: const pw.TableBorder(
+            horizontalInside: pw.BorderSide(color: borda, width: 0.5),
+            verticalInside: pw.BorderSide(color: borda, width: 0.5),
+          ),
+          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+          columnWidths: {for (var i = 0; i < larguraEmb.length; i++) i: pw.FlexColumnWidth(larguraEmb[i])},
+          children: [
+            for (final l in linhas)
+              pw.TableRow(children: [
+                for (var i = 0; i < l.length; i++)
+                  cel(l[i], esquerda: cabecalho || esquerdaEmb.contains(i), estilo: cabecalho ? fonteCab : null),
+              ]),
+          ],
+        );
+
+    pw.Widget tabelaGrupo(List<Map<String, dynamic>> lista) => pw.Table(
+          border: pw.TableBorder.all(color: borda, width: 0.5),
+          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+          columnWidths: {
+            0: pw.FlexColumnWidth(larguraItem[0]),
+            1: pw.FlexColumnWidth(larguraItem[1]),
+            2: pw.FlexColumnWidth(larguraItem[2]),
+            3: pw.FlexColumnWidth(larguraEmb.reduce((a, b) => a + b)),
+            4: const pw.FlexColumnWidth(larguraData),
+          },
+          children: [
+            // Cabeçalho (repete no topo de cada página).
+            pw.TableRow(
+              repeat: true,
+              decoration: const pw.BoxDecoration(color: PdfColors.brown700),
+              children: [
+                cel('Item', esquerda: true, estilo: fonteCab),
+                cel('Unidade de uso', esquerda: true, estilo: fonteCab),
+                cel('Custo em uso', esquerda: true, estilo: fonteCab),
+                subTabela(const [
+                  ['Embalagem', 'Fornecedor', 'Marca', 'Código EAN', '1 embalagem', 'Preço da embalagem', 'Custo pela embalagem'],
+                ], cabecalho: true),
+                cel('Atualizado em', esquerda: true, estilo: fonteCab),
+              ],
+            ),
+            for (final (n, r) in lista.indexed)
+              () {
+                final l = linha(r);
+                return pw.TableRow(
+                  decoration: n.isOdd ? const pw.BoxDecoration(color: PdfColors.grey100) : null,
+                  children: [
+                    cel(l.item[0], esquerda: true),
+                    cel(l.item[1], esquerda: true),
+                    cel(l.item[2]),
+                    subTabela(l.embs),
+                    cel(l.item[3]),
+                  ],
+                );
+              }(),
+          ],
+        );
 
     // Agrupa por tipo do item (ordem alfabética; "Sem tipo" por último).
     // Com um tipo filtrado, sai um único grupo.
@@ -118,54 +185,29 @@ class ItemPdfReport {
         return a.toLowerCase().compareTo(b.toLowerCase());
       });
 
-    return RelatorioPdfBase.gerarTabela(
+    final infoLinhas = [
+      'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
+      'Tipo: $filtroTipo   |   Origem: $filtroOrigem   |   Nome contém: ${filtroNome.isEmpty ? '(sem filtro)' : '"$filtroNome"'}   |   Itens: ${itens.length}',
+    ];
+
+    // O tipo é o título de cada grupo. Dados de compra: das Embalagens de compra
+    // (sub-linhas por embalagem ativa, com as colunas do item mescladas).
+    return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: 'Itens',
-      infoLinhas: [
-        'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
-        'Tipo: $filtroTipo   |   Origem: $filtroOrigem   |   Nome contém: ${filtroNome.isEmpty ? '(sem filtro)' : '"$filtroNome"'}   |   Itens: ${itens.length}',
+      infoLinhas: infoLinhas,
+      conteudo: [
+        if (itens.isEmpty)
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 24),
+            child: pw.Text('Nenhum item encontrado para o filtro selecionado.'),
+          )
+        else
+          for (final tipo in tipos) ...[
+            RelatorioPdfBase.tituloGrupo(tipo.isEmpty ? 'Sem tipo' : tipo, info: '${porTipo[tipo]!.length} item(ns)'),
+            tabelaGrupo(porTipo[tipo]!),
+          ],
       ],
-      // A coluna Tipo sai da tabela: o tipo é o título de cada grupo.
-      // Dados de compra: das Embalagens de compra (uma linha por embalagem ativa).
-      headers: const [
-        'Item',
-        'Unidade de uso',
-        'Custo em uso',
-        'Embalagem',
-        'Fornecedor',
-        'Marca',
-        'Código EAN',
-        '1 embalagem',
-        'Preço da embalagem',
-        'Custo pela embalagem',
-        'Atualizado em',
-      ],
-      grupos: [
-        for (final tipo in tipos)
-          RelatorioPdfGrupo(
-            titulo: tipo.isEmpty ? 'Sem tipo' : tipo,
-            info: '${porTipo[tipo]!.length} item(ns)',
-            data: [
-              for (final r in porTipo[tipo]!) ...linhas(r),
-            ],
-          ),
-      ],
-      // Texto à esquerda; números à direita.
-      colunasEsquerda: const {0, 1, 3, 4, 5, 6},
-      larguras: {
-        0: const pw.FlexColumnWidth(1.7),
-        1: const pw.FlexColumnWidth(0.8),
-        2: const pw.FlexColumnWidth(1.3),
-        3: const pw.FlexColumnWidth(1.4),
-        4: const pw.FlexColumnWidth(1.3),
-        5: const pw.FlexColumnWidth(1.1),
-        6: const pw.FlexColumnWidth(1.25),
-        7: const pw.FlexColumnWidth(1.1),
-        8: const pw.FlexColumnWidth(1.1),
-        9: const pw.FlexColumnWidth(1.3),
-        10: const pw.FlexColumnWidth(1.0),
-      },
-      mensagemVazio: 'Nenhum item encontrado para o filtro selecionado.',
     );
   }
 }
