@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
+import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/openai/openai_config.dart';
 import 'package:bakepro/services/nfce_qrcode_service.dart';
 import 'package:bakepro/services/nfe_xml_service.dart';
@@ -384,6 +386,43 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
   /// Última linha tirada da importação, para "Desfazer".
   ({ImportedCompraLine linha, int posicao})? _removida;
 
+  /// De/Para → "Cadastrar embalagem": abre o cadastro da embalagem (escolhendo
+  /// o item ou cadastrando um item novo pelo próprio campo Item) com o
+  /// fornecedor da compra, o código de barras e o preço da linha já
+  /// preenchidos. A embalagem salva entra nas opções e fica escolhida na linha.
+  Future<int?> _cadastrarEmbalagem(ImportedCompraLine line, String query) async {
+    final def = Cadastros.byKey('embalagemcompra');
+    if (def == null) return null;
+    final preco = line.unitarioPago;
+    final res = await showModalBottomSheet<Object?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (_) => GenericCadastroFormSheet(
+        definition: def,
+        parentLabel: line.descricao.trim().isEmpty ? 'Linha da nota' : 'Nota: ${line.descricao.trim()}',
+        prefillValues: {
+          if (widget.fornecedorId != null) 'fornecedorid': widget.fornecedorId,
+          if ((line.codigoBarras ?? '').trim().isNotEmpty) 'codigobarras': line.codigoBarras!.trim(),
+          if (preco > 0) 'precoembalagem': formatPtBrMoneyThousands(preco, decimalDigits: 2),
+        },
+      ),
+    );
+    if (!mounted || res is! Map) return null;
+    final id = (res['embalagemcompraid'] as num?)?.toInt();
+    if (id == null) return null;
+    try {
+      final nova = await EmbalagemCompraService.carregar(id);
+      if (nova != null && mounted) setState(() => _itemOptions = [nova, ..._itemOptions]);
+    } catch (e) {
+      debugPrint('Carregar embalagem nova $id falhou: $e');
+    }
+    return id;
+  }
+
   void _removerLinha(ImportedCompraLine line) {
     final i = _lines.indexWhere((l) => identical(l, line));
     if (i < 0) return;
@@ -713,6 +752,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                           onEdited: () => setState(() {}),
                           // Linha lida errado (item que não existe na nota): sai da importação.
                           onRemove: () => _removerLinha(line),
+                          onCadastrar: (query) => _cadastrarEmbalagem(line, query),
                           onChanged: (embalagemId) {
                             // O item é sempre o da embalagem escolhida.
                             final emb = _itemOptions.where((r) => (r['embalagemcompraid'] as num?)?.toInt() == embalagemId).firstOrNull;
@@ -902,6 +942,7 @@ class _ImportedLineCard extends StatefulWidget {
     required this.onChanged,
     required this.onEdited,
     required this.onRemove,
+    this.onCadastrar,
     required this.numero,
     required this.total,
     this.valorCompra,
@@ -925,6 +966,10 @@ class _ImportedLineCard extends StatefulWidget {
   final ValueChanged<int?> onChanged;
   final VoidCallback onEdited;
   final VoidCallback onRemove;
+
+  /// "Cadastrar embalagem" no De/Para (item novo ou embalagem nova sem sair da
+  /// importação); devolve o id da embalagem criada.
+  final Future<int?> Function(String query)? onCadastrar;
 
   @override
   State<_ImportedLineCard> createState() => _ImportedLineCardState();
@@ -1101,6 +1146,8 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
                         .toList(growable: false),
                     onChanged: widget.onChanged,
                     optionMaxLines: 2,
+                    createLabel: widget.onCadastrar == null ? null : 'Cadastrar embalagem (ou item novo)',
+                    onCreate: widget.onCadastrar,
                     decoration: const InputDecoration(labelText: 'De/Para (embalagem) *'),
                   ),
                 ),
