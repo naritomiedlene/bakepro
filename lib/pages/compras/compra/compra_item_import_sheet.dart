@@ -450,6 +450,8 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
           'embalagemcompraid': l.embalagemId,
           'quantidade': l.quantidade,
           'valorunitario': r4(l.unitarioPago),
+          // Desconto da linha da nota, por embalagem.
+          'descontoembalagem': l.quantidade > 0 ? r4(l.desconto / l.quantidade) : 0,
           'valortotalitem': r2(l.totalPago),
         };
       }).toList(growable: false);
@@ -919,14 +921,18 @@ class _ImportedLineCard extends StatefulWidget {
 }
 
 /// Linha da nota, editável para corrigir o que veio errado da leitura:
-/// descrição, quantidade, valor unitário, total e desconto.
+/// descrição, quantidade, valor e desconto por embalagem e o total.
+/// A nota traz o desconto da linha inteira; aqui ele aparece e é lançado por
+/// embalagem (igual ao item da compra) e volta para a linha × quantidade.
 class _ImportedLineCardState extends State<_ImportedLineCard> {
   late final TextEditingController _desc = TextEditingController(text: widget.line.descricao);
   late final TextEditingController _qtd = TextEditingController(text: _fmtQtd(widget.line.quantidade));
   late final TextEditingController _unit = TextEditingController(text: _formatPtBrMoney(widget.line.custoUnitario));
-  // Total pago da linha (quantidade × unitário − desconto): só exibe.
+  // Total pago da linha: quantidade × (valor − desconto por embalagem); só exibe.
   late final TextEditingController _total = TextEditingController(text: _formatPtBrMoney(widget.line.totalPago));
-  late final TextEditingController _desconto = TextEditingController(text: _formatPtBrMoney(widget.line.desconto));
+  late final TextEditingController _desconto = TextEditingController(
+    text: _formatPtBrMoney(widget.line.quantidade > 0 ? widget.line.desconto / widget.line.quantidade : widget.line.desconto),
+  );
 
   @override
   void dispose() {
@@ -948,7 +954,8 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
     final l = widget.line;
     l.quantidade = _ler(_qtd);
     l.custoUnitario = _ler(_unit);
-    l.desconto = _ler(_desconto);
+    // Desconto por embalagem × quantidade = desconto da linha.
+    l.desconto = double.parse((_ler(_desconto) * l.quantidade).toStringAsFixed(2));
     l.custoTotal = double.parse((l.quantidade * l.custoUnitario).toStringAsFixed(2));
     _total.text = _formatPtBrMoney(l.totalPago);
     widget.onEdited();
@@ -1027,8 +1034,8 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
               runSpacing: AppSpacing.sm,
               children: [
                 campo('Qtde', _qtd, largura: 80),
-                campo('Unit.', _unit, prefixo: 'R\$ '),
-                campo('Desconto', _desconto, prefixo: 'R\$ '),
+                campo('Valor/emb.', _unit, prefixo: 'R\$ '),
+                campo('Desc./emb.', _desconto, prefixo: 'R\$ '),
                 campo('Total', _total, prefixo: 'R\$ ', editavel: false),
               ],
             ),
@@ -1049,7 +1056,7 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
                       children: [
                         Icon(Icons.error_outline_rounded, size: 14, color: cs.error),
                         const SizedBox(width: 4),
-                        Text('Total maior que o valor da nota: confira o Unit.', style: t.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
+                        Text('Total maior que o valor da nota: confira o Valor/emb.', style: t.labelSmall?.copyWith(color: cs.error, fontWeight: FontWeight.w700)),
                       ],
                     ),
                   ),

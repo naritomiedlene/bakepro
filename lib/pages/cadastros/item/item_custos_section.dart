@@ -83,7 +83,8 @@ class _ItemCustosSectionState extends State<ItemCustosSection> {
         : OutlinedButton.icon(onPressed: _verCustos, icon: const Icon(Icons.query_stats_rounded), label: const Text('Ver custos'));
 
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.lg),
+      // O campo de cima já deixa folga embaixo: sem espaço extra antes do título.
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

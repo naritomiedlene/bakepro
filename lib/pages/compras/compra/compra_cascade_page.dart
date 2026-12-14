@@ -105,7 +105,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       }
       final itens = await SupabaseService.select(
         'compraitem',
-        select: 'compraitemid,compraid,itemid,embalagemcompraid,quantidade,valorunitario,datavalidade, item:itemid(nome, unidade:unidadeid(unidade)), '
+        select: 'compraitemid,compraid,itemid,embalagemcompraid,quantidade,valorunitario,descontoembalagem,datavalidade, item:itemid(nome, unidade:unidadeid(unidade)), '
             'embalagem:embalagemcompraid(descricao, qtditemporembalagem, conteudoitem, qtdusoporembalagem, '
             'marca:marcaid(nome), fornecedor:fornecedorid(nomefantasia), '
             'compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade))',
@@ -525,6 +525,9 @@ class CompraItemCard extends StatelessWidget {
         if (marca.isNotEmpty) InfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marca),
         InfoPill(icon: Icons.numbers_rounded, label: 'Qtde', value: emb == null ? qtd : '$qtd emb.'),
         InfoPill(icon: Icons.payments_rounded, label: emb == null ? 'Unit.' : 'Por emb.', value: unit),
+        // Valor pago já com o desconto; o desconto (por embalagem) aparece ao lado.
+        if ((_num(row['descontoembalagem']) ?? 0) > 0)
+          InfoPill(icon: Icons.discount_rounded, label: 'Desconto', value: _formatPtBrCurrency(_num(row['descontoembalagem']))),
         if (qtdUso != null && unidadeUso.isNotEmpty)
           InfoPill(icon: Icons.scale_rounded, label: 'Entrou', value: '${EmbalagemCompraService.numero(qtdUso)} $unidadeUso'),
         if (custoUso != null && unidadeUso.isNotEmpty)
@@ -634,6 +637,9 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
   int? _itemLegadoId;
   final _qtdCtrl = TextEditingController(text: '0,00');
   final _unitCtrl = TextEditingController(text: '0,00');
+
+  /// Desconto por embalagem (R$). Valor pago = valor por embalagem − desconto.
+  final _descontoCtrl = TextEditingController(text: '0,00');
   final _validadeCtrl = TextEditingController();
 
   bool _loadingOptions = true;
@@ -662,13 +668,18 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
       _itemLegadoId = (row['itemid'] as num?)?.toInt();
       final qtd = _num(row['quantidade']);
       if (qtd != null) _qtdCtrl.text = _formatPtBrMoney(qtd);
+      // Gravado: valorunitario = valor pago (já com o desconto); na tela o
+      // valor por embalagem é o da nota (pago + desconto).
+      final desconto = _num(row['descontoembalagem']) ?? 0;
       final unit = _num(row['valorunitario']);
-      if (unit != null) _unitCtrl.text = _formatPtBrMoney(unit);
+      if (unit != null) _unitCtrl.text = _formatPtBrMoney(unit + desconto);
+      _descontoCtrl.text = _formatPtBrMoney(desconto);
       _validadeCtrl.text = _formatBrDate(row['datavalidade']);
     }
 
     _qtdCtrl.addListener(_recalc);
     _unitCtrl.addListener(_recalc);
+    _descontoCtrl.addListener(_recalc);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadItemOptions());
   }
 
@@ -676,6 +687,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
   void dispose() {
     _qtdCtrl.dispose();
     _unitCtrl.dispose();
+    _descontoCtrl.dispose();
     _validadeCtrl.dispose();
     super.dispose();
   }
@@ -814,8 +826,15 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
         return;
       }
       final qtd = _parsePtBrNumber(_qtdCtrl.text) ?? 0;
-      final unit = _parsePtBrNumber(_unitCtrl.text) ?? 0;
-      final totalItem = qtd * unit;
+      final bruto = _parsePtBrNumber(_unitCtrl.text) ?? 0;
+      final desconto = _parsePtBrNumber(_descontoCtrl.text) ?? 0;
+      if (desconto > bruto) {
+        setState(() => _error = 'O desconto não pode ser maior que o valor por embalagem.');
+        return;
+      }
+      // Valor pago por embalagem: é o que vai para o custo do item.
+      final unit = double.parse((bruto - desconto).toStringAsFixed(4));
+      final totalItem = double.parse((qtd * unit).toStringAsFixed(2));
 
       final validadeRaw = _validadeCtrl.text.trim();
       String? validadeIso;
@@ -834,6 +853,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
         'embalagemcompraid': _embalagemId,
         'quantidade': qtd,
         'valorunitario': unit,
+        'descontoembalagem': desconto,
         'valortotalitem': totalItem,
         if (validadeIso != null) 'datavalidade': validadeIso,
       };
@@ -864,12 +884,26 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final viewInsets = MediaQuery.viewInsetsOf(context);
-    final total = (_parsePtBrNumber(_qtdCtrl.text) ?? 0) * (_parsePtBrNumber(_unitCtrl.text) ?? 0);
+    // Valor total = qtde de embalagens × (valor por embalagem − desconto).
+    final valorPago = (_parsePtBrNumber(_unitCtrl.text) ?? 0) - (_parsePtBrNumber(_descontoCtrl.text) ?? 0);
+    final total = (_parsePtBrNumber(_qtdCtrl.text) ?? 0) * valorPago;
+    // Quantidade de embalagens: a unidade de compra (ex.: Pacote, Fardo).
+    // Quando ela é a mesma do conteúdo (ex.: kg numa embalagem de 2,05 kg),
+    // não diz em que se comprou: "emb.".
+    final emb = _embalagem;
+    final unidadeCompra = emb == null ? '' : EmbalagemCompraService.unidadeCompra(emb);
+    final unidadeConteudo = ((emb?['conteudounidade'] as Map?)?['unidade'] ?? '').toString().trim();
+    final unidadeQtd = unidadeCompra.isEmpty || unidadeCompra.toLowerCase() == unidadeConteudo.toLowerCase() ? 'emb.' : unidadeCompra;
 
     return Padding(
       padding: EdgeInsets.only(left: AppSpacing.md, right: AppSpacing.md, bottom: viewInsets.bottom + AppSpacing.md, top: AppSpacing.md),
       child: DecoratedBox(
-        decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(AppRadius.xl)),
+        // Borda padrão das janelas abertas por cima de uma tela.
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(AppRadius.xl),
+          border: Border.all(color: cs.outline.withValues(alpha: 0.45)),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
@@ -942,7 +976,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                       enabled: !_saving,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: false),
                       inputFormatters: const [PtBrDecimalThousands2Formatter(maxIntDigits: 5)],
-                      decoration: const InputDecoration(labelText: 'Qtde de embalagens *'),
+                      decoration: InputDecoration(labelText: 'Qtde de embalagens *', suffixText: unidadeQtd),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -952,21 +986,34 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                       enabled: !_saving,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: false),
                       inputFormatters: const [PtBrDecimalThousands2Formatter(maxIntDigits: 5)],
-                      decoration: const InputDecoration(labelText: 'Valor por embalagem *'),
+                      decoration: InputDecoration(labelText: 'Valor por embalagem *', prefixText: 'R\$ '),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              InputDecorator(
-                decoration: const InputDecoration(labelText: 'Valor total'),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _formatPtBrMoney(total),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _descontoCtrl,
+                      enabled: !_saving,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: false),
+                      inputFormatters: const [PtBrDecimalThousands2Formatter(maxIntDigits: 5)],
+                      decoration: const InputDecoration(labelText: 'Desconto por emb.', prefixText: 'R\$ '),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: InputDecorator(
+                      decoration: const InputDecoration(labelText: 'Valor total'),
+                      child: Text(
+                        'R\$ ${_formatPtBrMoney(total)}',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               // Conversão para a unidade de uso do item: quanto entrou e o custo.
               if (_embalagem case final emb?) ...[
@@ -974,7 +1021,8 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                 _ConversaoEmbalagem(
                   embalagem: emb,
                   qtdEmbalagens: _parsePtBrNumber(_qtdCtrl.text) ?? 0,
-                  valorEmbalagem: _parsePtBrNumber(_unitCtrl.text) ?? 0,
+                  // Custo pelo valor pago (com o desconto).
+                  valorEmbalagem: valorPago,
                 ),
               ],
               const SizedBox(height: AppSpacing.md),

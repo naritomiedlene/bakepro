@@ -102,6 +102,9 @@ class EmbalagemCompraService {
 
   static String marcaNome(Map<String, dynamic> row) => _embutido(row, 'marca', 'nome');
 
+  /// Unidade de compra da embalagem (ex.: Pacote, Fardo, unid).
+  static String unidadeCompra(Map<String, dynamic> row) => _embutido(row, 'compraunidade', 'unidade');
+
   /// Unidade de uso do item (ex.: g).
   static String unidadeUso(Map<String, dynamic> row) {
     final item = row['item'];
