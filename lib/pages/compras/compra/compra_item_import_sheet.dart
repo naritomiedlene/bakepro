@@ -1096,7 +1096,7 @@ class _ImportedLineCardState extends State<_ImportedLineCard> {
                         .toList(growable: false),
                     onChanged: widget.onChanged,
                     optionMaxLines: 2,
-                    createLabel: widget.onCadastrar == null ? null : 'Cadastrar embalagem (ou item novo)',
+                    createLabel: widget.onCadastrar == null ? null : 'Cadastrar nova embalagem (item + marca + tamanho)',
                     onCreate: widget.onCadastrar,
                     decoration: const InputDecoration(labelText: 'De/Para (embalagem) *'),
                   ),

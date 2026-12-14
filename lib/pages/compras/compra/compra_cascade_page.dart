@@ -106,7 +106,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
       }
       final itens = await SupabaseService.select(
         'compraitem',
-        select: 'compraitemid,compraid,itemid,embalagemcompraid,quantidade,valorunitario,descontoembalagem,datavalidade, item:itemid(nome, unidade:unidadeid(unidade)), '
+        select: 'compraitemid,compraid,itemid,embalagemcompraid,quantidade,valorunitario,descontoembalagem,valortotalitem,datavalidade, item:itemid(nome, unidade:unidadeid(unidade)), '
             'embalagem:embalagemcompraid(descricao, qtditemporembalagem, conteudoitem, qtdusoporembalagem, '
             'marca:marcaid(nome), fornecedor:fornecedorid(nomefantasia), '
             'compraunidade:compraunidadeid(unidade), conteudounidade:conteudounidadeid(unidade))',
@@ -150,6 +150,10 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
   Future<void> _mudarStatus(String novo) async {
     final compraId = widget.compraId;
     if (compraId == null) return;
+    // Concluir: confere valor da compra × itens × parcelas antes.
+    if (novo == CompraStatus.processado) {
+      if (!await _conferirTotaisAntesDeConcluir() || !mounted) return;
+    }
     final (titulo, texto, botao) = switch (novo) {
       CompraStatus.processado => (
           'Concluir compra?',
@@ -263,6 +267,83 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     return v is num ? v : num.tryParse(v?.toString() ?? '');
   }
 
+  /// Total dos itens (o gravado em cada item; sem ele, qtde × valor pago).
+  double get _totalItens => _round2(_itens.fold<double>(0, (a, r) => a + _totalDoItem(r)));
+
+  /// Soma das parcelas do cartão (null = compra sem cartão / sem parcelas).
+  double? get _totalParcelas {
+    final temCartao = compraTipoCartaoDaForma((_compra?['formapagamento'] ?? '').toString().trim()) != null;
+    if (!temCartao || _parcelas.isEmpty) return null;
+    return _round2(_parcelas.fold<double>(0, (a, p) => a + (_num(p['valor']) ?? 0).toDouble()));
+  }
+
+  /// Ao concluir: valor da compra, total dos itens e soma das parcelas devem
+  /// bater. Se não baterem, avisa onde está a diferença. Devolve true para
+  /// seguir com a conclusão.
+  Future<bool> _conferirTotaisAntesDeConcluir() async {
+    final valor = _valorCompra == null ? null : _round2(_valorCompra!.toDouble());
+    final itens = _totalItens;
+    final parcelas = _totalParcelas;
+    bool difere(double a, double b) => (a - b).abs() >= 0.005;
+
+    final problemas = <String>[];
+    if (valor != null && difere(itens, valor)) {
+      problemas.add('Total dos itens (${_formatPtBrCurrency(itens)}) é diferente do valor da compra '
+          '(${_formatPtBrCurrency(valor)}): diferença de ${_formatPtBrCurrency((itens - valor).abs())}. '
+          'Confira os itens (quantidade, valor e desconto) ou o valor em "Editar dados".');
+    }
+    if (parcelas != null && difere(parcelas, valor ?? itens)) {
+      final ref = valor ?? itens;
+      problemas.add('Soma das parcelas (${_formatPtBrCurrency(parcelas)}) é diferente do '
+          '${valor != null ? 'valor da compra' : 'total dos itens'} (${_formatPtBrCurrency(ref)}): '
+          'diferença de ${_formatPtBrCurrency((parcelas - ref).abs())}. Confira o valor e as parcelas em "Editar dados".');
+    }
+    if (problemas.isEmpty) return true;
+    if (!mounted) return false;
+
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final cs = Theme.of(context).colorScheme;
+        final t = Theme.of(context).textTheme;
+        return AlertDialog(
+          icon: Icon(Icons.warning_amber_rounded, color: cs.error),
+          title: const Text('Os totais não batem'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final p in problemas)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(Icons.error_outline_rounded, size: 16, color: cs.error),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(child: Text(p, style: t.bodyMedium)),
+                      ],
+                    ),
+                  ),
+                Text('Corrija antes de concluir ou, se a diferença estiver certa (ex.: frete), conclua assim mesmo.',
+                    style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Concluir assim mesmo')),
+            FilledButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Voltar e corrigir')),
+          ],
+        );
+      },
+    );
+    return seguir == true;
+  }
+
   Future<void> _addItem() async {
     final compraId = widget.compraId;
     if (compraId == null) return;
@@ -361,9 +442,10 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     try {
       await SupabaseService.delete('compraitem', filters: {'compraitemid': id});
       if (!mounted) return;
+      // Sem a tela de custo aqui: excluir costuma ser para lançar de novo
+      // (e o lançamento novo abre a escolha). Se o custo mudou, o item fica
+      // "Custo a revisar" (filtro na lista de Itens).
       await _load(silent: true);
-      final itemId = (row['itemid'] as num?)?.toInt();
-      if (itemId != null) await _revisarCustos({itemId});
     } catch (e) {
       debugPrint('Delete compraitem failed: $e');
       if (!mounted) return;
@@ -431,6 +513,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                           _PagamentoCartaoCard(
                             credito: (compra?['formapagamento'] ?? '').toString().trim() == '3',
                             parcelas: _parcelas,
+                            valorCompra: _valorCompra,
                             movendo: _movendoFatura,
                             onFaturaSeguinte: _editavel ? _passarParaFaturaSeguinte : null,
                           ),
@@ -465,6 +548,24 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                                 onDelete: _editavel ? () => _deleteItem(_itens[i]) : null,
                               ),
                             ),
+                        if (_itens.isNotEmpty)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(AppRadius.xl),
+                              border: AppCardBorder.registro(Theme.of(context).colorScheme),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
+                              child: _TotalConferido(
+                                rotulo: 'Total dos itens',
+                                valor: _totalItens,
+                                referencia: _valorCompra == null ? null : _round2(_valorCompra!.toDouble()),
+                                rotuloReferencia: 'valor da compra',
+                                comLinha: false,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
             ),
@@ -538,7 +639,7 @@ class CompraItemCard extends StatelessWidget {
         if (embTitulo.isNotEmpty) InfoPill(icon: Icons.inventory_2_rounded, label: 'Embalagem', value: embTitulo),
         if (marca.isNotEmpty) InfoPill(icon: Icons.sell_rounded, label: 'Marca', value: marca),
         InfoPill(icon: Icons.numbers_rounded, label: 'Qtde', value: emb == null ? qtd : '$qtd emb.'),
-        InfoPill(icon: Icons.payments_rounded, label: emb == null ? 'Unit.' : 'Por emb.', value: unit),
+        InfoPill(icon: Icons.payments_rounded, label: emb == null ? 'Unit.' : 'Pago/emb.', value: unit),
         // Valor pago já com o desconto; o desconto (por embalagem) aparece ao lado.
         if ((_num(row['descontoembalagem']) ?? 0) > 0)
           InfoPill(icon: Icons.discount_rounded, label: 'Desconto', value: _formatPtBrCurrency(_num(row['descontoembalagem']))),
@@ -761,7 +862,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
       barrierColor: Colors.black.withValues(alpha: 0.55),
       builder: (_) => GenericCadastroFormSheet(
         definition: def,
-        parentLabel: 'Item da compra',
+        parentLabel: 'Produto da compra',
         prefillValues: {if (widget.fornecedorId != null) 'fornecedorid': widget.fornecedorId},
       ),
     );
@@ -926,7 +1027,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text(_isEdit ? 'Editar item' : 'Novo item', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+                  Expanded(child: Text(_isEdit ? 'Editar produto da compra' : 'Lançar produto na compra', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
                   IconButton(onPressed: _saving ? null : () => context.pop(), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
                 ],
               ),
@@ -955,7 +1056,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                 // Cursor no primeiro campo ao abrir.
                 autofocus: true,
                 value: _embalagemId,
-                hint: _loadingOptions ? 'Carregando...' : 'Item, marca ou fornecedor',
+                hint: _loadingOptions ? 'Carregando...' : 'Busque pelo nome do item, marca ou fornecedor',
                 options: _embalagens
                     .map((r) {
                       final id = r['embalagemcompraid'];
@@ -965,11 +1066,11 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
                     .whereType<SearchableOption<int>>()
                     .toList(growable: false),
                 optionMaxLines: 2,
-                createLabel: 'Cadastrar embalagem',
+                createLabel: 'Cadastrar nova embalagem (item + marca + tamanho)',
                 onCreate: (_loadingOptions || _saving) ? null : _cadastrarEmbalagem,
                 onChanged: (_loadingOptions || _saving) ? null : (v) => setState(() => _embalagemId = v),
                 decoration: InputDecoration(
-                  labelText: 'Embalagem *',
+                  labelText: 'Produto comprado (embalagem) *',
                   // O rótulo é cortado em tela estreita: o detalhe fica embaixo.
                   helperText: _embalagem == null ? null : _detalheEmbalagem(_embalagem!),
                   helperMaxLines: 2,
@@ -1263,10 +1364,14 @@ class _PagamentoCartaoCard extends StatelessWidget {
     required this.parcelas,
     required this.movendo,
     required this.onFaturaSeguinte,
+    this.valorCompra,
   });
 
   final bool credito;
   final List<Map<String, dynamic>> parcelas;
+
+  /// Valor da compra: a soma das parcelas é comparada com ele.
+  final num? valorCompra;
   final bool movendo;
   final VoidCallback? onFaturaSeguinte;
 
@@ -1334,6 +1439,13 @@ class _PagamentoCartaoCard extends StatelessWidget {
                     ],
                   ),
                 ),
+            if (total > 0)
+              _TotalConferido(
+                rotulo: 'Total das parcelas',
+                valor: _round2(parcelas.fold<double>(0, (a, p) => a + (_num(p['valor']) ?? 0).toDouble())),
+                referencia: valorCompra == null ? null : _round2(valorCompra!.toDouble()),
+                rotuloReferencia: 'valor da compra',
+              ),
           ],
         ),
       ),
@@ -1582,6 +1694,83 @@ class _CompraStatusCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+double _round2(num v) => (v * 100).roundToDouble() / 100;
+
+/// Total do item da compra: o gravado; sem ele, qtde × valor pago.
+double _totalDoItem(Map<String, dynamic> r) {
+  final gravado = _num(r['valortotalitem']);
+  if (gravado != null) return gravado.toDouble();
+  return ((_num(r['quantidade']) ?? 0) * (_num(r['valorunitario']) ?? 0)).toDouble();
+}
+
+/// Linha de total ("Total dos itens", "Total das parcelas") comparada com o
+/// valor da compra: verde quando bate; quando não, mostra a diferença.
+class _TotalConferido extends StatelessWidget {
+  const _TotalConferido({
+    required this.rotulo,
+    required this.valor,
+    required this.referencia,
+    required this.rotuloReferencia,
+    this.comLinha = true,
+  });
+
+  final String rotulo;
+  final double valor;
+  final double? referencia;
+  final String rotuloReferencia;
+  final bool comLinha;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final ref = referencia;
+    final diferenca = ref == null ? 0.0 : _round2(valor - ref);
+    final bate = ref == null || diferenca.abs() < 0.005;
+    final corAviso = cs.error;
+
+    final linha = Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                ref == null ? Icons.functions_rounded : (bate ? Icons.check_circle_rounded : Icons.warning_amber_rounded),
+                size: 18,
+                color: ref == null ? cs.primary : (bate ? Colors.green : corAviso),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text(rotulo, style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+              Text(_formatPtBrCurrency(valor), style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            ],
+          ),
+          if (ref != null && !bate)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, left: 26),
+              child: Text(
+                'Não bate com o $rotuloReferencia (${_formatPtBrCurrency(ref)}): '
+                '${diferenca > 0 ? 'sobram' : 'faltam'} ${_formatPtBrCurrency(diferenca.abs())}.',
+                style: tt.bodySmall?.copyWith(color: corAviso, fontWeight: FontWeight.w600),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (!comLinha) return linha;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: AppSpacing.xs),
+        Divider(height: 1, color: cs.outline.withValues(alpha: 0.25)),
+        linha,
+      ],
     );
   }
 }

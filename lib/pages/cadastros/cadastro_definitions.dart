@@ -604,7 +604,8 @@ class Cadastros {
       fields: [
         CadastroField(
           column: 'itemid',
-          label: 'Item',
+          // O item do cadastro (vai nas receitas); a embalagem é como ele é comprado.
+          label: 'Item (usado nas receitas)',
           type: CadastroFieldType.number,
           required: true,
           fk: CadastroForeignKey(table: 'item', idColumn: 'itemid', labelColumn: 'nome', scopedByEmpresa: true),

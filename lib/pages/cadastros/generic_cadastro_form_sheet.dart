@@ -4546,6 +4546,15 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(color: destaque, fontWeight: FontWeight.w700),
                 ),
+              // Embalagem de compra: o que ela liga (evita confundir com o item).
+              if (widget.definition.keyName == 'embalagemcompra')
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    'Ligue o item usado nas receitas à marca e ao tamanho que você compra.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
               const SizedBox(height: AppSpacing.sm),
               const SizedBox(height: AppSpacing.md),
               if (_pinnedField case final pinned?) ...[
