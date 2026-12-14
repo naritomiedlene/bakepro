@@ -1,5 +1,6 @@
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/pages/cadastros/item/item_custo_escolha_sheet.dart';
+import 'package:bakepro/pages/cadastros/item/item_custos_ver_sheet.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/item_custo_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -56,6 +57,8 @@ class _ItemCustosSectionState extends State<ItemCustosSection> {
     if (aplicou) widget.onAplicado?.call();
   }
 
+  Future<void> _verCustos() => ItemCustosVerSheet.abrir(context, widget.itemId);
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -75,6 +78,9 @@ class _ItemCustosSectionState extends State<ItemCustosSection> {
     final botao = estreito
         ? IconButton.filledTonal(onPressed: _escolher, icon: const Icon(Icons.price_change_rounded), tooltip: 'Escolher custo')
         : FilledButton.tonalIcon(onPressed: _escolher, icon: const Icon(Icons.price_change_rounded), label: const Text('Escolher custo'));
+    final verCustos = estreito
+        ? IconButton.outlined(onPressed: _verCustos, icon: const Icon(Icons.query_stats_rounded), tooltip: 'Ver custos')
+        : OutlinedButton.icon(onPressed: _verCustos, icon: const Icon(Icons.query_stats_rounded), label: const Text('Ver custos'));
 
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.lg),
@@ -84,7 +90,8 @@ class _ItemCustosSectionState extends State<ItemCustosSection> {
           Row(
             children: [
               Expanded(child: Text('Custos', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
-              if (temCompras || anterior != null) botao,
+              verCustos,
+              if (temCompras || anterior != null) ...[const SizedBox(width: AppSpacing.xs), botao],
             ],
           ),
           const SizedBox(height: 2),

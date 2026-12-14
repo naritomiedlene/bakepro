@@ -5,6 +5,7 @@ import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/nav.dart';
+import 'package:bakepro/pages/cadastros/item/item_custos_ver_sheet.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
@@ -7888,6 +7889,19 @@ class _RowActions extends StatelessWidget {
         ? AppActionIconButton.pdf(onPressed: onPdf, tooltip: 'Receitas que usam este item (PDF)')
         : null;
 
+    // Item: custos (atual, anterior, médio, último e as compras), sem abrir a edição.
+    final itemIdCustos = definition.keyName == 'item' ? row['itemid'] : null;
+    final custosBtn = itemIdCustos is num
+        ? AppActionIconButton.verCustos(
+            onPressed: () async {
+              final voltar = onVoltarDestaque;
+              onDestacar?.call();
+              await ItemCustosVerSheet.abrir(context, itemIdCustos.toInt());
+              await voltar?.call(false);
+            },
+          )
+        : null;
+
     // Kit e Produto: galeria com as imagens do catálogo (ver, adicionar e excluir).
     final kitId = row['kitid'];
     final imagensService = switch (definition.keyName) {
@@ -7968,7 +7982,7 @@ class _RowActions extends StatelessWidget {
     // Editar/Excluir, para não cortar o nome do produto.
     // Item: o PDF (e a observação) também descem, para não cortar o nome.
     if (horizontal &&
-        (precoBtn != null || imagensBtn != null || valorUnitarioBtn != null || itemPdfBtn != null || kitCopyBtn != null) &&
+        (precoBtn != null || imagensBtn != null || valorUnitarioBtn != null || itemPdfBtn != null || kitCopyBtn != null || custosBtn != null) &&
         MediaQuery.sizeOf(context).width < 600) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -7984,16 +7998,23 @@ class _RowActions extends StatelessWidget {
               if (canDelete) ...[const SizedBox(width: 4), delBtn],
             ],
           ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (i, b) in [obsBtn, itemPdfBtn, imagensBtn, valorUnitarioBtn, precoBtn].whereType<Widget>().indexed) ...[
-                if (i > 0) const SizedBox(width: 4),
-                b,
+          // Item: dois botões por linha (Ver custos, PDF, imagens, observação),
+          // para a coluna não ficar mais larga e cortar o nome.
+          for (final linha in _linhasDeBotoes(
+            [obsBtn, custosBtn, itemPdfBtn, imagensBtn, valorUnitarioBtn, precoBtn].whereType<Widget>().toList(),
+            porLinha: definition.keyName == 'item' ? 2 : 99,
+          )) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, b) in linha.indexed) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  b,
+                ],
               ],
-            ],
-          ),
+            ),
+          ],
         ],
       );
     }
@@ -8005,6 +8026,7 @@ class _RowActions extends StatelessWidget {
           if (obsBtn != null) ...[obsBtn, const SizedBox(width: 4)],
           if (itemPdfBtn != null) ...[itemPdfBtn, const SizedBox(width: 4)],
           if (imagensBtn != null) ...[imagensBtn, const SizedBox(width: 4)],
+          if (custosBtn != null) ...[custosBtn, const SizedBox(width: 4)],
           if (valorUnitarioBtn != null) ...[valorUnitarioBtn, const SizedBox(width: 4)],
           if (precoBtn != null) ...[precoBtn, const SizedBox(width: 4)],
           if (kitCopyBtn != null) ...[kitCopyBtn, const SizedBox(width: 4)],
@@ -8288,3 +8310,8 @@ List<String> _itemApelidos(Map<String, dynamic> row) {
       if (x is Map && (x['apelido']?.toString().trim() ?? '').isNotEmpty) x['apelido'].toString().trim(),
   ];
 }
+
+/// Divide os botões em linhas de [porLinha] (cartões no celular).
+List<List<Widget>> _linhasDeBotoes(List<Widget> botoes, {required int porLinha}) => [
+      for (var i = 0; i < botoes.length; i += porLinha) botoes.sublist(i, (i + porLinha).clamp(0, botoes.length)),
+    ];

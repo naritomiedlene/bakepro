@@ -24,7 +24,7 @@ enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, r
 /// - preço de venda do produto: verde-jade;
 /// - imagens do catálogo (kit/produto): terciária (verde-azulado) com imagem;
 ///   âmbar (contorno) sem imagem;
-/// - valor unitário de venda (kit): secundária;
+/// - valor unitário de venda (kit) e ver custos (item): secundária;
 /// - baixar arquivo: primária (terracota);
 /// - receita virou item: verde-jade quando marcada, neutro quando não.
 /// Use sempre estes construtores em vez de `IconButton` solto.
@@ -123,6 +123,10 @@ class AppActionIconButton extends StatelessWidget {
   /// Valor unitário de venda do item do kit (preço praticado ÷ itens), por canal.
   const AppActionIconButton.valorUnitario({required VoidCallback? onPressed, String tooltip = 'Valor unitário de venda'})
       : this._(_ActionKind.valorUnitario, icon: Icons.pie_chart_outline_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Custos do item (atual, anterior, médio, último e as compras): só leitura.
+  const AppActionIconButton.verCustos({required VoidCallback? onPressed, String tooltip = 'Ver custos'})
+      : this._(_ActionKind.valorUnitario, icon: Icons.query_stats_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// Seta para baixo: baixa o arquivo (ex.: imagem do catálogo).
   const AppActionIconButton.baixar({required VoidCallback? onPressed, String tooltip = 'Baixar'})
