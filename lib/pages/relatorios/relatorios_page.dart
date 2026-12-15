@@ -42,6 +42,18 @@ class RelatoriosPage extends StatelessWidget {
                     icon: Icons.card_giftcard_rounded,
                     onTap: () => context.push(AppRoutes.relatorioComposicaoKits),
                   ),
+                  _RelatorioCard(
+                    title: 'Faturamento',
+                    subtitle: 'Valor vendido no período, por dia, canal de venda e forma de pagamento',
+                    icon: Icons.payments_rounded,
+                    onTap: () => context.push(AppRoutes.relatorioFaturamento),
+                  ),
+                  _RelatorioCard(
+                    title: 'Doces vendidos',
+                    subtitle: 'Quantidade de cada doce e de cada kit vendidos no período',
+                    icon: Icons.cookie_rounded,
+                    onTap: () => context.push(AppRoutes.relatorioDocesVendidos),
+                  ),
                 ],
               ),
             ),

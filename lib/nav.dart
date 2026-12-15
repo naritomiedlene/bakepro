@@ -7,6 +7,7 @@ import 'package:bakepro/pages/shell/app_shell.dart';
 import 'package:bakepro/pages/placeholder/placeholder_page.dart';
 import 'package:bakepro/pages/relatorios/composicao_kits_page.dart';
 import 'package:bakepro/pages/relatorios/relatorios_page.dart';
+import 'package:bakepro/pages/relatorios/vendas_periodo_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_router_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/configuracoes_page.dart';
@@ -284,6 +285,18 @@ class AppRouter {
                 name: 'relatorio_composicao_kits',
                 pageBuilder: (context, state) => const NoTransitionPage(child: ComposicaoKitsPage()),
               ),
+              GoRoute(
+                path: 'faturamento',
+                name: 'relatorio_faturamento',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('faturamento'), relatorio: VendasRelatorio.faturamento)),
+              ),
+              GoRoute(
+                path: 'doces-vendidos',
+                name: 'relatorio_doces_vendidos',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('doces'), relatorio: VendasRelatorio.doces)),
+              ),
             ],
           ),
           GoRoute(
@@ -374,6 +387,8 @@ class AppRoutes {
   static const String vendas = '/vendas';
   static const String relatorios = '/relatorios';
   static const String relatorioComposicaoKits = '/relatorios/composicao-kits';
+  static const String relatorioFaturamento = '/relatorios/faturamento';
+  static const String relatorioDocesVendidos = '/relatorios/doces-vendidos';
   static const String listas = '/listas';
   static const String listasItens = '/listas/itens';
   static const String listasPrecificacaoProdutos = '/listas/precificacao-produtos';
