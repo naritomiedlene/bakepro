@@ -297,6 +297,26 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final tipo = row['tipopedido']?.toString();
     final anterior = PedidoCodigos.statusAnterior(atual, tipo: tipo);
     if (id is! num || anterior == null) return;
+    // Entrega em andamento: o entregador continuaria vindo. Despachado por
+    // engano antes da coleta ainda volta (é onde dá para cancelar a entrega).
+    final appEntrega = _appEntrega(row);
+    final entregaStatus = row['entregastatus']?.toString();
+    if (appEntrega != null && appEntrega.ativa(entregaStatus)) {
+      final coletado = appEntrega.coletado(entregaStatus);
+      if (coletado || atual == PedidoCodigos.statusAguardandoDespachar) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              coletado
+                  ? 'O entregador ${appEntrega.nome} já coletou o pedido nº ${id.toInt()}. Não dá para voltar a etapa.'
+                  : 'O pedido nº ${id.toInt()} tem entrega em andamento no ${appEntrega.nome}. Cancele a entrega antes de voltar a etapa.',
+            ),
+            duration: const Duration(seconds: 6),
+          ),
+        );
+        return;
+      }
+    }
     final volta = PedidoCodigos.podeEditar(anterior, tipo: tipo);
     final ok = await showDialog<bool>(
       context: context,
@@ -421,6 +441,69 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     );
   }
 
+  /// Reembolso registrado por engano: volta a "reembolso pendente" (dá para
+  /// reativar o pedido ou registrar de novo). Só o administrador desfaz; os
+  /// demais usuários precisam da senha de um.
+  Future<void> _desfazerReembolso(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    final valor = parsePtBrNumber(row['valorreembolso']);
+    if (id is! num || valor == null || row['status']?.toString() != PedidoCodigos.statusCancelado) return;
+    final session = context.read<AppSessionController>();
+    final texto = 'O reembolso de ${formatPtBrCurrency(valor)} do pedido nº ${id.toInt()} deixa de constar. '
+        'O pedido continua cancelado, com reembolso pendente, e pode ser reativado.'
+        '\n\nIsto muda só o registro no BakePro: se o dinheiro já foi devolvido ao cliente, acerte com ele.';
+    final feito = 'Pedido nº ${id.toInt()}: reembolso desfeito. Reembolso pendente.';
+    if (!session.isAdminEmpresa) {
+      final empresaId = (row['empresaid'] as num?)?.toInt() ?? session.empresaId;
+      final email = await emailDoUnicoAdministrador(empresaId);
+      if (!mounted) return;
+      // O banco confere a senha e já grava (o gatilho barra a gravação direta).
+      final autor = await mostrarAutorizacaoAdmin(
+        context,
+        titulo: 'Desfazer reembolso?',
+        texto: '$texto\n\nPrecisa da autorização de um administrador da empresa.',
+        confirmar: 'Desfazer reembolso',
+        emailSugerido: email,
+        autorizar: (email, senha) => desfazerReembolsoComSenha(pedidoId: id.toInt(), email: email, senha: senha),
+      );
+      if (autor == null || !mounted) return;
+      marcarRegistroEditado(id.toInt());
+      await _load(silent: true);
+      mostrarRegistroEditado();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(feito)));
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Desfazer reembolso?'),
+        content: Text(texto),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Desfazer reembolso')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final nome = session.profile?.fullName ?? '';
+    final autor = nome.isEmpty ? (session.email ?? 'administrador') : nome;
+    // Fica anotado junto do motivo (limite da coluna: 300).
+    final nota = ' (reembolso de ${formatPtBrCurrency(valor)} desfeito em ${formatarDataBr(DateTime.now())} por $autor)';
+    final motivo = row['motivocancelamento']?.toString().trim() ?? '';
+    final espaco = 300 - nota.length;
+    final novo = '${motivo.length > espaco ? motivo.substring(0, espaco < 0 ? 0 : espaco) : motivo}$nota'.trim();
+    await _gravarStatus(
+      id.toInt(),
+      {
+        'valorreembolso': null,
+        'datareembolso': null,
+        'motivocancelamento': novo.length > 300 ? novo.substring(0, 300) : novo,
+      },
+      feito,
+    );
+  }
+
   // ------------------------------------------------------------ Entrega por app
 
   /// App de entrega integrado do pedido (Lalamove, Uber Direct), pelo nome da
@@ -506,6 +589,48 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text(e.mensagem), duration: const Duration(seconds: 8)));
     }
+  }
+
+  /// Cancela só a entrega no app: o pedido continua em "Aguardando despachar"
+  /// e dá para chamar outro entregador.
+  Future<void> _cancelarEntrega(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    final app = _appEntrega(row);
+    if (id is! num || app == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text('Cancelar entrega ${app.nome}?'),
+        content: Text(
+          'A entrega do pedido nº ${id.toInt()} será cancelada. O pedido continua em '
+          '"${PedidoCodigos.statusLabel(PedidoCodigos.statusAguardandoDespachar)}", e você pode chamar outro entregador.'
+          '${switch (app) {
+            AppEntrega.lalamove => '\n\nO Lalamove só aceita cancelar enquanto procura entregador ou até 5 minutos depois que ele aceita.',
+            AppEntrega.uberDirect => '\n\nSe o entregador já aceitou, a Uber Direct pode cobrar taxa de cancelamento.',
+          }}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Cancelar entrega')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    String mensagem;
+    var duracao = const Duration(seconds: 4);
+    try {
+      await EntregaAppService.cancelar(app, id.toInt());
+      mensagem = 'Pedido nº ${id.toInt()}: entrega cancelada. O pedido continua aguardando despachar.';
+    } on EntregaAppException catch (e) {
+      mensagem = 'Entrega não cancelada. ${e.mensagem}';
+      duracao = const Duration(seconds: 8);
+    }
+    if (!mounted) return;
+    marcarRegistroEditado(id.toInt());
+    await _load(silent: true);
+    mostrarRegistroEditado();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensagem), duration: duracao));
   }
 
   /// Atualiza status e link da entrega no app.
@@ -791,7 +916,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   onCancelar: () => _cancelar(row),
                                   onReativar: () => _reativar(row),
                                   onReembolso: () => _registrarReembolso(row),
+                                  onDesfazerReembolso: () => _desfazerReembolso(row),
                                   onChamarEntregador: () => _chamarEntregador(row),
+                                  onCancelarEntrega: () => _cancelarEntrega(row),
                                   onAtualizarEntrega: () => _atualizarEntrega(row),
                                   onEnviarLink: () => _enviarLink(row),
                                   onComprovantes: () => _abrirComprovantes(row),
@@ -822,7 +949,9 @@ class _PedidoCard extends StatelessWidget {
     required this.onCancelar,
     required this.onReativar,
     required this.onReembolso,
+    required this.onDesfazerReembolso,
     required this.onChamarEntregador,
+    required this.onCancelarEntrega,
     required this.onAtualizarEntrega,
     required this.onEnviarLink,
     required this.onComprovantes,
@@ -841,7 +970,9 @@ class _PedidoCard extends StatelessWidget {
   final VoidCallback onCancelar;
   final VoidCallback onReativar;
   final VoidCallback onReembolso;
+  final VoidCallback onDesfazerReembolso;
   final VoidCallback onChamarEntregador;
+  final VoidCallback onCancelarEntrega;
   final VoidCallback onAtualizarEntrega;
   final VoidCallback onEnviarLink;
   final VoidCallback onComprovantes;
@@ -908,11 +1039,18 @@ class _PedidoCard extends StatelessWidget {
         AppActionIconButton.avancarStatus(icon: PedidoCodigos.acaoAvancarIcon(status), tooltip: acao, onPressed: onAvancar),
       if (appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && appEntrega.podeChamar(entregaStatus))
         AppActionIconButton.chamarEntregador(tooltip: 'Chamar entregador ${appEntrega.nome}', onPressed: onChamarEntregador),
-      if (appEntrega != null && entregaLink.isNotEmpty && status != PedidoCodigos.statusCancelado)
+      if (appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && appEntrega.podeCancelarEntrega(entregaStatus))
+        AppActionIconButton.cancelarEntrega(
+          tooltip: 'Cancelar só a entrega ${appEntrega.nome} (o pedido continua)',
+          onPressed: onCancelarEntrega,
+        ),
+      // Entrega cancelada ou expirada: o link não serve mais.
+      if (appEntrega != null && entregaLink.isNotEmpty && status != PedidoCodigos.statusCancelado && !appEntrega.podeChamar(entregaStatus))
         AppActionIconButton.enviarLink(tooltip: 'Enviar ao cliente o link de acompanhamento (WhatsApp)', onPressed: onEnviarLink),
       if (appEntrega != null && entregaStatus != null && codigo.isNotEmpty)
         AppActionIconButton.atualizar(tooltip: 'Atualizar situação da entrega ${appEntrega.nome}', onPressed: onAtualizarEntrega),
       if (reembolsoPendente) AppActionIconButton.reembolso(onPressed: onReembolso),
+      if (cancelado && reembolso != null) AppActionIconButton.desfazerReembolso(onPressed: onDesfazerReembolso),
       if (podeReativar)
         AppActionIconButton.reativar(
           tooltip: 'Reativar pedido (volta para "${PedidoCodigos.statusLabel(statusAntes)}")',
@@ -955,7 +1093,7 @@ class _PedidoCard extends StatelessWidget {
       _Chip(icon: Icons.card_giftcard_rounded, texto: 'Kits ${formatPtBrCurrency(totalKits)}'),
       if (comFrete) _Chip(icon: Icons.local_shipping_rounded, texto: 'Frete ${formatPtBrCurrency(frete)}'),
       // A situação da entrega fica num selo abaixo do status do pedido.
-      if (appEntrega != null && entregaStatus != null && entregaValor != null)
+      if (appEntrega != null && entregaStatus != null && entregaValor != null && !appEntrega.podeChamar(entregaStatus))
         _Chip(icon: Icons.delivery_dining_rounded, texto: 'Custo ${appEntrega.nome} ${formatPtBrCurrency(entregaValor)}'),
       if (comprovantes > 0)
         _Chip(
@@ -1004,13 +1142,21 @@ class _PedidoCard extends StatelessWidget {
                     : cs.error,
           )
         : null;
-    // Cancelado: em que status estava e se falta reembolsar.
-    final selosCancelado = <Widget>[
-      if (cancelado && statusAntes != null)
+    // Cancelado: em que status estava.
+    final Widget? seloAntes = cancelado && statusAntes != null
+        ? _Selo(
+            icon: PedidoCodigos.statusIcon(statusAntes),
+            texto: 'Estava em: ${PedidoCodigos.statusLabel(statusAntes)}',
+            cor: cs.onSurfaceVariant,
+          )
+        : null;
+    // Logo abaixo do status: reembolso (feito ou pendente) e entrega.
+    final selosAbaixo = <Widget>[
+      if (cancelado && (reembolso ?? 0) > 0)
         _Selo(
-          icon: PedidoCodigos.statusIcon(statusAntes),
-          texto: 'Estava em: ${PedidoCodigos.statusLabel(statusAntes)}',
-          cor: cs.onSurfaceVariant,
+          icon: Icons.currency_exchange_rounded,
+          texto: 'Pedido reembolsado',
+          cor: PedidoCodigos.statusColor(context, PedidoCodigos.statusDespachado),
         ),
       if (reembolsoPendente)
         _Selo(
@@ -1018,6 +1164,7 @@ class _PedidoCard extends StatelessWidget {
           texto: 'Reembolso pendente',
           cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
         ),
+      if (seloEntrega != null) seloEntrega,
     ];
     final qtdKits = _qtdKits(row);
     final qtdKitsTexto = formatPtBrMoney(qtdKits).replaceFirst(RegExp(r',0+$'), '');
@@ -1056,9 +1203,9 @@ class _PedidoCard extends StatelessWidget {
                       children: [
                         LayoutBuilder(
                           builder: (context, limites) {
-                            // Com espaço, os selos (status e entrega) ficam um embaixo
-                            // do outro, ao lado do nome e das datas.
-                            if (seloEntrega != null && !cancelado && limites.maxWidth >= 420) {
+                            // Com espaço, os selos ficam um embaixo do outro, ao lado
+                            // do nome e das datas.
+                            if (selosAbaixo.isNotEmpty && limites.maxWidth >= 420) {
                               return Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -1069,9 +1216,18 @@ class _PedidoCard extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: AppSpacing.sm),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [seloStatus, const SizedBox(height: 4), seloEntrega],
+                                  Flexible(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Wrap(
+                                          spacing: AppSpacing.sm,
+                                          runSpacing: 4,
+                                          children: [seloStatus, if (seloAntes != null) seloAntes],
+                                        ),
+                                        for (final selo in selosAbaixo) ...[const SizedBox(height: 4), selo],
+                                      ],
+                                    ),
                                   ),
                                 ],
                               );
@@ -1083,9 +1239,12 @@ class _PedidoCard extends StatelessWidget {
                                   spacing: AppSpacing.sm,
                                   runSpacing: 4,
                                   crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [nome, seloStatus, ...selosCancelado],
+                                  children: [nome, seloStatus, if (seloAntes != null && selosAbaixo.isEmpty) seloAntes],
                                 ),
-                                if (seloEntrega != null) ...[const SizedBox(height: 4), seloEntrega],
+                                for (final selo in [...selosAbaixo, if (seloAntes != null && selosAbaixo.isNotEmpty) seloAntes]) ...[
+                                  const SizedBox(height: 4),
+                                  selo,
+                                ],
                                 ...dados,
                               ],
                             );

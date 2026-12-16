@@ -14,18 +14,31 @@ class AutorizacaoAdminException implements Exception {
 /// nome dele. Vale o administrador da empresa do pedido (tipo E) ou o
 /// administrador geral (tipo A). Usado para cancelar/excluir pedido Delivery.
 Future<String> conferirAdministrador({required String email, required String senha, int? empresaId}) async {
+  // A senha é conferida no banco (função app_conferir_senha_admin), contra a
+  // conta do Supabase Auth; o app nunca lê senha de ninguém.
+  return _autorizarNoBanco('app_conferir_senha_admin', email: email, senha: senha, params: {'p_empresaid': empresaId});
+}
+
+/// Desfaz o reembolso do pedido com a senha de um administrador: o banco
+/// confere e grava na mesma operação (sql/pedido_desfazer_reembolso_so_admin.sql).
+/// Devolve o nome de quem autorizou.
+Future<String> desfazerReembolsoComSenha({required int pedidoId, required String email, required String senha}) =>
+    _autorizarNoBanco('app_desfazer_reembolso', email: email, senha: senha, params: {'p_pedidoid': pedidoId});
+
+/// Chama a função do banco que confere e-mail e senha de um administrador.
+Future<String> _autorizarNoBanco(
+  String funcao, {
+  required String email,
+  required String senha,
+  required Map<String, dynamic> params,
+}) async {
   final e = email.trim().toLowerCase();
   if (e.isEmpty || senha.isEmpty) {
     throw const AutorizacaoAdminException('Informe o e-mail e a senha de um administrador para autorizar.');
   }
-  // A senha é conferida no banco (função app_conferir_senha_admin), contra a
-  // conta do Supabase Auth; o app nunca lê senha de ninguém.
   final Map<String, dynamic> r;
   try {
-    final res = await SupabaseConfig.client.rpc(
-      'app_conferir_senha_admin',
-      params: {'p_email': e, 'p_senha': senha, 'p_empresaid': empresaId},
-    );
+    final res = await SupabaseConfig.client.rpc(funcao, params: {'p_email': e, 'p_senha': senha, ...params});
     r = res is Map ? Map<String, dynamic>.from(res) : const {};
   } catch (err) {
     debugPrint('Autorização de administrador: falha ao conferir a senha: $err');
@@ -35,10 +48,32 @@ Future<String> conferirAdministrador({required String email, required String sen
     final nome = r['nome']?.toString().trim() ?? '';
     return nome.isEmpty ? e : nome;
   }
+  if (r['motivo'] == 'sem_reembolso') {
+    throw const AutorizacaoAdminException('Este pedido não tem mais reembolso registrado. Atualize a lista.');
+  }
   if (r['motivo'] == 'nao_admin') {
     throw const AutorizacaoAdminException('Este usuário não é administrador da empresa: não pode autorizar.');
   }
   throw const AutorizacaoAdminException('E-mail ou senha do administrador inválidos.');
+}
+
+/// E-mail do administrador da empresa (tipo E, ativo), quando há um só: já vem
+/// preenchido na autorização e basta digitar a senha. Vários ou falha: null.
+Future<String?> emailDoUnicoAdministrador(int? empresaId) async {
+  if (empresaId == null) return null;
+  try {
+    final rows = await SupabaseService.select('usuario', select: 'email, tipousuario, status', filters: {'empresaid': empresaId});
+    String campo(Map<String, dynamic> r, String c) => r[c]?.toString().trim() ?? '';
+    final emails = [
+      for (final r in rows)
+        if (campo(r, 'tipousuario').toUpperCase() == 'E' && campo(r, 'status').toUpperCase() == 'A' && campo(r, 'email').isNotEmpty)
+          campo(r, 'email'),
+    ];
+    return emails.length == 1 ? emails.single : null;
+  } catch (e) {
+    debugPrint('Autorização de administrador: falha ao buscar o administrador: $e');
+    return null;
+  }
 }
 
 /// Campos de e-mail e senha do administrador (o e-mail do administrador
@@ -111,34 +146,54 @@ class _CamposAutorizacaoAdminState extends State<CamposAutorizacaoAdmin> {
   }
 }
 
-/// Pede e-mail e senha de um administrador antes de uma ação no pedido
-/// Delivery. Devolve o nome de quem autorizou, ou null se desistiu.
+/// Pede e-mail e senha de um administrador antes de uma ação no pedido (ex.:
+/// Delivery, desfazer reembolso). [emailSugerido] já vem preenchido.
+/// Com [autorizar], a senha é conferida por ele (que já executa a ação). Devolve
+/// o nome de quem autorizou, ou null se desistiu.
 Future<String?> mostrarAutorizacaoAdmin(
   BuildContext context, {
   required String titulo,
   required String texto,
   required String confirmar,
   int? empresaId,
+  String? emailSugerido,
+  Future<String> Function(String email, String senha)? autorizar,
 }) =>
     showDialog<String>(
       context: context,
-      builder: (_) => _AutorizacaoAdminDialog(titulo: titulo, texto: texto, confirmar: confirmar, empresaId: empresaId),
+      builder: (_) => _AutorizacaoAdminDialog(
+        titulo: titulo,
+        texto: texto,
+        confirmar: confirmar,
+        empresaId: empresaId,
+        emailSugerido: emailSugerido,
+        autorizar: autorizar,
+      ),
     );
 
 class _AutorizacaoAdminDialog extends StatefulWidget {
-  const _AutorizacaoAdminDialog({required this.titulo, required this.texto, required this.confirmar, this.empresaId});
+  const _AutorizacaoAdminDialog({
+    required this.titulo,
+    required this.texto,
+    required this.confirmar,
+    this.empresaId,
+    this.emailSugerido,
+    this.autorizar,
+  });
 
   final String titulo;
   final String texto;
   final String confirmar;
   final int? empresaId;
+  final String? emailSugerido;
+  final Future<String> Function(String email, String senha)? autorizar;
 
   @override
   State<_AutorizacaoAdminDialog> createState() => _AutorizacaoAdminDialogState();
 }
 
 class _AutorizacaoAdminDialogState extends State<_AutorizacaoAdminDialog> {
-  final _email = TextEditingController();
+  late final _email = TextEditingController(text: widget.emailSugerido ?? '');
   final _senha = TextEditingController();
   bool _conferindo = false;
   String? _erro;
@@ -157,7 +212,8 @@ class _AutorizacaoAdminDialogState extends State<_AutorizacaoAdminDialog> {
       _erro = null;
     });
     try {
-      final nome = await conferirAdministrador(email: _email.text, senha: _senha.text, empresaId: widget.empresaId);
+      final nome = await (widget.autorizar?.call(_email.text, _senha.text) ??
+          conferirAdministrador(email: _email.text, senha: _senha.text, empresaId: widget.empresaId));
       if (mounted) Navigator.of(context).pop(nome);
     } on AutorizacaoAdminException catch (e) {
       if (mounted) setState(() => _erro = e.mensagem);

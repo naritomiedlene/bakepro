@@ -60,9 +60,17 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.reembolso({required VoidCallback? onPressed, String tooltip = 'Registrar reembolso'})
       : this._(_ActionKind.reembolso, icon: Icons.currency_exchange_rounded, tooltip: tooltip, onPressed: onPressed);
 
+  /// Cifrão cortado: desfaz o reembolso registrado por engano.
+  const AppActionIconButton.desfazerReembolso({required VoidCallback? onPressed, String tooltip = 'Desfazer reembolso'})
+      : this._(_ActionKind.reembolso, icon: Icons.money_off_rounded, tooltip: tooltip, onPressed: onPressed);
+
   /// Motoboy: chama o entregador do app de entrega integrado (ex.: Lalamove).
   const AppActionIconButton.chamarEntregador({required VoidCallback? onPressed, String tooltip = 'Chamar entregador'})
       : this._(_ActionKind.chamarEntregador, icon: Icons.delivery_dining_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Local com "x": cancela só a entrega chamada (o registro continua ativo).
+  const AppActionIconButton.cancelarEntrega({required VoidCallback? onPressed, String tooltip = 'Cancelar entrega'})
+      : this._(_ActionKind.cancelar, icon: Icons.wrong_location_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// Envia ao cliente o link (ex.: acompanhamento da entrega) pelo WhatsApp.
   const AppActionIconButton.enviarLink({required VoidCallback? onPressed, String tooltip = 'Enviar link ao cliente'})

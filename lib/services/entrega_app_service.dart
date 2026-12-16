@@ -75,6 +75,9 @@ enum AppEntrega {
         AppEntrega.uberDirect => const ['pickup_complete', 'dropoff', 'delivered'].contains((status ?? '').toLowerCase()),
       };
 
+  /// Dá para cancelar só a entrega: chamada e ainda não coletada.
+  bool podeCancelarEntrega(String? status) => ativa(status) && !coletado(status);
+
   /// Dá para chamar entregador: ainda não houve entrega, ou a anterior foi
   /// cancelada/recusada/expirou/devolvida (não depois de coletada ou entregue).
   bool podeChamar(String? status) => (status ?? '').trim().isEmpty || (!ativa(status) && !coletado(status));
