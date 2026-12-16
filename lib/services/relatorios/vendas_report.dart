@@ -1,5 +1,7 @@
+import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
+import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
@@ -43,6 +45,73 @@ class VendasPedido {
 
   /// Data usada no filtro (do pedido ou da entrega).
   final DateTime? data;
+
+  /// Kits + frete cobrado do cliente (só no relatório de faturamento).
+  num bruto = 0;
+  num frete = 0;
+  List<VendasKit> kits = const [];
+  int? empresaId;
+
+  /// Taxas descontadas do bruto, em reais. Null = falta cadastro para
+  /// calcular (imposto da empresa ou taxa do app).
+  List<VendasDesconto>? descontos;
+
+  num? get totalDescontos => descontos?.fold<num>(0, (s, d) => s + d.valor);
+
+  num? get liquido => descontos == null ? null : bruto - totalDescontos!;
+}
+
+/// Kit de um pedido, com a quantidade e o preço de venda do pedido.
+class VendasKit {
+  const VendasKit(this.kitId, this.nome, this.quantidade, this.preco);
+  final int? kitId;
+  final String nome;
+  final num quantidade;
+  final num preco;
+  num get total => quantidade * preco;
+}
+
+/// Custo de um kit (ou dos kits de um pedido), pelos cadastros de hoje.
+class VendasCusto {
+  /// Doces: custo das receitas ÷ quantidade produzida.
+  num producao = 0;
+  num embalagens = 0;
+
+  /// Taxa administrativa sobre as embalagens.
+  num taxaAdm = 0;
+
+  /// Rateio das despesas fixas e variáveis ativas da empresa.
+  num despesas = 0;
+
+  /// O que está sem custo no cadastro (o lucro sai maior que o real).
+  final Set<String> semCusto = {};
+
+  /// O que sai do líquido para chegar ao lucro. O rateio das despesas não
+  /// entra: é informado à parte.
+  num get total => producao + embalagens + taxaAdm;
+
+  void somar(VendasCusto c, num qtd) {
+    producao += c.producao * qtd;
+    embalagens += c.embalagens * qtd;
+    taxaAdm += c.taxaAdm * qtd;
+    despesas += c.despesas * qtd;
+    semCusto.addAll(c.semCusto);
+  }
+
+  void arredondar() {
+    num centavos(num v) => (v * 100).round() / 100;
+    producao = centavos(producao);
+    embalagens = centavos(embalagens);
+    taxaAdm = centavos(taxaAdm);
+    despesas = centavos(despesas);
+  }
+}
+
+/// Taxa descontada de um pedido (ex.: "Imposto 6%").
+class VendasDesconto {
+  const VendasDesconto(this.rotulo, this.valor);
+  final String rotulo;
+  final num valor;
 }
 
 /// Total de um agrupamento de pedidos (dia, canal, forma de pagamento).
@@ -53,6 +122,17 @@ class VendasGrupo {
   num kits = 0;
   num frete = 0;
   num get total => kits + frete;
+
+  /// Soma dos líquidos. Null se algum pedido não pôde ser calculado.
+  num? get liquido {
+    num soma = 0;
+    for (final (p, _) in lista) {
+      final l = p.liquido;
+      if (l == null) return null;
+      soma += l;
+    }
+    return soma;
+  }
 
   /// Pedidos somados, com o total (kits + frete) de cada um.
   final List<(VendasPedido, num)> lista = [];
@@ -77,6 +157,34 @@ class FaturamentoDados {
   bool porMes = false;
   List<VendasGrupo> porCanal = const [];
   List<VendasGrupo> porPagamento = const [];
+
+  Future<Map<int, VendasCusto>>? _custos;
+
+  /// Custo dos kits do pedido. A primeira chamada consulta os custos de todos
+  /// os kits do relatório; as outras reaproveitam.
+  Future<VendasCusto> custoDoPedido(VendasPedido p) async {
+    final Map<int, VendasCusto> porKit;
+    try {
+      porKit = await (_custos ??= VendasReport._custoDosKits({
+        for (final (x, _) in [...total.lista, ...aguardandoPagamento.lista])
+          for (final k in x.kits)
+            if (k.kitId != null && x.empresaId != null) k.kitId!: x.empresaId!,
+      }));
+    } catch (_) {
+      _custos = null; // Deixa tentar de novo.
+      rethrow;
+    }
+    final c = VendasCusto();
+    for (final k in p.kits) {
+      final custo = porKit[k.kitId];
+      if (custo == null) {
+        c.semCusto.add(k.nome);
+      } else {
+        c.somar(custo, k.quantidade);
+      }
+    }
+    return c..arredondar();
+  }
 
   num get ticketMedio => total.pedidos == 0 ? 0 : total.total / total.pedidos;
 }
@@ -127,7 +235,14 @@ class DocesVendidosDados {
 /// Relatórios de vendas por período: "Faturamento" e "Doces vendidos".
 class VendasReport {
   static const notaFaturamento = 'Entram os pedidos já pagos (aguardando embalar, aguardando despachar e despachados). '
-      'Valor bruto: kits + frete cobrado do cliente, sem descontar taxas de app e cartão nem imposto.';
+      'Bruto: kits + frete cobrado do cliente. Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
+      'taxa de PIX ou cartão e, quando há entrega, o motoboy: o valor cobrado pelo app de entrega ou, sem ele, a taxa motoboy '
+      'sobre os kits. Imposto, PIX, cartão e motoboy usam as taxas cadastradas hoje. Não desconta os custos.';
+  static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. Lucro: líquido menos custo de produção '
+      'dos doces, embalagens e taxa administrativa sobre as embalagens, pelos cadastros de hoje. As despesas fixas e variáveis '
+      'não entram no lucro. Em pedidos aguardando pagamento, os valores são previstos.';
+  static const notaSemLiquido = 'Líquido não calculado: falta cadastrar o imposto da empresa (Imposto e taxas da empresa) '
+      'ou a taxa do app de delivery.';
   static const notaDoces = 'Entram os pedidos já pagos. Doces = kits vendidos × produtos de cada kit, '
       'pela composição atual do cadastro do kit.';
 
@@ -157,24 +272,193 @@ class VendasReport {
     }
   }
 
+  /// Imposto e taxas de cada empresa (`empresasetup`), por empresaid.
+  static Future<Map<int, Map<String, dynamic>>> _taxas(int? empresaId) async {
+    var q = SupabaseConfig.client.from('empresasetup').select('empresaid,imposto,taxaadm,taxamotoboy,taxapix,taxacartaocredito');
+    if (empresaId != null) q = q.eq('empresaid', empresaId);
+    return {
+      for (final r in await q)
+        if (r['empresaid'] is num) (r['empresaid'] as num).toInt(): r,
+    };
+  }
+
+  /// Linhas de [tabela] com [coluna] em [ids]: em blocos (endereço da consulta
+  /// curto) e em páginas.
+  static Future<List<Map<String, dynamic>>> _filhos(String tabela, String select, String coluna, List<int> ids, String ordem) async {
+    final rows = <Map<String, dynamic>>[];
+    for (var i = 0; i < ids.length; i += 100) {
+      final bloco = ids.sublist(i, i + 100 > ids.length ? ids.length : i + 100);
+      var lidos = 0;
+      while (true) {
+        final lote = await SupabaseConfig.client
+            .from(tabela)
+            .select(select)
+            .inFilter(coluna, bloco)
+            .order(ordem, ascending: true)
+            .range(lidos, lidos + _pagina - 1);
+        rows.addAll(lote);
+        lidos += lote.length;
+        if (lote.length < _pagina) break;
+      }
+    }
+    return rows;
+  }
+
+  /// Custo de uma unidade de cada kit ([empresas]: kit → empresa). Mesmas
+  /// contas da Precificação de produtos (receitas ÷ qtd produzida + rateio das
+  /// despesas ativas) e do total do kit (embalagens + taxa administrativa).
+  static Future<Map<int, VendasCusto>> _custoDosKits(Map<int, int> empresas) async {
+    if (empresas.isEmpty) return const {};
+    final ids = empresas.keys.toList();
+    final (kps, kes, taxas) = await (
+      _filhos(
+        'kitproduto',
+        'kitid,produtoid,quantidade,produto:produtoid(nome,qtdproduzida,categoria:categoriaid(percentualrateiodespesa,quantidadeproducaomes))',
+        'kitid',
+        ids,
+        'kitprodutoid',
+      ),
+      _filhos('kitembalagem', 'kitid,quantidade,item:itemid(nome,custounitario)', 'kitid', ids, 'kitembalagemid'),
+      _taxas(null),
+    ).wait;
+    final despesas = <int, num>{};
+    for (final e in empresas.values.toSet()) {
+      final (fixa, variavel) = await (TotalDespesasService.somarDespesaFixaAtiva(e), TotalDespesasService.somarDespesaVariavelAtiva(e)).wait;
+      despesas[e] = fixa + variavel;
+    }
+
+    // Custo das receitas de cada produto, para toda a quantidade produzida.
+    final receitas = <int, num>{};
+    final produtos = {
+      for (final kp in kps)
+        if (kp['produtoid'] is num) (kp['produtoid'] as num).toInt(),
+    };
+    for (final pr in await _filhos(
+      'produtoreceita',
+      'produtoid,quantidadereceita,receita:receitaid(custoreceita,qtdreceita)',
+      'produtoid',
+      produtos.toList(),
+      'produtoreceitaid',
+    )) {
+      final receita = pr['receita'] as Map?;
+      final usada = parsePtBrNumber(pr['quantidadereceita']) ?? 0;
+      final custo = parsePtBrNumber(receita?['custoreceita']) ?? 0;
+      final rende = parsePtBrNumber(receita?['qtdreceita']) ?? 0;
+      if (usada <= 0 || custo <= 0 || rende <= 0) continue;
+      final id = (pr['produtoid'] as num).toInt();
+      receitas[id] = (receitas[id] ?? 0) + custo / rende * usada;
+    }
+
+    final custos = <int, VendasCusto>{};
+    for (final kp in kps) {
+      final kitId = (kp['kitid'] as num).toInt();
+      final c = custos.putIfAbsent(kitId, VendasCusto.new);
+      final produto = kp['produto'] as Map?;
+      final qtd = parsePtBrNumber(kp['quantidade']) ?? 0;
+      if (qtd <= 0) continue;
+      final custoReceitas = receitas[(kp['produtoid'] as num?)?.toInt()] ?? 0;
+      final produzida = parsePtBrNumber(produto?['qtdproduzida']) ?? 0;
+      if (custoReceitas > 0 && produzida > 0) {
+        c.producao += custoReceitas / produzida * qtd;
+      } else {
+        c.semCusto.add(_nome(produto, 'Produto #${kp['produtoid']}'));
+      }
+      final categoria = produto?['categoria'] as Map?;
+      final rateio = parsePtBrNumber(categoria?['percentualrateiodespesa']) ?? 0;
+      final porMes = parsePtBrNumber(categoria?['quantidadeproducaomes']) ?? 0;
+      if (rateio > 0 && porMes > 0) c.despesas += despesas[empresas[kitId]]! * (rateio / 100) / porMes * qtd;
+    }
+    for (final ke in kes) {
+      final kitId = (ke['kitid'] as num).toInt();
+      // Kit só com embalagem (sem doces) continua sem custo.
+      final c = custos[kitId];
+      final qtd = parsePtBrNumber(ke['quantidade']) ?? 0;
+      if (c == null || qtd <= 0) continue;
+      final unitario = parsePtBrNumber((ke['item'] as Map?)?['custounitario']) ?? 0;
+      if (unitario <= 0) c.semCusto.add(_nome(ke['item'], 'Embalagem'));
+      c.embalagens += unitario * qtd;
+      c.taxaAdm += unitario * qtd * (parsePtBrNumber(taxas[empresas[kitId]]?['taxaadm']) ?? 0) / 100;
+    }
+    return custos;
+  }
+
+  /// Taxas do pedido [r], nas mesmas regras do preço dos kits: no delivery,
+  /// imposto + taxa total do app; no balcão, imposto + PIX/cartão + motoboy.
+  /// Null quando falta o imposto ou a taxa do app.
+  static List<VendasDesconto>? _descontos(Map<String, dynamic> r, Map<String, dynamic>? taxas, num kits, num bruto) {
+    final imposto = parsePtBrNumber(taxas?['imposto']);
+    if (imposto == null) return null;
+    final lista = <VendasDesconto>[];
+    // Arredonda cada taxa em centavos: a soma dos pedidos bate com o total.
+    void somar(String rotulo, num valor) {
+      final v = (valor * 100).round() / 100;
+      if (v > 0) lista.add(VendasDesconto(rotulo, v));
+    }
+
+    void percentualDe(String rotulo, num pct, num base) =>
+        somar('$rotulo ${formatPtBrMoney(pct).replaceFirst(RegExp(r',?0+$'), '')}%', base * pct / 100);
+
+    percentualDe('Imposto', imposto, bruto);
+    if (r['tipopedido']?.toString() == PedidoCodigos.tipoDelivery) {
+      final app = r['empresadelivery'] as Map?;
+      final taxaApp = parsePtBrNumber(r['taxadelivery']) ?? parsePtBrNumber(app?['taxadelivery']);
+      if (taxaApp == null) return null;
+      percentualDe('Taxa de delivery (${_nome(app?['delivery'], 'app')})', taxaApp, bruto);
+      return lista;
+    }
+    switch (r['formapagamento']?.toString()) {
+      case PedidoCodigos.pagamentoPix:
+        percentualDe('Taxa de PIX', parsePtBrNumber(taxas?['taxapix']) ?? 0, bruto);
+      case PedidoCodigos.pagamentoCartao:
+        percentualDe('Taxa de cartão', parsePtBrNumber(taxas?['taxacartaocredito']) ?? 0, bruto);
+    }
+    final forma = r['formaentrega']?.toString();
+    if (PedidoCodigos.usaEndereco(forma)) {
+      final app = forma == PedidoCodigos.entregaApp ? AppEntrega.doNome((r['entregarapida'] as Map?)?['nome']?.toString()) : null;
+      final situacao = r['entregastatus']?.toString();
+      final cobrado = parsePtBrNumber(r['entregavalor']);
+      // Entrega chamada (e não cancelada) no app: vale o valor cobrado.
+      if (app != null && cobrado != null && (app.ativa(situacao) || app.coletado(situacao))) {
+        somar('Entrega ${app.nome}', cobrado);
+      } else {
+        percentualDe('Taxa de motoboy', parsePtBrNumber(taxas?['taxamotoboy']) ?? 0, kits);
+      }
+    }
+    return lista;
+  }
+
   static Future<FaturamentoDados> carregarFaturamento(VendasFiltro f, int? empresaId) async {
+    final taxas = await _taxas(empresaId);
     final rows = await _pedidos(
       f,
       empresaId,
-      'pedidoid,status,tipopedido,formapagamento,valorfrete,${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), pedidokit(quantidade,precounitario), '
-      'empresadelivery:empresadeliveryid(delivery:deliveryid(nome))',
+      'pedidoid,empresaid,status,tipopedido,formapagamento,formaentrega,valorfrete,taxadelivery,entregavalor,entregastatus,'
+      '${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), pedidokit(kitid,quantidade,precounitario,kit:kitid(nome)), '
+      'empresadelivery:empresadeliveryid(taxadelivery,delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
     );
     final d = FaturamentoDados()..porMes = f.ate.difference(f.de).inDays > 62;
     final datas = <String, VendasGrupo>{};
     final canais = <String, VendasGrupo>{};
     final pagamentos = <String, VendasGrupo>{};
     for (final r in rows) {
-      num kits = 0;
-      for (final k in (r['pedidokit'] as List? ?? const [])) {
-        if (k is Map) kits += (parsePtBrNumber(k['quantidade']) ?? 0) * (parsePtBrNumber(k['precounitario']) ?? 0);
-      }
+      final kitsDoPedido = [
+        for (final k in (r['pedidokit'] as List? ?? const []))
+          if (k is Map)
+            VendasKit(
+              (k['kitid'] as num?)?.toInt(),
+              _nome(k['kit'], 'Kit #${k['kitid']}'),
+              parsePtBrNumber(k['quantidade']) ?? 0,
+              parsePtBrNumber(k['precounitario']) ?? 0,
+            ),
+      ];
+      final kits = kitsDoPedido.fold<num>(0, (s, k) => s + k.total);
       final frete = parsePtBrNumber(r['valorfrete']) ?? 0;
-      final pedido = VendasPedido._(r, f.base);
+      final pedido = VendasPedido._(r, f.base)
+        ..bruto = kits + frete
+        ..frete = frete
+        ..kits = kitsDoPedido
+        ..empresaId = (r['empresaid'] as num?)?.toInt()
+        ..descontos = _descontos(r, taxas[(r['empresaid'] as num?)?.toInt()], kits, kits + frete);
       final status = pedido.status;
       if (status == PedidoCodigos.statusAguardandoPagamento) d.aguardandoPagamento.somar(pedido, kits, frete);
       if (status == PedidoCodigos.statusCancelado) d.cancelados.somar(pedido, kits, frete);
@@ -284,6 +568,8 @@ class VendasReport {
   /// Quantidade sem casas decimais quando inteira.
   static String qtd(num v) => formatPtBrMoneyThousands(v, decimalDigits: (v - v.round()).abs() < 0.005 ? 0 : 2);
 
+  static String valorOuTraco(num? v) => v == null ? '-' : formatPtBrCurrency(v);
+
   static String percentual(num parte, num total) => total == 0 ? '-' : '${formatPtBrMoney(parte * 100 / total, decimalDigits: 1)}%';
 
   // --------------------------------------------------------------------- PDF
@@ -311,8 +597,8 @@ class VendasReport {
     List<pw.Widget> secao(String titulo, String coluna, List<VendasGrupo> grupos) => [
           RelatorioPdfBase.tituloGrupo(titulo),
           RelatorioPdfBase.tabela(
-            headers: [coluna, 'Pedidos', 'Kits', 'Frete', 'Total', '%'],
-            larguras: const {0: pw.FlexColumnWidth(2.2), 5: pw.FlexColumnWidth(0.7)},
+            headers: [coluna, 'Pedidos', 'Kits', 'Frete', 'Bruto', 'Líquido', '%'],
+            larguras: const {0: pw.FlexColumnWidth(2), 1: pw.FlexColumnWidth(0.8), 6: pw.FlexColumnWidth(0.7)},
             linhasDestaque: {grupos.length},
             data: [
               for (final g in [...grupos, total])
@@ -322,6 +608,7 @@ class VendasReport {
                   formatPtBrCurrency(g.kits),
                   formatPtBrCurrency(g.frete),
                   formatPtBrCurrency(g.total),
+                  valorOuTraco(g.liquido),
                   percentual(g.total, total.total),
                 ],
             ],
@@ -336,7 +623,10 @@ class VendasReport {
         if (total.pedidos == 0)
           _vazio()
         else ...[
-          pw.Text('Faturamento: ${formatPtBrCurrency(total.total)}', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.Text(
+            'Bruto: ${formatPtBrCurrency(total.total)}   |   Líquido: ${valorOuTraco(total.liquido)}',
+            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+          ),
           pw.SizedBox(height: 2),
           pw.Text(
             '${total.pedidos} pedido(s)   |   Ticket médio: ${formatPtBrCurrency(dados.ticketMedio)}',
@@ -348,6 +638,7 @@ class VendasReport {
         ],
         for (final g in [dados.aguardandoPagamento, dados.cancelados])
           if (g.pedidos > 0) _nota('${g.rotulo} (fora do total): ${g.pedidos} pedido(s), ${formatPtBrCurrency(g.total)}.'),
+        if (total.liquido == null) _nota(notaSemLiquido),
         _nota(notaFaturamento),
       ],
     );

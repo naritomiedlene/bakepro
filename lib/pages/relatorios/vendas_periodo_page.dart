@@ -214,7 +214,19 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
 
   String _pedidos(int n) => n == 1 ? '1 pedido' : '$n pedidos';
 
-  List<_LinhaPedido> _pedidosDoGrupo(VendasGrupo g) => [for (final (p, v) in g.lista) _LinhaPedido(p, formatPtBrCurrency(v))];
+  List<_LinhaPedido> _pedidosDoGrupo(VendasGrupo g) =>
+      [for (final (p, v) in g.lista) _LinhaPedido(p, formatPtBrCurrency(v), expande: true)];
+
+  List<_LinhaPedido> _pedidosComLiquido(FaturamentoDados d, VendasGrupo g) => [
+        for (final (p, v) in g.lista)
+          _LinhaPedido(
+            p,
+            formatPtBrCurrency(v),
+            expande: true,
+            liquido: VendasReport.valorOuTraco(p.liquido),
+            custo: () => d.custoDoPedido(p),
+          ),
+      ];
 
   List<_LinhaPedido> _pedidosDoItem(VendasItem i) =>
       [for (final e in i.porPedido.entries) _LinhaPedido(e.key, VendasReport.qtd(e.value))];
@@ -225,29 +237,51 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           g.rotulo,
           '${_pedidos(g.pedidos)} • ${VendasReport.percentual(g.total, total.total)}',
           formatPtBrCurrency(g.total),
-          _pedidosDoGrupo(g),
+          _pedidosComLiquido(d, g),
+          liquido: VendasReport.valorOuTraco(g.liquido),
         );
+    final liquido = total.liquido;
+    final aguardando = d.aguardandoPagamento;
     return [
       if (total.pedidos == 0)
         const _Vazio()
       else ...[
         _Resumo([
-          ('Faturamento', formatPtBrCurrency(total.total)),
+          ('Faturamento Bruto', formatPtBrCurrency(total.total)),
+          ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
+          ('Taxas descontadas', VendasReport.valorOuTraco(liquido == null ? null : total.total - liquido)),
           ('Pedidos', '${total.pedidos}'),
           ('Ticket médio', formatPtBrCurrency(d.ticketMedio)),
           ('Kits', formatPtBrCurrency(total.kits)),
           ('Frete', formatPtBrCurrency(total.frete)),
-        ]),
+        ], destaques: 2),
+        if (liquido == null) const _Nota(VendasReport.notaSemLiquido),
         _Secao('Por canal de venda', [for (final g in d.porCanal) linha(g)], onAbrir: _abrirPedido),
         _Secao('Por forma de pagamento', [for (final g in d.porPagamento) linha(g)], onAbrir: _abrirPedido),
         _Secao(d.porMes ? 'Por mês' : 'Por dia', [for (final g in d.porData) linha(g)], onAbrir: _abrirPedido),
       ],
-      if (d.aguardandoPagamento.pedidos + d.cancelados.pedidos > 0)
+      if (aguardando.pedidos + d.cancelados.pedidos > 0)
         _Secao('Fora do faturamento', [
-          for (final g in [d.aguardandoPagamento, d.cancelados])
-            if (g.pedidos > 0) _Linha(g.rotulo, _pedidos(g.pedidos), formatPtBrCurrency(g.total), _pedidosDoGrupo(g)),
+          if (aguardando.pedidos > 0)
+            _Linha(
+              aguardando.rotulo,
+              _pedidos(aguardando.pedidos),
+              formatPtBrCurrency(aguardando.total),
+              _pedidosComLiquido(d, aguardando),
+              liquido: VendasReport.valorOuTraco(aguardando.liquido),
+            ),
+          if (d.cancelados.pedidos > 0)
+            _Linha(
+              d.cancelados.rotulo,
+              _pedidos(d.cancelados.pedidos),
+              formatPtBrCurrency(d.cancelados.total),
+              _pedidosDoGrupo(d.cancelados),
+            ),
         ], onAbrir: _abrirPedido),
+      // Nos pagos, o aviso já aparece no alto.
+      if (liquido != null && aguardando.liquido == null) const _Nota(VendasReport.notaSemLiquido),
       const _Nota(VendasReport.notaFaturamento),
+      if (total.pedidos + aguardando.pedidos > 0) const _Nota(VendasReport.notaLucro),
     ];
   }
 
@@ -379,9 +413,10 @@ class _Nota extends StatelessWidget {
   }
 }
 
-/// Cartões com os números principais; o primeiro em destaque.
+/// Cartões com os números principais; os [destaques] primeiros com cor.
 class _Resumo extends StatelessWidget {
-  const _Resumo(this.valores);
+  const _Resumo(this.valores, {this.destaques = 1});
+  final int destaques;
   final List<(String, String)> valores;
 
   @override
@@ -399,18 +434,18 @@ class _Resumo extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 130),
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12),
               decoration: BoxDecoration(
-                color: i == 0 ? cs.primaryContainer : null,
-                border: Border.all(color: i == 0 ? cs.primary : cs.outlineVariant),
+                color: i < destaques ? cs.primaryContainer : null,
+                border: Border.all(color: i < destaques ? cs.primary : cs.outlineVariant),
                 borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: i == 0 ? cs.onPrimaryContainer : cs.onSurfaceVariant)),
+                  Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: i < destaques ? cs.onPrimaryContainer : cs.onSurfaceVariant)),
                   const SizedBox(height: 2),
                   Text(
                     valor,
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: i == 0 ? cs.onPrimaryContainer : null),
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: i < destaques ? cs.onPrimaryContainer : null),
                   ),
                 ],
               ),
@@ -422,18 +457,30 @@ class _Resumo extends StatelessWidget {
 }
 
 class _Linha {
-  const _Linha(this.rotulo, this.detalhe, this.valor, this.pedidos);
+  const _Linha(this.rotulo, this.detalhe, this.valor, this.pedidos, {this.liquido});
   final String rotulo;
   final String detalhe;
   final String valor;
   final List<_LinhaPedido> pedidos;
+
+  /// Faturamento líquido (null = a linha não mostra líquido).
+  final String? liquido;
 }
 
 /// Pedido dentro de uma linha aberta: [valor] é a parte dele no total.
 class _LinhaPedido {
-  const _LinhaPedido(this.pedido, this.valor);
+  const _LinhaPedido(this.pedido, this.valor, {this.liquido, this.expande = false, this.custo});
   final VendasPedido pedido;
   final String valor;
+
+  /// Com líquido, o pedido mostra os cartões Bruto, Descontos, Líquido e Lucro.
+  final String? liquido;
+
+  /// Abre os kits do pedido aqui mesmo; senão, o toque abre a tela do pedido.
+  final bool expande;
+
+  /// Busca os custos, para mostrar o lucro.
+  final Future<VendasCusto> Function()? custo;
 }
 
 /// Cartão com título e linhas "nome / detalhe ... valor"; cada linha abre a
@@ -487,38 +534,6 @@ class _LinhaExpansivel extends StatefulWidget {
 class _LinhaExpansivelState extends State<_LinhaExpansivel> {
   bool _aberta = false;
 
-  Widget _pedido(BuildContext context, _LinhaPedido lp) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final p = lp.pedido;
-    return InkWell(
-      onTap: () => widget.onAbrir(p.id),
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', style: theme.textTheme.bodyMedium),
-                  Text(
-                    [if (p.data != null) formatarDataHoraBr(p.data), PedidoCodigos.statusLabel(p.status)].join(' • '),
-                    style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Text(lp.valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-            Icon(Icons.chevron_right_rounded, size: 18, color: cs.onSurfaceVariant),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -546,7 +561,17 @@ class _LinhaExpansivelState extends State<_LinhaExpansivel> {
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
-                  Text(l.valor, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        l.liquido == null ? l.valor : 'Bruto ${l.valor}',
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      if (l.liquido != null)
+                        Text('Líquido ${l.liquido}', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                    ],
+                  ),
                   const SizedBox(width: AppSpacing.xs),
                   Icon(_aberta ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: cs.onSurfaceVariant),
                 ],
@@ -565,8 +590,302 @@ class _LinhaExpansivelState extends State<_LinhaExpansivel> {
             // Material próprio: o efeito de toque aparece sobre o fundo.
             child: Material(
               type: MaterialType.transparency,
-              child: Column(children: [for (final lp in l.pedidos) _pedido(context, lp)]),
+              child: Column(
+                children: [
+                  for (final lp in l.pedidos) _PedidoDaLinha(key: ValueKey(lp.pedido.id), linha: lp, onAbrir: widget.onAbrir),
+                ],
+              ),
             ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Pedido na lista de uma linha aberta. No faturamento, o toque abre a conta
+/// do pedido: kits, bruto, descontos, líquido, custos e lucro.
+class _PedidoDaLinha extends StatefulWidget {
+  const _PedidoDaLinha({super.key, required this.linha, required this.onAbrir});
+  final _LinhaPedido linha;
+  final ValueChanged<int> onAbrir;
+
+  @override
+  State<_PedidoDaLinha> createState() => _PedidoDaLinhaState();
+}
+
+class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
+  bool _aberto = false;
+  VendasCusto? _custo;
+  bool _falhou = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _buscarCusto();
+  }
+
+  @override
+  void didUpdateWidget(_PedidoDaLinha oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Relatório atualizado: refaz os custos.
+    if (!identical(oldWidget.linha.pedido, widget.linha.pedido)) _buscarCusto();
+  }
+
+  void _tocar() {
+    if (!widget.linha.expande) {
+      widget.onAbrir(widget.linha.pedido.id);
+      return;
+    }
+    setState(() => _aberto = !_aberto);
+    if (_aberto && _falhou) _buscarCusto();
+  }
+
+  Future<void> _buscarCusto() async {
+    final linha = widget.linha;
+    final buscar = linha.custo;
+    if (buscar == null) return;
+    if (_falhou) setState(() => _falhou = false);
+    try {
+      final c = await buscar();
+      if (mounted && identical(linha.pedido, widget.linha.pedido)) setState(() => _custo = c);
+    } catch (e) {
+      debugPrint('VendasPeriodoPage: custos do pedido ${linha.pedido.id} falharam: $e');
+      if (mounted) setState(() => _falhou = true);
+    }
+  }
+
+  /// Cartão pequeno de um valor do pedido; [forte] = em destaque.
+  Widget _cartao(BuildContext context, String rotulo, String valor, {bool forte = false}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 130),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
+      decoration: BoxDecoration(
+        border: Border.all(color: forte ? cs.primary : cs.outlineVariant),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Reduz a letra em vez de quebrar a linha: os cartões ficam da mesma altura.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+          Text(valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+
+  /// Linha "rótulo ... valor" da conta; [total] = subtotal em negrito.
+  Widget _conta(BuildContext context, String rotulo, String valor, {String? detalhe, bool total = false, Color? cor}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final estilo = total
+        ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700, color: cor)
+        : theme.textTheme.bodySmall;
+    return Container(
+      padding: EdgeInsets.only(top: total ? 6 : 4, bottom: total ? 6 : 0),
+      margin: EdgeInsets.only(top: total ? 4 : 0),
+      decoration: total ? BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant))) : null,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(rotulo, style: estilo),
+                if (detalhe != null) Text(detalhe, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text(valor, style: estilo),
+        ],
+      ),
+    );
+  }
+
+  static String _menos(num v) => '- ${formatPtBrCurrency(v)}';
+
+  num? get _lucro {
+    final liquido = widget.linha.pedido.liquido;
+    final c = _custo;
+    return liquido == null || c == null ? null : liquido - c.total;
+  }
+
+  List<Widget> _cartoes(BuildContext context) {
+    final lp = widget.linha;
+    final descontos = lp.pedido.totalDescontos;
+    final lucro = _lucro;
+    final carregando = _custo == null && !_falhou && lp.pedido.liquido != null;
+    final incompleto = _custo?.semCusto.isNotEmpty ?? false;
+    return [
+      _cartao(context, 'Faturamento Bruto', lp.valor),
+      _cartao(context, 'Descontos', descontos == null ? '-' : _menos(descontos)),
+      _cartao(context, 'Faturamento Líquido', lp.liquido!, forte: true),
+      _cartao(
+        context,
+        '${lucro != null && lucro < 0 ? 'Prejuízo' : 'Lucro'}${incompleto ? ' (custo incompleto)' : ''}',
+        carregando ? '...' : VendasReport.valorOuTraco(lucro),
+        forte: true,
+      ),
+    ];
+  }
+
+  List<Widget> _descontos(BuildContext context) =>
+      [for (final d in widget.linha.pedido.descontos ?? const <VendasDesconto>[]) _conta(context, d.rotulo, _menos(d.valor))];
+
+  List<Widget> _custosELucro(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final p = widget.linha.pedido;
+    final c = _custo;
+    if (_falhou) {
+      return [
+        Row(
+          children: [
+            Expanded(child: Text('Não foi possível carregar os custos.', style: theme.textTheme.bodySmall)),
+            TextButton(onPressed: _buscarCusto, child: const Text('Tentar de novo')),
+          ],
+        ),
+      ];
+    }
+    if (c == null) {
+      return const [Padding(padding: EdgeInsets.symmetric(vertical: AppSpacing.sm), child: LinearProgressIndicator())];
+    }
+    final lucro = _lucro;
+    return [
+      _conta(context, 'Custo de produção', _menos(c.producao)),
+      _conta(context, 'Embalagens', _menos(c.embalagens)),
+      if (c.taxaAdm > 0) _conta(context, 'Taxa administrativa (embalagens)', _menos(c.taxaAdm)),
+      _conta(
+        context,
+        lucro != null && lucro < 0 ? 'Prejuízo' : 'Lucro',
+        VendasReport.valorOuTraco(lucro),
+        detalhe: lucro == null || p.bruto == 0 ? null : '${VendasReport.percentual(lucro, p.bruto)} do bruto',
+        total: true,
+        cor: lucro != null && lucro < 0 ? cs.error : cs.primary,
+      ),
+      if (c.despesas > 0 && lucro != null)
+        Text(
+          'Com o rateio das despesas fixas e variáveis (${formatPtBrCurrency(c.despesas)}), sobrariam '
+          '${formatPtBrCurrency(lucro - c.despesas)}.',
+          style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+      if (c.semCusto.isNotEmpty)
+        Text(
+          'Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${c.semCusto.join(', ')}.',
+          style: theme.textTheme.bodySmall?.copyWith(color: cs.error),
+        ),
+    ];
+  }
+
+  List<Widget> _detalhes(BuildContext context) {
+    final lp = widget.linha;
+    final p = lp.pedido;
+    return [
+      for (final k in p.kits)
+        _conta(
+          context,
+          '${VendasReport.qtd(k.quantidade)} × ${k.nome}',
+          formatPtBrCurrency(k.total),
+          detalhe: '${formatPtBrCurrency(k.preco)} cada',
+        ),
+      if (p.frete > 0) _conta(context, 'Frete cobrado', formatPtBrCurrency(p.frete)),
+      _conta(context, lp.liquido == null ? 'Total do pedido' : 'Faturamento Bruto', lp.valor, total: true),
+      if (lp.liquido != null) ...[
+        ..._descontos(context),
+        _conta(context, 'Faturamento Líquido', lp.liquido!, total: true),
+        ..._custosELucro(context),
+      ],
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => widget.onAbrir(p.id),
+          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+          label: const Text('Abrir pedido'),
+        ),
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final lp = widget.linha;
+    final p = lp.pedido;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          button: true,
+          expanded: lp.expande ? _aberto : null,
+          child: InkWell(
+            onTap: _tocar,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', style: theme.textTheme.bodyMedium),
+                            Text(
+                              [if (p.data != null) formatarDataHoraBr(p.data), PedidoCodigos.statusLabel(p.status)].join(' • '),
+                              style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      if (lp.liquido == null) Text(lp.valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                      Icon(
+                        !lp.expande
+                            ? Icons.chevron_right_rounded
+                            : _aberto
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                        size: 20,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                  // Aberto, estes valores estão na conta do pedido.
+                  if (lp.liquido != null && !_aberto)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: LayoutBuilder(
+                        builder: (context, c) => Wrap(
+                          spacing: AppSpacing.xs,
+                          runSpacing: AppSpacing.xs,
+                          children: [
+                            // No celular, duas colunas iguais.
+                            for (final w in _cartoes(context))
+                              c.maxWidth < 560 ? SizedBox(width: ((c.maxWidth - AppSpacing.xs) / 2).floorToDouble(), child: w) : w,
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_aberto)
+          Container(
+            constraints: const BoxConstraints(maxWidth: 560),
+            padding: const EdgeInsets.fromLTRB(AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.sm),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _detalhes(context)),
           ),
       ],
     );
