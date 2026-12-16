@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, reembolso, chamarEntregador, enviarLink, atualizar, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
+enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, reembolso, chamarEntregador, enviarLink, atualizar, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, comprovante, comprovanteVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
 
 /// Botões de ação padrão do app.
 ///
@@ -120,6 +120,20 @@ class AppActionIconButton extends StatelessWidget {
           onPressed: onPressed,
         );
 
+  /// Comprovante de pagamento do pedido. Com algum carregado: verde-azulado;
+  /// sem nenhum: âmbar (como as imagens do catálogo).
+  const AppActionIconButton.comprovante({required VoidCallback? onPressed, required int quantidade})
+      : this._(
+          quantidade == 0 ? _ActionKind.comprovanteVazio : _ActionKind.comprovante,
+          icon: quantidade == 0 ? Icons.upload_file_rounded : Icons.task_rounded,
+          tooltip: quantidade == 0
+              ? 'Carregar comprovante de pagamento'
+              : quantidade == 1
+                  ? 'Comprovante de pagamento (1 arquivo)'
+                  : 'Comprovantes de pagamento ($quantidade arquivos)',
+          onPressed: onPressed,
+        );
+
   /// Valor unitário de venda do item do kit (preço praticado ÷ itens), por canal.
   const AppActionIconButton.valorUnitario({required VoidCallback? onPressed, String tooltip = 'Valor unitário de venda'})
       : this._(_ActionKind.valorUnitario, icon: Icons.pie_chart_outline_rounded, tooltip: tooltip, onPressed: onPressed);
@@ -195,9 +209,9 @@ class AppActionIconButton extends StatelessWidget {
       _ActionKind.observacao => (AppStatusColors.observacaoActionDark, AppStatusColors.observacaoBackground),
       _ActionKind.copiar => (cs.onSurface, cs.onSurface.withValues(alpha: 0.10)),
       _ActionKind.pdf => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
-      _ActionKind.imagens => (cs.tertiary, cs.tertiary.withValues(alpha: 0.20)),
+      _ActionKind.imagens || _ActionKind.comprovante => (cs.tertiary, cs.tertiary.withValues(alpha: 0.20)),
       // Sem imagem: âmbar (chama atenção para adicionar), sem parecer desabilitado.
-      _ActionKind.imagensVazio => () {
+      _ActionKind.imagensVazio || _ActionKind.comprovanteVazio => () {
           final c = isDark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight;
           return (c, c.withValues(alpha: 0.20));
         }(),

@@ -93,6 +93,12 @@ class PedidoCodigos {
         _ => null,
       };
 
+  /// O pagamento já foi confirmado (inclui o cancelado depois de pago).
+  static bool foiPago(String? status, String? statusCancelamento) {
+    final s = status == statusCancelado ? statusCancelamento : status;
+    return s == statusAguardandoEmbalar || s == statusAguardandoDespachar || s == statusDespachado;
+  }
+
   /// Cancela enquanto não despachou (depois do despacho, não cancela mais).
   static bool podeCancelar(String? c) =>
       c == statusAguardandoPagamento || c == statusAguardandoEmbalar || c == statusAguardandoDespachar;

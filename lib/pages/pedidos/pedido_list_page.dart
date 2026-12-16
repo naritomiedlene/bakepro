@@ -7,9 +7,11 @@ import 'package:bakepro/components/stacked_list_actions.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
+import 'package:bakepro/pages/pedidos/pedido_comprovantes.dart';
 import 'package:bakepro/pages/pedidos/pedido_cupom_fiscal.dart';
 import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
+import 'package:bakepro/services/pedido_comprovante_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -46,6 +48,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   /// Ordem pela data prevista de entrega: true = mais recente primeiro.
   /// Pedidos sem data ficam no fim; empate pelo número do pedido (maior primeiro).
   bool _entregaRecentePrimeiro = true;
+
+  /// Comprovantes de pagamento carregados, por pedido (só os que têm algum).
+  Map<int, int> _comprovantes = const {};
 
   /// Cupom fiscal ligado nas Configurações da empresa (mostra o botão).
   bool _nfceAtivo = false;
@@ -84,9 +89,14 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       if (empresaId != null && !session.isSuperAdmin) q = q.eq('empresaid', empresaId);
       final rows = await q.order('pedidoid', ascending: false).limit(300);
       final nfce = await NfceService.carregarConfig(empresaId);
+      final comprovantes = await PedidoComprovanteService.contarPorPedido([
+        for (final r in rows)
+          if (r['pedidoid'] is num) (r['pedidoid'] as num).toInt(),
+      ]);
       if (!mounted) return;
       setState(() {
         _rows = List<Map<String, dynamic>>.from(rows);
+        _comprovantes = comprovantes;
         _nfceAtivo = nfce?.ativo ?? false;
       });
     } catch (e) {
@@ -158,23 +168,35 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     // Deixa de ser editável ao avançar (pago no balcão; embalado no Delivery).
     final tipo = row['tipopedido']?.toString();
     final travaEdicao = PedidoCodigos.podeEditar(atual, tipo: tipo) && !PedidoCodigos.podeEditar(proximo, tipo: tipo);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('$acao?'),
-        content: Text(
-          'O pedido nº ${id.toInt()} passa para "${PedidoCodigos.statusLabel(proximo)}".'
-          '${travaEdicao ? '\n\nDepois disso, tipo, pagamento, cliente, kits e valores não poderão mais ser alterados. '
-              'Até o despacho, ainda dá para mudar a data/hora prevista, o endereço e a observação.' : ''}',
+    final texto = 'O pedido nº ${id.toInt()} passa para "${PedidoCodigos.statusLabel(proximo)}".'
+        '${travaEdicao ? '\n\nDepois disso, tipo, pagamento, cliente, kits e valores não poderão mais ser alterados. '
+            'Até o despacho, ainda dá para mudar a data/hora prevista, o endereço e a observação.' : ''}';
+    final bool? ok;
+    if (atual == PedidoCodigos.statusAguardandoPagamento) {
+      // Pagamento: dá para já carregar o comprovante.
+      ok = await mostrarConfirmarPagamento(
+        context,
+        pedidoId: id.toInt(),
+        empresaId: (row['empresaid'] as num?)?.toInt(),
+        titulo: '$acao?',
+        texto: texto,
+        jaCarregados: _comprovantes[id.toInt()] ?? 0,
+      );
+    } else {
+      ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('$acao?'),
+          content: Text(texto),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Confirmar')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Confirmar')),
-        ],
-      ),
-    );
+      );
+    }
     if (ok != true || !mounted) return;
-    await _gravarStatus(
+    final gravou = await _gravarStatus(
       id.toInt(),
       {
         'status': proximo,
@@ -183,6 +205,17 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       },
       'Pedido nº ${id.toInt()}: ${PedidoCodigos.statusLabel(proximo)}.',
     );
+    // Status não mudou, mas o comprovante pode já ter subido: mostra na lista.
+    if (!gravou && mounted && atual == PedidoCodigos.statusAguardandoPagamento) await _load(silent: true);
+  }
+
+  /// Comprovantes de pagamento do pedido: ver, carregar e excluir.
+  Future<void> _abrirComprovantes(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    final empresaId = row['empresaid'];
+    if (id is! num || empresaId is! num) return;
+    final mudou = await mostrarComprovantesPedido(context, pedidoId: id.toInt(), empresaId: empresaId.toInt());
+    if (mudou && mounted) await _load(silent: true);
   }
 
   /// Grava a mudança de status (e campos extras) e recarrega a lista.
@@ -524,8 +557,13 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       if (admin == null || !mounted) return;
     }
     try {
+      // As linhas dos comprovantes somem com o pedido; os arquivos, não.
+      final comprovantes = (_comprovantes[id.toInt()] ?? 0) == 0
+          ? const <PedidoComprovante>[]
+          : await PedidoComprovanteService.listar(id.toInt());
       await SupabaseService.delete('pedidokit', filters: {'pedidoid': id});
       await SupabaseService.delete('pedido', filters: {'pedidoid': id});
+      await PedidoComprovanteService.removerArquivos([for (final c in comprovantes) c.caminho]);
       if (mounted) await _load(silent: true);
     } catch (e) {
       debugPrint('Pedidos: excluir falhou: $e');
@@ -686,6 +724,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   onChamarEntregador: () => _chamarEntregador(row),
                                   onAtualizarEntrega: () => _atualizarEntrega(row),
                                   onEnviarLink: () => _enviarLink(row),
+                                  onComprovantes: () => _abrirComprovantes(row),
+                                  comprovantes: _comprovantes[row['pedidoid']] ?? 0,
                                   nfceAtivo: _nfceAtivo,
                                 );
                               },
@@ -715,6 +755,8 @@ class _PedidoCard extends StatelessWidget {
     required this.onChamarEntregador,
     required this.onAtualizarEntrega,
     required this.onEnviarLink,
+    required this.onComprovantes,
+    this.comprovantes = 0,
     this.nfceAtivo = false,
   });
 
@@ -732,6 +774,10 @@ class _PedidoCard extends StatelessWidget {
   final VoidCallback onChamarEntregador;
   final VoidCallback onAtualizarEntrega;
   final VoidCallback onEnviarLink;
+  final VoidCallback onComprovantes;
+
+  /// Quantos comprovantes de pagamento o pedido tem.
+  final int comprovantes;
   final bool nfceAtivo;
 
   @override
@@ -809,6 +855,9 @@ class _PedidoCard extends StatelessWidget {
         ),
     ];
     final registro = <Widget>[
+      // Comprovante: pedido pago (ou que já tem algum carregado).
+      if (PedidoCodigos.foiPago(status, statusAntes) || comprovantes > 0)
+        AppActionIconButton.comprovante(quantidade: comprovantes, onPressed: onComprovantes),
       // Comanda de embalagem (menos no cancelado).
       if (status != PedidoCodigos.statusCancelado && id is num)
         AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, id.toInt())),
@@ -842,6 +891,12 @@ class _PedidoCard extends StatelessWidget {
             '${appEntrega.nome}: ${appEntrega.statusLabel(entregaStatus)}',
             if (entregaValor != null) 'custo ${formatPtBrCurrency(entregaValor)}',
           ].join(' • '),
+        ),
+      if (comprovantes > 0)
+        _Chip(
+          icon: Icons.task_rounded,
+          texto: comprovantes == 1 ? 'Comprovante de pagamento carregado' : '$comprovantes comprovantes de pagamento carregados',
+          maxLinhas: 2,
         ),
     ];
     final chipTotal = _Chip(icon: Icons.payments_rounded, texto: 'Total ${formatPtBrCurrency(totalPedido)}', forte: true, total: true);
@@ -995,7 +1050,7 @@ class _PedidoCard extends StatelessWidget {
 
 /// Etiqueta de uma linha do card do pedido (entrega, valor).
 class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.texto, this.forte = false, this.total = false});
+  const _Chip({required this.icon, required this.texto, this.forte = false, this.total = false, this.maxLinhas = 1});
 
   final IconData icon;
   final String texto;
@@ -1003,6 +1058,9 @@ class _Chip extends StatelessWidget {
 
   /// Total do pedido: borda padrão dos totais calculados do app.
   final bool total;
+
+  /// Textos longos quebram a linha no celular em vez de cortar.
+  final int maxLinhas;
 
   @override
   Widget build(BuildContext context) {
@@ -1025,7 +1083,7 @@ class _Chip extends StatelessWidget {
           Flexible(
             child: Text(
               texto,
-              maxLines: 1,
+              maxLines: maxLinhas,
               overflow: TextOverflow.ellipsis,
               style: t.bodySmall?.copyWith(
                 color: forte ? cs.onSurface : cs.onSurfaceVariant,
