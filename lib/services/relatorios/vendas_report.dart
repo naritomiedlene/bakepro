@@ -148,6 +148,12 @@ class VendasGrupo {
 /// Faturamento do período. Entram os pedidos pagos (aguardando embalar,
 /// aguardando despachar e despachados); os demais são só informados à parte.
 class FaturamentoDados {
+  FaturamentoDados({required this.comLucro});
+
+  /// Com líquido, custos e lucro (só para administradores). Sem isto, as taxas
+  /// nem são consultadas, e a tela e o PDF mostram só o bruto.
+  final bool comLucro;
+
   final VendasGrupo total = VendasGrupo('Total');
   final VendasGrupo aguardandoPagamento = VendasGrupo('Aguardando pagamento');
   final VendasGrupo cancelados = VendasGrupo('Cancelados');
@@ -234,8 +240,9 @@ class DocesVendidosDados {
 
 /// Relatórios de vendas por período: "Faturamento" e "Doces vendidos".
 class VendasReport {
-  static const notaFaturamento = 'Entram os pedidos já pagos (aguardando embalar, aguardando despachar e despachados). '
-      'Bruto: kits + frete cobrado do cliente. Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
+  static const notaBruto = 'Entram os pedidos já pagos (aguardando embalar, aguardando despachar e despachados). '
+      'Bruto: kits + frete cobrado do cliente.';
+  static const notaFaturamento = '$notaBruto Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
       'taxa de PIX ou cartão e, quando há entrega, o motoboy: o valor cobrado pelo app de entrega ou, sem ele, a taxa motoboy '
       'sobre os kits. Imposto, PIX, cartão e motoboy usam as taxas cadastradas hoje. Não desconta os custos.';
   static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. Lucro: líquido menos custo de produção '
@@ -427,8 +434,9 @@ class VendasReport {
     return lista;
   }
 
-  static Future<FaturamentoDados> carregarFaturamento(VendasFiltro f, int? empresaId) async {
-    final taxas = await _taxas(empresaId);
+  /// [comLucro]: calcula também o líquido e permite ver custos e lucro.
+  static Future<FaturamentoDados> carregarFaturamento(VendasFiltro f, int? empresaId, {required bool comLucro}) async {
+    final taxas = comLucro ? await _taxas(empresaId) : const <int, Map<String, dynamic>>{};
     final rows = await _pedidos(
       f,
       empresaId,
@@ -436,7 +444,7 @@ class VendasReport {
       '${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), pedidokit(kitid,quantidade,precounitario,kit:kitid(nome)), '
       'empresadelivery:empresadeliveryid(taxadelivery,delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
     );
-    final d = FaturamentoDados()..porMes = f.ate.difference(f.de).inDays > 62;
+    final d = FaturamentoDados(comLucro: comLucro)..porMes = f.ate.difference(f.de).inDays > 62;
     final datas = <String, VendasGrupo>{};
     final canais = <String, VendasGrupo>{};
     final pagamentos = <String, VendasGrupo>{};
@@ -458,7 +466,7 @@ class VendasReport {
         ..frete = frete
         ..kits = kitsDoPedido
         ..empresaId = (r['empresaid'] as num?)?.toInt()
-        ..descontos = _descontos(r, taxas[(r['empresaid'] as num?)?.toInt()], kits, kits + frete);
+        ..descontos = comLucro ? _descontos(r, taxas[(r['empresaid'] as num?)?.toInt()], kits, kits + frete) : null;
       final status = pedido.status;
       if (status == PedidoCodigos.statusAguardandoPagamento) d.aguardandoPagamento.somar(pedido, kits, frete);
       if (status == PedidoCodigos.statusCancelado) d.cancelados.somar(pedido, kits, frete);
@@ -594,11 +602,12 @@ class VendasReport {
     required FaturamentoDados dados,
   }) {
     final total = dados.total;
+    final comLucro = dados.comLucro;
     List<pw.Widget> secao(String titulo, String coluna, List<VendasGrupo> grupos) => [
           RelatorioPdfBase.tituloGrupo(titulo),
           RelatorioPdfBase.tabela(
-            headers: [coluna, 'Pedidos', 'Kits', 'Frete', 'Bruto', 'Líquido', '%'],
-            larguras: const {0: pw.FlexColumnWidth(2), 1: pw.FlexColumnWidth(0.8), 6: pw.FlexColumnWidth(0.7)},
+            headers: [coluna, 'Pedidos', 'Kits', 'Frete', 'Bruto', if (comLucro) 'Líquido', '%'],
+            larguras: {0: const pw.FlexColumnWidth(2), 1: const pw.FlexColumnWidth(0.8), (comLucro ? 6 : 5): const pw.FlexColumnWidth(0.7)},
             linhasDestaque: {grupos.length},
             data: [
               for (final g in [...grupos, total])
@@ -608,7 +617,7 @@ class VendasReport {
                   formatPtBrCurrency(g.kits),
                   formatPtBrCurrency(g.frete),
                   formatPtBrCurrency(g.total),
-                  valorOuTraco(g.liquido),
+                  if (comLucro) valorOuTraco(g.liquido),
                   percentual(g.total, total.total),
                 ],
             ],
@@ -624,7 +633,7 @@ class VendasReport {
           _vazio()
         else ...[
           pw.Text(
-            'Bruto: ${formatPtBrCurrency(total.total)}   |   Líquido: ${valorOuTraco(total.liquido)}',
+            'Bruto: ${formatPtBrCurrency(total.total)}${comLucro ? '   |   Líquido: ${valorOuTraco(total.liquido)}' : ''}',
             style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 2),
@@ -638,8 +647,8 @@ class VendasReport {
         ],
         for (final g in [dados.aguardandoPagamento, dados.cancelados])
           if (g.pedidos > 0) _nota('${g.rotulo} (fora do total): ${g.pedidos} pedido(s), ${formatPtBrCurrency(g.total)}.'),
-        if (total.liquido == null) _nota(notaSemLiquido),
-        _nota(notaFaturamento),
+        if (comLucro && total.liquido == null) _nota(notaSemLiquido),
+        _nota(comLucro ? notaFaturamento : notaBruto),
       ],
     );
   }

@@ -87,14 +87,17 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   Future<void> _carregar({bool silencioso = false}) async {
     if (!mounted) return;
     final consulta = ++_consulta;
-    final empresaId = context.read<AppSessionController>().empresaId;
+    final session = context.read<AppSessionController>();
+    final empresaId = session.empresaId;
+    // Líquido, custos e lucro: só para administradores.
+    final comLucro = session.isAdminEmpresa;
     final filtro = _filtro;
     setState(() {
       _carregando = !silencioso;
       _erro = null;
     });
     try {
-      final f = _ehFaturamento ? await VendasReport.carregarFaturamento(filtro, empresaId) : null;
+      final f = _ehFaturamento ? await VendasReport.carregarFaturamento(filtro, empresaId, comLucro: comLucro) : null;
       final d = _ehFaturamento ? null : await VendasReport.carregarDoces(filtro, empresaId);
       if (!mounted || consulta != _consulta) return;
       setState(() {
@@ -217,6 +220,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   List<_LinhaPedido> _pedidosDoGrupo(VendasGrupo g) =>
       [for (final (p, v) in g.lista) _LinhaPedido(p, formatPtBrCurrency(v), expande: true)];
 
+  /// Para administradores: com descontos, líquido, custos e lucro.
   List<_LinhaPedido> _pedidosComLiquido(FaturamentoDados d, VendasGrupo g) => [
         for (final (p, v) in g.lista)
           _LinhaPedido(
@@ -232,13 +236,14 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       [for (final e in i.porPedido.entries) _LinhaPedido(e.key, VendasReport.qtd(e.value))];
 
   List<Widget> _corpoFaturamento(FaturamentoDados d) {
+    final comLucro = d.comLucro;
     final total = d.total;
     _Linha linha(VendasGrupo g) => _Linha(
           g.rotulo,
           '${_pedidos(g.pedidos)} • ${VendasReport.percentual(g.total, total.total)}',
           formatPtBrCurrency(g.total),
-          _pedidosComLiquido(d, g),
-          liquido: VendasReport.valorOuTraco(g.liquido),
+          comLucro ? _pedidosComLiquido(d, g) : _pedidosDoGrupo(g),
+          liquido: comLucro ? VendasReport.valorOuTraco(g.liquido) : null,
         );
     final liquido = total.liquido;
     final aguardando = d.aguardandoPagamento;
@@ -248,14 +253,16 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       else ...[
         _Resumo([
           ('Faturamento Bruto', formatPtBrCurrency(total.total)),
-          ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
-          ('Taxas descontadas', VendasReport.valorOuTraco(liquido == null ? null : total.total - liquido)),
+          if (comLucro) ...[
+            ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
+            ('Taxas descontadas', VendasReport.valorOuTraco(liquido == null ? null : total.total - liquido)),
+          ],
           ('Pedidos', '${total.pedidos}'),
           ('Ticket médio', formatPtBrCurrency(d.ticketMedio)),
           ('Kits', formatPtBrCurrency(total.kits)),
           ('Frete', formatPtBrCurrency(total.frete)),
-        ], destaques: 2),
-        if (liquido == null) const _Nota(VendasReport.notaSemLiquido),
+        ], destaques: comLucro ? 2 : 1),
+        if (comLucro && liquido == null) const _Nota(VendasReport.notaSemLiquido),
         _Secao('Por canal de venda', [for (final g in d.porCanal) linha(g)], onAbrir: _abrirPedido),
         _Secao('Por forma de pagamento', [for (final g in d.porPagamento) linha(g)], onAbrir: _abrirPedido),
         _Secao(d.porMes ? 'Por mês' : 'Por dia', [for (final g in d.porData) linha(g)], onAbrir: _abrirPedido),
@@ -267,8 +274,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
               aguardando.rotulo,
               _pedidos(aguardando.pedidos),
               formatPtBrCurrency(aguardando.total),
-              _pedidosComLiquido(d, aguardando),
-              liquido: VendasReport.valorOuTraco(aguardando.liquido),
+              comLucro ? _pedidosComLiquido(d, aguardando) : _pedidosDoGrupo(aguardando),
+              liquido: comLucro ? VendasReport.valorOuTraco(aguardando.liquido) : null,
             ),
           if (d.cancelados.pedidos > 0)
             _Linha(
@@ -279,9 +286,9 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
             ),
         ], onAbrir: _abrirPedido),
       // Nos pagos, o aviso já aparece no alto.
-      if (liquido != null && aguardando.liquido == null) const _Nota(VendasReport.notaSemLiquido),
-      const _Nota(VendasReport.notaFaturamento),
-      if (total.pedidos + aguardando.pedidos > 0) const _Nota(VendasReport.notaLucro),
+      if (comLucro && liquido != null && aguardando.liquido == null) const _Nota(VendasReport.notaSemLiquido),
+      _Nota(comLucro ? VendasReport.notaFaturamento : VendasReport.notaBruto),
+      if (comLucro && total.pedidos + aguardando.pedidos > 0) const _Nota(VendasReport.notaLucro),
     ];
   }
 
