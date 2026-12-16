@@ -39,7 +39,29 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
   auth: { persistSession: false },
 });
 
-class Falha extends Error {}
+class Falha extends Error {
+  /** Código do erro no Lalamove (ERR_...), quando houver. */
+  constructor(mensagem: string, codigo = "") {
+    super(mensagem);
+    this.codigo = codigo;
+  }
+  codigo: string;
+}
+
+/** Erros mais comuns da API, em português. */
+const ERROS: Record<string, string> = {
+  ERR_INSUFFICIENT_CREDIT: "saldo insuficiente na carteira. Recarregue no portal do Lalamove.",
+  ERR_OUT_OF_SERVICE_AREA: "endereço fora da área atendida.",
+  ERR_INVALID_SERVICE_TYPE: "tipo de veículo não disponível.",
+  ERR_INVALID_PHONE_NUMBER: "telefone inválido. Confira o celular (com DDD) da empresa e do cliente.",
+  ERR_INVALID_SCHEDULE_TIME: "data/hora da entrega não aceita (até 30 dias à frente).",
+  ERR_INVALID_MARKET: "mercado inválido. Confira o segredo LALAMOVE_MERCADO (BR).",
+  ERR_INVALID_QUOTATION_ID: "a cotação expirou. Tente de novo.",
+  ERR_REVERSE_GEOCODE_FAILURE: "endereço não localizado no mapa.",
+  ERR_CANCELLATION_FORBIDDEN: "não dá mais para cancelar (o entregador aceitou há mais de 5 minutos). Fale com o suporte do Lalamove.",
+  ERR_ORDER_NOT_FOUND: "entrega não encontrada.",
+  ERR_RATE_LIMIT_EXCEEDED: "muitas chamadas seguidas. Aguarde um minuto e tente de novo.",
+};
 
 function responder(corpo: unknown): Response {
   return new Response(JSON.stringify(corpo), { headers: { ...CORS, "Content-Type": "application/json" } });
@@ -62,6 +84,11 @@ async function assinar(texto: string): Promise<string> {
 /** Chamada assinada (HMAC-SHA256) à API v3. Lança Falha com a mensagem do Lalamove. */
 async function lalamove(metodo: string, caminho: string, dados?: unknown): Promise<any> {
   if (!API_KEY || !API_SECRET) throw new Falha("Chaves do Lalamove não configuradas na função (LALAMOVE_API_KEY / LALAMOVE_API_SECRET).");
+  if ((PRODUCAO && API_KEY.startsWith("pk_test")) || (!PRODUCAO && API_KEY.startsWith("pk_prod"))) {
+    throw new Falha(
+      `A chave do Lalamove não combina com o ambiente "${PRODUCAO ? "producao" : "sandbox"}". Confira os segredos LALAMOVE_API_KEY e LALAMOVE_AMBIENTE.`,
+    );
+  }
   const corpo = dados === undefined ? "" : JSON.stringify({ data: dados });
   const tempo = Date.now().toString();
   const assinatura = await assinar(`${tempo}\r\n${metodo}\r\n${caminho}\r\n\r\n${corpo}`);
@@ -84,10 +111,14 @@ async function lalamove(metodo: string, caminho: string, dados?: unknown): Promi
     json = null;
   }
   if (!resp.ok) {
+    // A API responde { errors: [{ id, message, detail }] } ou só { message: "ERR_..." }.
     const e = json?.errors?.[0];
-    const msg = e ? [e.message, e.detail].filter(Boolean).join(" — ") : `HTTP ${resp.status}`;
+    const codigo = `${e?.id ?? json?.message ?? ""}`;
+    const original = e ? [e.message, e.detail].filter(Boolean).join(" — ") : codigo;
+    const msg = ERROS[codigo] ??
+      (resp.status === 401 ? "chave ou segredo recusado. Confira LALAMOVE_API_KEY e LALAMOVE_API_SECRET." : original || `HTTP ${resp.status}`);
     console.error(`Lalamove ${metodo} ${caminho} -> ${resp.status}: ${texto}`);
-    throw new Falha(`Lalamove: ${msg}`);
+    throw new Falha(`Lalamove: ${msg}`, codigo);
   }
   return json?.data ?? json;
 }
@@ -163,7 +194,15 @@ async function cotacao(servico: string, paradas: Parada[], agendadoPara?: string
     stops: paradas.map((p) => ({ coordinates: { lat: p.lat, lng: p.lng }, address: p.endereco })),
   };
   if (agendadoPara) dados.scheduleAt = agendadoPara;
-  return await lalamove("POST", "/v3/quotations", dados);
+  try {
+    return await lalamove("POST", "/v3/quotations", dados);
+  } catch (e) {
+    if (!(e instanceof Falha) || e.codigo !== "ERR_INVALID_SERVICE_TYPE") throw e;
+    // Mostra os tipos que existem no mercado, para acertar LALAMOVE_SERVICOS.
+    const cidades = await lalamove("GET", "/v3/cities").catch(() => []);
+    const tipos = [...new Set((Array.isArray(cidades) ? cidades : []).flatMap((c: any) => (c.services ?? []).map((x: any) => x.key)))];
+    throw new Falha(`${e.message}${tipos.length ? ` Tipos disponíveis: ${tipos.join(", ")}.` : ""}`, e.codigo);
+  }
 }
 
 function resumoCotacao(servico: string, q: any) {
@@ -272,7 +311,16 @@ async function acaoChamar(b: any) {
     entregalink: ordem.shareLink ?? null,
   };
   const { error } = await db.from("pedido").update(dados).eq("pedidoid", p.pedidoid);
-  if (error) console.error("Falha ao gravar a entrega no pedido:", error);
+  if (error) {
+    // Sem o número no pedido a corrida ficaria cobrada e invisível no app: desfaz.
+    console.error(`Falha ao gravar a entrega ${ordem.orderId} no pedido ${p.pedidoid}:`, error);
+    try {
+      await lalamove("DELETE", `/v3/orders/${encodeURIComponent(`${ordem.orderId}`)}`);
+    } catch {
+      throw new Falha(`A entrega nº ${ordem.orderId} foi criada no Lalamove, mas não foi gravada no pedido nem cancelada. Cancele no portal do Lalamove antes de chamar de novo.`);
+    }
+    throw new Falha("Não foi possível gravar a entrega no pedido; ela foi cancelada no Lalamove. Tente de novo.");
+  }
   return { ok: true, ...dados };
 }
 

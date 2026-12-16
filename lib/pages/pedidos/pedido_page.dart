@@ -120,6 +120,9 @@ class _PedidoPageState extends State<PedidoPage> {
 
   /// Tipo de veículo da cotação do app usada no frete (ex.: LALAGO, UBER).
   String? _entregaServico;
+
+  /// Veículo gravado no pedido (para apagar no banco se a cotação foi limpa).
+  String? _entregaServicoSalvo;
   num? _taxaGravada;
 
   /// Percentuais de `empresasetup` que entram no preço dos kits (imposto,
@@ -388,6 +391,7 @@ class _PedidoPageState extends State<PedidoPage> {
         _empresaDeliveryId = (pedido['empresadeliveryid'] as num?)?.toInt();
         _entregaRapidaId = (pedido['entregarapidaid'] as num?)?.toInt();
         _entregaServico = pedido['entregaservico']?.toString();
+        _entregaServicoSalvo = _entregaServico;
         _empresaDeliveryGravado = _empresaDeliveryId;
         _taxaGravada = parsePtBrNumber(pedido['taxadelivery']);
         _dataEntrega = lerDataHora(pedido['dataentrega']);
@@ -692,10 +696,37 @@ class _PedidoPageState extends State<PedidoPage> {
     return null;
   }
 
+  /// Troca o endereço de entrega. Se já havia outro, o frete e a empresa de
+  /// entrega eram dele: limpa tudo, como se fosse cotar pela primeira vez.
+  /// Pago (edição parcial): frete e empresa estão travados e ficam como estão.
+  void _trocarEndereco(int? id) {
+    if (id == _enderecoId) return;
+    final limpar = _enderecoId != null && !_edicaoParcial;
+    final tinha = _frete.text.trim().isNotEmpty || _entregaServico != null || _entregaRapidaId != null;
+    setState(() {
+      _enderecoId = id;
+      if (limpar) {
+        _frete.clear();
+        _entregaServico = null;
+        _entregaRapidaId = null;
+      }
+      _erro = null;
+    });
+    if (!limpar || !tinha) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(_entregadorApp
+            ? 'Endereço alterado: escolha a empresa de entrega e cote o frete de novo.'
+            : 'Endereço alterado: informe o frete de novo.'),
+      ));
+  }
+
   void _setCliente(int? id) {
+    if (id == _clienteId) return;
+    _trocarEndereco(null);
     setState(() {
       _clienteId = id;
-      _enderecoId = null;
       _erro = null;
     });
     _carregarEnderecos().then((_) {
@@ -711,10 +742,12 @@ class _PedidoPageState extends State<PedidoPage> {
   List<Map<String, dynamic>> get _enderecosAtivos =>
       _enderecos.where((e) => e['status']?.toString().toUpperCase() != 'I' || (e['clienteenderecoid'] as num?)?.toInt() == _enderecoId).toList();
 
-  Future<void> _novoEndereco() async {
+  /// Cadastra um endereço do cliente sem sair do pedido e já o seleciona.
+  /// Devolve o id criado (null = cancelado).
+  Future<int?> _novoEndereco() async {
     final clienteId = _clienteId;
     final empresaId = _empresaId;
-    if (clienteId == null || empresaId == null) return;
+    if (clienteId == null || empresaId == null) return null;
     final antes = _enderecos.map((e) => (e['clienteenderecoid'] as num).toInt()).toSet();
     final nome = (_clientes.where((c) => (c['clienteid'] as num?)?.toInt() == clienteId).firstOrNull?['nome'] ?? '').toString();
     final ok = await showModalBottomSheet<bool>(
@@ -724,13 +757,14 @@ class _PedidoPageState extends State<PedidoPage> {
       backgroundColor: Colors.transparent,
       builder: (context) => ClienteEnderecoSheet(clienteId: clienteId, empresaId: empresaId, clienteNome: nome),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !mounted) return null;
     await _carregarEnderecos();
     final novo = _enderecos
         .map((e) => (e['clienteenderecoid'] as num).toInt())
         .where((id) => !antes.contains(id))
         .fold<int?>(null, (a, b) => a == null || b > a ? b : a);
-    if (novo != null && mounted) setState(() => _enderecoId = novo);
+    if (novo != null && mounted) _trocarEndereco(novo);
+    return novo;
   }
 
   Future<void> _adicionarKit() async {
@@ -743,10 +777,10 @@ class _PedidoPageState extends State<PedidoPage> {
       setState(() => _erro = 'Escolha o aplicativo antes de adicionar kits.');
       return;
     }
-    // Escolhe classificação e kit numa janela; a linha já entra com o kit
+    // Escolhe classificação, kit e quantidade numa janela; a linha já entra com o kit
     // (antes entrava em branco no fim da lista e era preciso rolar até ela).
     final semClassificacao = _kitsAtivos.any((id) => _kitClassificacao[id] == null);
-    final escolha = await showDialog<({int classificacao, int kitId})>(
+    final escolha = await showDialog<({int classificacao, int kitId, int quantidade})>(
       context: context,
       builder: (_) => _AdicionarKitDialog(
         classificacoes: [
@@ -763,7 +797,7 @@ class _PedidoPageState extends State<PedidoPage> {
       ),
     );
     if (escolha == null || !mounted) return;
-    final item = _ItemPedido();
+    final item = _ItemPedido(quantidade: '${escolha.quantidade}');
     setState(() {
       _filtroClassificacao = escolha.classificacao;
       _itens.add(item);
@@ -956,8 +990,9 @@ class _PedidoPageState extends State<PedidoPage> {
         'dataenvio': dataEnvio == null ? null : gravarDataHora(dataEnvio),
         'observacao': obs.isEmpty ? null : obs,
       };
-      // Veículo da cotação do app (só grava quando houve cotação do mesmo app).
-      if (_entregaServico != null) {
+      // Veículo da cotação do app (só grava quando houve cotação do mesmo app,
+      // ou para apagar a gravada quando o endereço mudou).
+      if (_entregaServico != null || _entregaServicoSalvo != null) {
         final app = _appEntrega;
         data['entregaservico'] = comApp && app != null && app.servicos.contains(_entregaServico) ? _entregaServico : null;
       }
@@ -1490,7 +1525,14 @@ class _PedidoPageState extends State<PedidoPage> {
         children.addAll([
           Text('Este cliente não tem endereço de entrega cadastrado.', style: t.bodyMedium?.copyWith(color: cs.error)),
           const SizedBox(height: AppSpacing.sm),
-          Align(alignment: Alignment.centerLeft, child: novoEndereco),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: _salvando ? null : _novoEndereco,
+              icon: const Icon(Icons.add_location_alt_rounded),
+              label: const Text('Cadastrar endereço'),
+            ),
+          ),
         ]);
       } else {
         children.addAll([
@@ -1505,12 +1547,11 @@ class _PedidoPageState extends State<PedidoPage> {
                 value: _enderecoId,
                 onChanged: _salvando
                     ? null
-                    : (v) => setState(() {
-                          _enderecoId = v;
-                          _erro = null;
-                        }),
+                    : _trocarEndereco,
                 decoration: const InputDecoration(labelText: 'Endereço de entrega *'),
                 hint: 'Selecione o endereço',
+                createLabel: 'Cadastrar endereço',
+                onCreate: (_) => _novoEndereco(),
               ),
               'O endereço não pode ser alterado (o entregador já foi chamado para ele)',
             ),
@@ -1531,12 +1572,15 @@ class _PedidoPageState extends State<PedidoPage> {
             const SizedBox(height: AppSpacing.sm),
             _detalheEndereco(context, endereco),
           ],
+          // Entregador já chamado: o endereço não muda mais.
+          if (!_entregaJaChamada) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Align(alignment: Alignment.centerLeft, child: novoEndereco),
+          ],
           if (_appEntrega != null) ...[
             const SizedBox(height: AppSpacing.sm),
             _travado(_cotacaoApp(context, _appEntrega!), 'O frete não pode ser alterado'),
           ],
-          const SizedBox(height: AppSpacing.sm),
-          Align(alignment: Alignment.centerLeft, child: novoEndereco),
         ]);
       }
     }
@@ -1783,6 +1827,10 @@ class _PedidoPageState extends State<PedidoPage> {
         _erro = null;
       }),
     );
+    // Total do kit (quantidade × preço unitário), só leitura, em destaque.
+    final estiloTotal = t.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: cs.primary);
+    final conta = '${_formatarQtd(item.qtd)} × ${formatPtBrCurrency(item.valor)}';
+    final lixeira = AppActionIconButton.delete(onPressed: _salvando ? null : () => _removerKit(item));
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -1811,16 +1859,48 @@ class _PedidoPageState extends State<PedidoPage> {
                             Expanded(child: preco),
                           ],
                         ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  text: '$conta = ',
+                                  style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                                  children: [TextSpan(text: formatPtBrCurrency(item.subtotal), style: estiloTotal)],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            lixeira,
+                          ],
+                        ),
                       ],
                     )
                   : Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 4, child: kit),
+                        Expanded(flex: 3, child: kit),
                         const SizedBox(width: AppSpacing.sm),
                         SizedBox(width: 90, child: qtd),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(flex: 2, child: preco),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          flex: 2,
+                          child: Tooltip(
+                            message: '$conta = ${formatPtBrCurrency(item.subtotal)}',
+                            child: InputDecorator(
+                              decoration: const InputDecoration(
+                                labelText: 'Total do kit',
+                                floatingLabelBehavior: FloatingLabelBehavior.always,
+                              ),
+                              child: Text(formatPtBrCurrency(item.subtotal), maxLines: 1, overflow: TextOverflow.ellipsis, style: estiloTotal),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        lixeira,
                       ],
                     ),
               if (classificacao != null && classificacao.isNotEmpty) ...[
@@ -1855,18 +1935,6 @@ class _PedidoPageState extends State<PedidoPage> {
                   ],
                 ),
               ],
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Subtotal: ${formatPtBrCurrency(item.subtotal)}',
-                      style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  AppActionIconButton.delete(onPressed: _salvando ? null : () => _removerKit(item)),
-                ],
-              ),
             ],
           ),
         ),
@@ -2371,8 +2439,9 @@ class _CotacaoEntregaSheet extends StatelessWidget {
   }
 }
 
-/// Janela do botão "Adicionar" do card Kits: escolhe a classificação (filtro)
-/// e o kit. Devolve `(classificacao:, kitId:)` ou null se cancelar.
+/// Janela do botão "Adicionar" do card Kits: escolhe a classificação (filtro),
+/// o kit e a quantidade. Devolve `(classificacao:, kitId:, quantidade:)` ou
+/// null se cancelar.
 class _AdicionarKitDialog extends StatefulWidget {
   const _AdicionarKitDialog({
     required this.classificacoes,
@@ -2393,11 +2462,28 @@ class _AdicionarKitDialogState extends State<_AdicionarKitDialog> {
       ? widget.classificacaoInicial
       : widget.classificacoes.first.value;
   int? _kitId;
+  final _quantidade = TextEditingController(text: '1');
+
+  int get _qtd => int.tryParse(_quantidade.text) ?? 0;
+
+  @override
+  void dispose() {
+    _quantidade.dispose();
+    super.dispose();
+  }
+
+  void _mudarQtd(int delta) {
+    final nova = (_qtd + delta).clamp(1, 9999);
+    setState(() => _quantidade.value = TextEditingValue(
+          text: '$nova',
+          selection: TextSelection.collapsed(offset: '$nova'.length),
+        ));
+  }
 
   void _confirmar() {
     final kit = _kitId;
-    if (kit == null) return;
-    Navigator.of(context).pop((classificacao: _classificacao, kitId: kit));
+    if (kit == null || _qtd < 1) return;
+    Navigator.of(context).pop((classificacao: _classificacao, kitId: kit, quantidade: _qtd));
   }
 
   @override
@@ -2442,8 +2528,41 @@ class _AdicionarKitDialogState extends State<_AdicionarKitDialog> {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                '${kits.length} ${kits.length == 1 ? 'kit' : 'kits'} para escolher. A quantidade e o preço podem ser ajustados na linha do pedido.',
+                '${kits.length} ${kits.length == 1 ? 'kit' : 'kits'} para escolher.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  IconButton.filledTonal(
+                    tooltip: 'Diminuir',
+                    onPressed: _qtd > 1 ? () => _mudarQtd(-1) : null,
+                    icon: const Icon(Icons.remove_rounded),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      controller: _quantidade,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+                      decoration: InputDecoration(
+                        labelText: 'Quantidade *',
+                        errorText: _qtd < 1 ? 'Mínimo 1' : null,
+                      ),
+                      onTap: () => _quantidade.selection = TextSelection(baseOffset: 0, extentOffset: _quantidade.text.length),
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _confirmar(),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  IconButton.filledTonal(
+                    tooltip: 'Aumentar',
+                    onPressed: _qtd < 9999 ? () => _mudarQtd(1) : null,
+                    icon: const Icon(Icons.add_rounded),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2452,7 +2571,7 @@ class _AdicionarKitDialogState extends State<_AdicionarKitDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
         FilledButton.icon(
-          onPressed: _kitId == null ? null : _confirmar,
+          onPressed: _kitId == null || _qtd < 1 ? null : _confirmar,
           icon: const Icon(Icons.add_rounded),
           label: const Text('Adicionar'),
         ),

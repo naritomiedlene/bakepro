@@ -530,6 +530,15 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final cs = Theme.of(context).colorScheme;
     final id = row['pedidoid'];
     if (id is! num) return;
+    // Entregador já chamado no app: excluir deixaria a corrida valendo (e
+    // cobrada) sem registro. O cancelamento do pedido cancela a entrega junto.
+    final appEntrega = _appEntrega(row);
+    if (appEntrega != null && appEntrega.ativa(row['entregastatus']?.toString())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('O pedido nº ${id.toInt()} tem entrega em andamento no ${appEntrega.nome}. Cancele o pedido em vez de excluir.')),
+      );
+      return;
+    }
     final cliente = nomeClienteDoPedido(row);
     final tipo = row['tipopedido']?.toString();
     final ok = await showModalBottomSheet<bool>(

@@ -45,6 +45,12 @@ As chaves ficam só aqui — não precisam ir para o chat nem para o código.
 No BakePro, num pedido "Entregador de app" com a empresa de entrega **Lalamove** e um
 endereço do cliente, use **Cotar Lalamove**. No sandbox os valores são fictícios.
 
+Se a mensagem disser "tipo de veículo não disponível", ela lista os tipos aceitos:
+ajuste `LALAMOVE_SERVICOS` com eles.
+
+O webhook do portal do Lalamove pode ficar em branco: o app consulta a situação
+da entrega pelo botão de atualizar do pedido.
+
 Se aparecer erro, veja Edge Functions > `lalamove` > **Logs**.
 
 ## Para ir para a conta real
