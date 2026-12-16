@@ -28,12 +28,17 @@ class ClienteEnderecoSheet extends StatefulWidget {
     required this.empresaId,
     required this.clienteNome,
     this.initialRow,
+    this.sobreOutraTela = false,
   });
 
   final int clienteId;
   final int empresaId;
   final String clienteNome;
   final Map<String, dynamic>? initialRow;
+
+  /// Aberto por cima de outro formulário (ex.: pedido): borda em destaque,
+  /// como nos cadastros abertos de dentro de outro.
+  final bool sobreOutraTela;
 
   @override
   State<ClienteEnderecoSheet> createState() => _ClienteEnderecoSheetState();
@@ -698,7 +703,9 @@ class _ClienteEnderecoSheetState extends State<ClienteEnderecoSheet> {
         decoration: BoxDecoration(
           color: cs.surface,
           borderRadius: BorderRadius.circular(AppRadius.xl),
-          border: Border.all(color: cs.outline.withValues(alpha: 0.16)),
+          border: widget.sobreOutraTela
+              ? Border.all(color: AppDestaque.cor(context), width: 1.5)
+              : Border.all(color: cs.outline.withValues(alpha: 0.16)),
         ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),

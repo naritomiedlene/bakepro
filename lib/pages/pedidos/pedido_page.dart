@@ -755,7 +755,7 @@ class _PedidoPageState extends State<PedidoPage> {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => ClienteEnderecoSheet(clienteId: clienteId, empresaId: empresaId, clienteNome: nome),
+      builder: (context) => ClienteEnderecoSheet(clienteId: clienteId, empresaId: empresaId, clienteNome: nome, sobreOutraTela: true),
     );
     if (ok != true || !mounted) return null;
     await _carregarEnderecos();
