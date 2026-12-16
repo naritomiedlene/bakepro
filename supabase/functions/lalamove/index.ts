@@ -245,6 +245,8 @@ function ehLalamove(p: any): boolean {
 
 /** Situações em que a entrega no Lalamove ainda está valendo. */
 const ATIVAS = ["ASSIGNING_DRIVER", "ON_GOING", "PICKED_UP"];
+/** Situações em que a entrega terminou (não mudam mais). */
+const FINAIS = ["COMPLETED", "CANCELED", "EXPIRED"];
 
 // ------------------------------------------------------------ Ações
 
@@ -328,8 +330,10 @@ async function acaoConsultar(b: any) {
   const p = await carregarPedido(Number(b.pedidoId));
   if (!p.codigoexterno || !p.entregastatus) throw new Falha("O pedido não tem entrega no Lalamove.");
   const o = await lalamove("GET", `/v3/orders/${encodeURIComponent(p.codigoexterno)}`);
+  // A consulta pode vir atrasada: não desfaz um fim já avisado pelo webhook.
+  const acabou = FINAIS.includes(`${p.entregastatus}`);
   const dados = {
-    entregastatus: o.status ?? p.entregastatus,
+    entregastatus: acabou ? p.entregastatus : o.status ?? p.entregastatus,
     entregalink: o.shareLink ?? p.entregalink,
     ...(o.priceBreakdown?.total ? { entregavalor: Number(o.priceBreakdown.total) } : {}),
   };

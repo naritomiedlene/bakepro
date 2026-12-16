@@ -48,8 +48,8 @@ endereço do cliente, use **Cotar Lalamove**. No sandbox os valores são fictíc
 Se a mensagem disser "tipo de veículo não disponível", ela lista os tipos aceitos:
 ajuste `LALAMOVE_SERVICOS` com eles.
 
-O webhook do portal do Lalamove pode ficar em branco: o app consulta a situação
-da entrega pelo botão de atualizar do pedido.
+A situação da entrega é atualizada pelo botão do pedido. Para ela mudar sozinha,
+publique também a função `lalamove-webhook` (veja o LEIA-ME dela).
 
 Se aparecer erro, veja Edge Functions > `lalamove` > **Logs**.
 

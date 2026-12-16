@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/count_badge.dart';
@@ -55,15 +57,22 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   /// Cupom fiscal ligado nas Configurações da empresa (mostra o botão).
   bool _nfceAtivo = false;
 
+  /// Confere de tempos em tempos se o aviso da empresa de entrega (webhook)
+  /// mudou algum pedido com entrega em andamento.
+  Timer? _timerEntregas;
+  bool _conferindoEntregas = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _timerEntregas = Timer.periodic(const Duration(seconds: 20), (_) => _conferirEntregas());
     pedidosAlterados.addListener(_onPedidosAlterados);
   }
 
   @override
   void dispose() {
+    _timerEntregas?.cancel();
     pedidosAlterados.removeListener(_onPedidosAlterados);
     _buscaCtrl.dispose();
     super.dispose();
@@ -71,6 +80,50 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
 
   void _onPedidosAlterados() {
     if (mounted) _load(silent: true);
+  }
+
+  /// Consulta leve no banco (não na empresa de entrega): só os pedidos com
+  /// entrega em andamento. Recarrega a lista se algum mudou.
+  Future<void> _conferirEntregas() async {
+    if (_conferindoEntregas || _loading || !mounted) return;
+    // Com diálogo ou outra tela por cima, espera a próxima vez.
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final ativos = <int, Map<String, dynamic>>{
+      for (final r in _rows)
+        if (r['pedidoid'] is num &&
+            r['status']?.toString() != PedidoCodigos.statusCancelado &&
+            (_appEntrega(r)?.ativa(r['entregastatus']?.toString()) ?? false))
+          (r['pedidoid'] as num).toInt(): r,
+    };
+    if (ativos.isEmpty) return;
+    _conferindoEntregas = true;
+    try {
+      final novos = await SupabaseConfig.client
+          .from('pedido')
+          .select('pedidoid,status,entregastatus,codigoexterno')
+          .inFilter('pedidoid', ativos.keys.toList());
+      if (!mounted) return;
+      final avisos = <String>[];
+      for (final n in novos) {
+        final id = (n['pedidoid'] as num).toInt();
+        // Linha atual da tela: pode ter sido recarregada durante a consulta.
+        final atual = _rows.where((x) => x['pedidoid'] == id).firstOrNull;
+        if (atual == null) continue;
+        final mudou = ['status', 'entregastatus', 'codigoexterno'].any((c) => '${n[c] ?? ''}' != '${atual[c] ?? ''}');
+        if (!mudou) continue;
+        final despachou = n['status'] != atual['status'] && n['status'] == PedidoCodigos.statusDespachado;
+        avisos.add('Pedido nº $id: ${_appEntrega(atual)?.statusLabel(n['entregastatus']?.toString()) ?? 'atualizado'}'
+            '${despachou ? ' (${PedidoCodigos.statusLabel(PedidoCodigos.statusDespachado)})' : ''}.');
+      }
+      if (avisos.isEmpty) return;
+      await _load(silent: true);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(avisos.join('\n')), duration: const Duration(seconds: 10)));
+    } catch (e) {
+      // Sem rede, por exemplo: tenta de novo na próxima vez, sem incomodar.
+      debugPrint('Pedidos: conferir entregas falhou: $e');
+    } finally {
+      _conferindoEntregas = false;
+    }
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -382,15 +435,23 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     if (id is! num || app == null) return;
     final gravado = (row['entregaservico']?.toString() ?? '').toUpperCase();
     var servico = app.servicos.contains(gravado) ? gravado : app.servicos.first;
+    // A chamada é sempre para agora: avisa se a entrega prevista ainda está longe.
+    final prevista = lerDataHora(row['dataentrega']);
+    final longe = prevista != null && prevista.isAfter(DateTime.now().add(const Duration(hours: 2)));
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
+          scrollable: true,
           title: Text('Chamar entregador ${app.nome}?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (longe) ...[
+                _AvisoEntregaLonge(prevista: prevista),
+                const SizedBox(height: AppSpacing.md),
+              ],
               Text(
                 switch (app) {
                   AppEntrega.lalamove => 'O Lalamove cota a entrega do pedido nº ${id.toInt()} agora e procura um entregador. '
@@ -418,7 +479,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
-            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Chamar')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(longe ? 'Chamar agora' : 'Chamar')),
           ],
         ),
       ),
@@ -893,14 +954,9 @@ class _PedidoCard extends StatelessWidget {
       // Valores: kits e frete cobrado (quando há entrega).
       _Chip(icon: Icons.card_giftcard_rounded, texto: 'Kits ${formatPtBrCurrency(totalKits)}'),
       if (comFrete) _Chip(icon: Icons.local_shipping_rounded, texto: 'Frete ${formatPtBrCurrency(frete)}'),
-      if (appEntrega != null && entregaStatus != null)
-        _Chip(
-          icon: Icons.delivery_dining_rounded,
-          texto: [
-            '${appEntrega.nome}: ${appEntrega.statusLabel(entregaStatus)}',
-            if (entregaValor != null) 'custo ${formatPtBrCurrency(entregaValor)}',
-          ].join(' • '),
-        ),
+      // A situação da entrega fica num selo abaixo do status do pedido.
+      if (appEntrega != null && entregaStatus != null && entregaValor != null)
+        _Chip(icon: Icons.delivery_dining_rounded, texto: 'Custo ${appEntrega.nome} ${formatPtBrCurrency(entregaValor)}'),
       if (comprovantes > 0)
         _Chip(
           icon: Icons.task_rounded,
@@ -924,6 +980,62 @@ class _PedidoCard extends StatelessWidget {
           )
         : null;
 
+    final nome = Text(
+      'Nº ${id is num ? id.toInt() : ''}${cliente.isEmpty ? '' : ' • $cliente'}',
+      style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
+    );
+    final seloStatus = _Selo(
+      icon: PedidoCodigos.statusIcon(status),
+      texto: PedidoCodigos.statusLabel(status),
+      cor: corStatus,
+      preenchimento: PedidoCodigos.statusPreenchimento(status),
+    );
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    // Situação da entrega no app integrado, logo abaixo do status do pedido:
+    // azul em andamento, verde entregue, vermelho quando não deu certo.
+    final Widget? seloEntrega = appEntrega != null && entregaStatus != null && entregaStatus.trim().isNotEmpty
+        ? _Selo(
+            icon: Icons.delivery_dining_rounded,
+            texto: appEntrega.statusLabel(entregaStatus),
+            cor: appEntrega.ativa(entregaStatus)
+                ? (escuro ? const Color(0xFF64B5F6) : const Color(0xFF1565C0))
+                : appEntrega.coletado(entregaStatus)
+                    ? PedidoCodigos.statusColor(context, PedidoCodigos.statusDespachado)
+                    : cs.error,
+          )
+        : null;
+    // Cancelado: em que status estava e se falta reembolsar.
+    final selosCancelado = <Widget>[
+      if (cancelado && statusAntes != null)
+        _Selo(
+          icon: PedidoCodigos.statusIcon(statusAntes),
+          texto: 'Estava em: ${PedidoCodigos.statusLabel(statusAntes)}',
+          cor: cs.onSurfaceVariant,
+        ),
+      if (reembolsoPendente)
+        _Selo(
+          icon: Icons.currency_exchange_rounded,
+          texto: 'Reembolso pendente',
+          cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
+        ),
+    ];
+    final qtdKits = _qtdKits(row);
+    final qtdKitsTexto = formatPtBrMoney(qtdKits).replaceFirst(RegExp(r',0+$'), '');
+    final dados = <Widget>[
+      if (dataPedido != null) ...[
+        const SizedBox(height: 2),
+        Text(
+          'Pedido em ${formatarDataHoraBr(dataPedido)}',
+          style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+      ],
+      const SizedBox(height: 2),
+      Text(
+        'Total de kits do pedido: ${qtdKits == 1 ? '1 kit' : '$qtdKitsTexto kits'}',
+        style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600),
+      ),
+    ];
+
     return InkWell(
       onTap: id is num ? () => onOpen(id.toInt()) : null,
       borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -942,56 +1054,43 @@ class _PedidoCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              'Nº ${id is num ? id.toInt() : ''}${cliente.isEmpty ? '' : ' • $cliente'}',
-                              style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
-                            ),
-                            _Selo(
-                              icon: PedidoCodigos.statusIcon(status),
-                              texto: PedidoCodigos.statusLabel(status),
-                              cor: corStatus,
-                              preenchimento: PedidoCodigos.statusPreenchimento(status),
-                            ),
-                            // Cancelado: em que status estava e se falta reembolsar.
-                            if (cancelado && statusAntes != null)
-                              _Selo(
-                                icon: PedidoCodigos.statusIcon(statusAntes),
-                                texto: 'Estava em: ${PedidoCodigos.statusLabel(statusAntes)}',
-                                cor: cs.onSurfaceVariant,
-                              ),
-                            if (reembolsoPendente)
-                              _Selo(
-                                icon: Icons.currency_exchange_rounded,
-                                texto: 'Reembolso pendente',
-                                cor: Theme.of(context).brightness == Brightness.dark
-                                    ? AppStatusColors.materiaisActionDark
-                                    : AppStatusColors.materiaisActionLight,
-                              ),
-                          ],
+                        LayoutBuilder(
+                          builder: (context, limites) {
+                            // Com espaço, os selos (status e entrega) ficam um embaixo
+                            // do outro, ao lado do nome e das datas.
+                            if (seloEntrega != null && !cancelado && limites.maxWidth >= 420) {
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Flexible(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [nome, ...dados],
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [seloStatus, const SizedBox(height: 4), seloEntrega],
+                                  ),
+                                ],
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: AppSpacing.sm,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [nome, seloStatus, ...selosCancelado],
+                                ),
+                                if (seloEntrega != null) ...[const SizedBox(height: 4), seloEntrega],
+                                ...dados,
+                              ],
+                            );
+                          },
                         ),
-                        if (dataPedido != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            'Pedido em ${formatarDataHoraBr(dataPedido)}',
-                            style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                        Builder(builder: (_) {
-                          final qtd = _qtdKits(row);
-                          final n = formatPtBrMoney(qtd).replaceFirst(RegExp(r',0+$'), '');
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              'Total de kits do pedido: ${qtd == 1 ? '1 kit' : '$n kits'}',
-                              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600),
-                            ),
-                          );
-                        }),
                         // Celular: etiquetas aqui, ao lado dos ícones, uma embaixo da outra.
                         if (estreito) ...[
                           const SizedBox(height: AppSpacing.xs),
@@ -1173,7 +1272,40 @@ class _Selo extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: corTexto),
           const SizedBox(width: 4),
-          Text(texto, style: t.labelSmall?.copyWith(color: corTexto, fontWeight: FontWeight.w700)),
+          Flexible(child: Text(texto, style: t.labelSmall?.copyWith(color: corTexto, fontWeight: FontWeight.w700))),
+        ],
+      ),
+    );
+  }
+}
+
+/// Aviso ao chamar o entregador quando a entrega prevista ainda está longe.
+class _AvisoEntregaLonge extends StatelessWidget {
+  const _AvisoEntregaLonge({required this.prevista});
+  final DateTime prevista;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return Container(
+      padding: AppSpacing.paddingMd,
+      decoration: BoxDecoration(
+        color: cs.errorContainer.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: cs.error.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.event_busy_rounded, color: cs.onErrorContainer),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              'A entrega está prevista para ${formatarDataHoraBr(prevista)}, mas o entregador será chamado para AGORA.',
+              style: t.bodyMedium?.copyWith(color: cs.onErrorContainer, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );
