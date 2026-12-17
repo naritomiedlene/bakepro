@@ -1952,7 +1952,8 @@ class _PedidoPageState extends State<PedidoPage> {
     final descontos = <({String rotulo, num valor})>[];
     void desconto(String nome, num? pct, num base) {
       if (pct == null || pct <= 0 || base <= 0) return;
-      descontos.add((rotulo: '$nome (${_pct(pct)})', valor: base * pct / 100));
+      // Em centavos: a soma das linhas bate com o total de taxas e imposto.
+      descontos.add((rotulo: '$nome (${_pct(pct)})', valor: (base * pct).round() / 100));
     }
 
     if (_isDelivery) {
@@ -1987,7 +1988,7 @@ class _PedidoPageState extends State<PedidoPage> {
         if (descontos.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           for (final d in descontos) linha(d.rotulo, '- ${formatPtBrCurrency(d.valor)}', cor: cs.error),
-          if (descontos.length > 1) linha('Total de taxas e imposto', '- ${formatPtBrCurrency(totalDescontos)}', cor: cs.error),
+          linha('Total de taxas e imposto', '- ${formatPtBrCurrency(totalDescontos)}', forte: true, cor: cs.error),
           const Divider(),
           linha('Valor líquido para preço praticado no catálogo', formatPtBrCurrency(_total - totalDescontos), forte: true),
           const SizedBox(height: AppSpacing.xs),
