@@ -12,6 +12,126 @@ bool pedidoPodeTerCupom(String? status) =>
 Future<void> abrirCupomFiscalPedido(BuildContext context, int pedidoId) =>
     showDialog<void>(context: context, builder: (_) => _CupomFiscalDialog(pedidoId: pedidoId));
 
+/// Notas do pedido, ou null (com aviso na tela) se não deu para conferir: sem
+/// saber do cupom, o pedido não é excluído nem cancelado.
+Future<List<NotaFiscal>?> _notasOuAviso(BuildContext context, int pedidoId) async {
+  try {
+    return await NfceService.notasDoPedido(pedidoId);
+  } catch (e) {
+    debugPrint('Cupom fiscal: falha ao conferir as notas do pedido: $e');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível conferir o cupom fiscal do pedido. Tente de novo.')),
+      );
+    }
+    return null;
+  }
+}
+
+/// Aviso que impede a ação; com [abrirCupom], oferece ir direto ao cupom.
+Future<void> _avisoCupom(
+  BuildContext context, {
+  required int pedidoId,
+  required String titulo,
+  required String texto,
+  bool abrirCupom = false,
+}) async {
+  final abrir = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(titulo),
+      content: Text(texto),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Fechar')),
+        if (abrirCupom) FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Abrir cupom')),
+      ],
+    ),
+  );
+  if (abrir == true && context.mounted) await abrirCupomFiscalPedido(context, pedidoId);
+}
+
+/// Confere antes de EXCLUIR: pedido que já teve cupom (mesmo cancelado ou com
+/// erro) fica no histórico, e o banco recusa a exclusão. Avisa e devolve false.
+Future<bool> cupomPermiteExcluirPedido(BuildContext context, int pedidoId) async {
+  final notas = await _notasOuAviso(context, pedidoId);
+  if (notas == null || !context.mounted) return false;
+  if (notas.isEmpty) return true;
+  final valendo = notas.any((n) => n.autorizada || n.processando);
+  await _avisoCupom(
+    context,
+    pedidoId: pedidoId,
+    titulo: 'Pedido com cupom fiscal',
+    texto: 'O pedido nº $pedidoId já teve cupom fiscal e não pode ser excluído: o histórico da nota precisa dele.\n\n'
+        '${valendo ? 'Cancele primeiro o cupom e depois o pedido.' : 'Cancele o pedido em vez de excluir.'} '
+        'Pedido cancelado não entra no faturamento.',
+    abrirCupom: valendo,
+  );
+  return false;
+}
+
+/// Confere antes de CANCELAR o pedido: com cupom autorizado (ou em
+/// processamento), o cupom é cancelado primeiro. Passado o prazo da SEFAZ isso
+/// não é mais possível; aí avisa e deixa seguir.
+Future<bool> cupomPermiteCancelarPedido(BuildContext context, int pedidoId) async {
+  final notas = await _notasOuAviso(context, pedidoId);
+  if (notas == null || !context.mounted) return false;
+  if (notas.any((n) => n.processando || n.podeCancelar)) {
+    await _avisoCupom(
+      context,
+      pedidoId: pedidoId,
+      titulo: 'Cancele o cupom primeiro',
+      texto: 'O pedido nº $pedidoId tem cupom fiscal autorizado ou em processamento. '
+          'Cancele o cupom e depois cancele o pedido.\n\n'
+          'O cupom só pode ser cancelado até 30 minutos depois de emitido.',
+      abrirCupom: true,
+    );
+    return false;
+  }
+  if (!notas.any((n) => n.autorizada)) return true;
+  final seguir = await showDialog<bool>(
+    context: context,
+    builder: (ctx) {
+      final cs = Theme.of(ctx).colorScheme;
+      return AlertDialog(
+        title: const Text('O cupom continua valendo'),
+        content: Text(
+          'O prazo de 30 minutos para cancelar o cupom fiscal do pedido nº $pedidoId já passou.\n\n'
+          'Se cancelar o pedido, o cupom continua autorizado na SEFAZ. Fale com a contabilidade para regularizar a nota.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError),
+            child: const Text('Continuar'),
+          ),
+        ],
+      );
+    },
+  );
+  return seguir == true;
+}
+
+/// Confere antes de VOLTAR a etapa para antes de embalado: ali o pedido volta a
+/// ser editável e ficaria diferente da nota. Com cupom autorizado (ou em
+/// processamento), avisa e devolve false, mesmo depois do prazo da SEFAZ.
+Future<bool> cupomPermiteVoltarPedido(BuildContext context, int pedidoId) async {
+  final notas = await _notasOuAviso(context, pedidoId);
+  if (notas == null || !context.mounted) return false;
+  if (!notas.any((n) => n.autorizada || n.processando)) return true;
+  final cancelavel = notas.any((n) => n.processando || n.podeCancelar);
+  await _avisoCupom(
+    context,
+    pedidoId: pedidoId,
+    titulo: 'Pedido com cupom fiscal',
+    texto: 'O pedido nº $pedidoId tem cupom fiscal autorizado ou em processamento e não pode voltar de etapa: '
+        'uma alteração deixaria o pedido diferente da nota.\n\n'
+        '${cancelavel ? 'Para voltar, cancele o cupom primeiro (até 30 minutos depois de emitido).' : 'O prazo de 30 minutos para cancelar o cupom já passou. Se precisar corrigir a venda, fale com a contabilidade.'}',
+    abrirCupom: cancelavel,
+  );
+  return false;
+}
+
 class _CupomFiscalDialog extends StatefulWidget {
   const _CupomFiscalDialog({required this.pedidoId});
   final int pedidoId;
@@ -26,6 +146,14 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
   NotaFiscal? _nota;
   String? _erro;
   bool _documentoNaNota = false;
+  String? _formaEntrega;
+
+  /// Entrega em domicílio: o CPF/CNPJ e o endereço do cliente vão sempre.
+  bool get _comEntrega =>
+      _formaEntrega == PedidoCodigos.entregaPropria || _formaEntrega == PedidoCodigos.entregaApp;
+
+  /// Pedido de iFood, Keeta, 99: a função ainda não emite.
+  bool get _doDelivery => _formaEntrega == PedidoCodigos.entregaDelivery;
 
   @override
   void initState() {
@@ -34,6 +162,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
   }
 
   Future<void> _carregar() async {
+    final formaEntrega = await NfceService.formaEntrega(widget.pedidoId);
     var nota = await NfceService.ultimaNota(widget.pedidoId);
     // Ficou "processando" (ex.: conexão caiu): pergunta à Focus.
     if (nota != null && nota.processando) {
@@ -46,6 +175,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
     if (!mounted) return;
     setState(() {
       _nota = nota;
+      _formaEntrega = formaEntrega;
       _carregando = false;
     });
   }
@@ -132,14 +262,25 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
         Text('Este pedido ainda não tem cupom fiscal.', style: t.bodyMedium),
       if (podeEmitir) ...[
         const SizedBox(height: AppSpacing.sm),
-        CheckboxListTile(
-          value: _documentoNaNota,
-          onChanged: _ocupado ? null : (v) => setState(() => _documentoNaNota = v ?? false),
-          title: const Text('CPF/CNPJ do cliente na nota'),
-          subtitle: const Text('Usa o documento do cadastro do cliente.'),
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-        ),
+        if (_doDelivery)
+          Text(
+            'O cupom fiscal ainda não está disponível para pedidos de aplicativo de delivery.',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          )
+        else if (_comEntrega)
+          Text(
+            'Pedido com entrega: o nome, o CPF/CNPJ e o endereço do cliente vão no cupom.',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          )
+        else
+          CheckboxListTile(
+            value: _documentoNaNota,
+            onChanged: _ocupado ? null : (v) => setState(() => _documentoNaNota = v ?? false),
+            title: const Text('CPF/CNPJ do cliente na nota'),
+            subtitle: const Text('Usa o documento do cadastro do cliente.'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+          ),
       ],
       if (_erro != null) ...[
         const SizedBox(height: AppSpacing.sm),
@@ -173,7 +314,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
             icon: const Icon(Icons.print_rounded),
             label: const Text('Imprimir'),
           ),
-        if (!_carregando && podeEmitir)
+        if (!_carregando && podeEmitir && !_doDelivery)
           FilledButton.icon(
             onPressed: _ocupado
                 ? null

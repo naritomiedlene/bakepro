@@ -44,10 +44,16 @@ app; veja também Edge Functions > `nfce` > **Logs**.
 Pontos para conferir no teste (dependem da SEFAZ do estado):
 - código do PIX (`17` PIX dinâmico) e do "pago no app" (`99` outros);
 - PIS/COFINS CST `49` nos itens;
-- pedidos com entrega: presença `4` (entrega a domicílio) e modalidade de
-  frete; o valor do frete não vai no cupom;
-- pedidos de aplicativo (iFood etc.): a lei pede os dados do intermediador,
-  ainda não enviados.
+- pedidos com entrega (própria ou entregador de app): presença `4` (entrega a
+  domicílio), modalidade de frete e os dados do cliente. O nome, o CPF/CNPJ e o
+  endereço vão sempre; se faltar algum, o app avisa e não emite. O valor do
+  frete não vai no cupom;
+- entrega em outro estado: a função recusa, porque a NFC-e só vale dentro do
+  estado da empresa.
+
+Pedidos de aplicativo de delivery (iFood, Keeta, 99) ainda **não emitem** cupom:
+usam um cliente genérico, sem CPF nem endereço, e faltam os dados do
+intermediador.
 
 ## Para ir para produção
 

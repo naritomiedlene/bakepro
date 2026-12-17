@@ -317,6 +317,10 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         return;
       }
     }
+    // Com cupom fiscal autorizado, não volta para antes de embalado.
+    if (!pedidoPodeTerCupom(anterior)) {
+      if (!await cupomPermiteVoltarPedido(context, id.toInt()) || !mounted) return;
+    }
     final volta = PedidoCodigos.podeEditar(anterior, tipo: tipo);
     final ok = await showDialog<bool>(
       context: context,
@@ -347,6 +351,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final status = row['status']?.toString();
     if (id is! num || !PedidoCodigos.podeCancelar(status)) return;
     final tipo = row['tipopedido']?.toString();
+    // Cupom fiscal autorizado: cancela o cupom antes do pedido.
+    if (!await cupomPermiteCancelarPedido(context, id.toInt()) || !mounted) return;
     final r = await mostrarCancelarPedido(
       context,
       pedidoId: id.toInt(),
@@ -725,6 +731,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       );
       return;
     }
+    // Já teve cupom fiscal: o banco recusa excluir o pedido, e os kits sairiam
+    // antes da recusa. Confere antes de apagar qualquer coisa.
+    if (!await cupomPermiteExcluirPedido(context, id.toInt()) || !mounted) return;
     final cliente = nomeClienteDoPedido(row);
     final tipo = row['tipopedido']?.toString();
     final ok = await showModalBottomSheet<bool>(

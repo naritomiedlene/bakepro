@@ -156,6 +156,29 @@ class NfceService {
     }
   }
 
+  /// Todas as notas do pedido, da mais nova para a mais antiga. Diferente de
+  /// [ultimaNota], deixa a falha subir: quem chama decide se apaga ou cancela
+  /// o pedido e não pode confundir "não consegui ler" com "não tem cupom".
+  static Future<List<NotaFiscal>> notasDoPedido(int pedidoId) async {
+    final rows = await SupabaseConfig.client
+        .from('notafiscal')
+        .select()
+        .eq('pedidoid', pedidoId)
+        .order('notafiscalid', ascending: false);
+    return [for (final r in rows) NotaFiscal(Map<String, dynamic>.from(r))];
+  }
+
+  /// Forma de entrega do pedido (R, P, A ou D); null se não deu para ler.
+  static Future<String?> formaEntrega(int pedidoId) async {
+    try {
+      final row = await SupabaseConfig.client.from('pedido').select('formaentrega').eq('pedidoid', pedidoId).maybeSingle();
+      return row?['formaentrega']?.toString().trim().toUpperCase();
+    } catch (e) {
+      debugPrint('NfceService: falha ao ler a forma de entrega: $e');
+      return null;
+    }
+  }
+
   static Future<NotaFiscal?> _chamar(Map<String, dynamic> corpo) async {
     try {
       final res = await SupabaseConfig.client.functions.invoke('nfce', body: corpo);
@@ -177,7 +200,8 @@ class NfceService {
     }
   }
 
-  /// Emite o cupom do pedido; [documentoNaNota] põe o CPF/CNPJ do cliente.
+  /// Emite o cupom do pedido; [documentoNaNota] põe o CPF/CNPJ do cliente
+  /// (nos pedidos com entrega a função envia sempre, com o endereço).
   static Future<NotaFiscal?> emitir(int pedidoId, {bool documentoNaNota = false}) =>
       _chamar({'acao': 'emitir', 'pedidoId': pedidoId, 'documentoNaNota': documentoNaNota});
 

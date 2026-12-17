@@ -114,7 +114,10 @@ async function carregarPedido(pedidoId: number) {
   if (!Number.isFinite(pedidoId)) throw new Falha("Pedido inválido.");
   const { data: p, error } = await db
     .from("pedido")
-    .select("pedidoid,empresaid,status,tipopedido,formaentrega,formapagamento,cliente:clienteid(nome,cpf,cnpj)")
+    .select(
+      "pedidoid,empresaid,status,tipopedido,formaentrega,formapagamento,cliente:clienteid(nome,cpf,cnpj)," +
+        "endereco:clienteenderecoid(logradouro,numero,complemento,bairro,cidade,cep,uf:ufid(sigla))",
+    )
     .eq("pedidoid", pedidoId)
     .maybeSingle();
   if (error || !p) throw new Falha("Pedido não encontrado.");
@@ -150,12 +153,68 @@ async function gravarResposta(cfg: Config, notaId: number, json: any, http: numb
   return data;
 }
 
+/**
+ * Dados do cliente na nota. Na entrega em domicílio (presença 4) vão sempre o
+ * CPF/CNPJ, o nome e o endereço; na retirada, só o documento, se ele pediu.
+ */
+function destinatario(p: any, entrega: boolean, ufEmpresa: string): { campos: Record<string, unknown>; documento: string } {
+  const campos: Record<string, unknown> = {};
+  const cpf = soDigitos(p.cliente?.cpf);
+  const cnpj = soDigitos(p.cliente?.cnpj);
+  const documento = cpf.length === 11 ? cpf : cnpj.length === 14 ? cnpj : "";
+  if (!documento) {
+    throw new Falha(
+      entrega
+        ? "Pedido com entrega: preencha o CPF ou CNPJ no cadastro do cliente antes de emitir o cupom."
+        : "O cliente não tem CPF/CNPJ válido no cadastro.",
+    );
+  }
+  if (documento.length === 11) campos.cpf_destinatario = documento;
+  else campos.cnpj_destinatario = documento;
+  campos.indicador_inscricao_estadual_destinatario = "9"; // não contribuinte
+
+  const txt = (v: unknown) => `${v ?? ""}`.trim().slice(0, 60).trim();
+  const nome = txt(p.cliente?.nome);
+  if (nome) campos.nome_destinatario = nome;
+  if (!entrega) return { campos, documento };
+
+  const e = p.endereco;
+  if (!e) throw new Falha("Pedido com entrega sem endereço do cliente.");
+  const uf = txt(e.uf?.sigla).toUpperCase();
+  const cep = soDigitos(e.cep);
+  const faltam = [
+    nome.length < 2 && "nome",
+    txt(e.logradouro).length < 2 && "logradouro",
+    txt(e.bairro).length < 2 && "bairro",
+    txt(e.cidade).length < 2 && "cidade",
+    uf.length !== 2 && "UF",
+    cep.length !== 8 && "CEP",
+  ].filter(Boolean);
+  if (faltam.length) throw new Falha(`Complete os dados do cliente para emitir o cupom da entrega: ${faltam.join(", ")}.`);
+  if (ufEmpresa && uf !== ufEmpresa) {
+    throw new Falha("O cupom fiscal (NFC-e) só vale para entrega no mesmo estado da empresa. Fale com o contador.");
+  }
+  campos.logradouro_destinatario = txt(e.logradouro);
+  campos.numero_destinatario = txt(e.numero) || "S/N";
+  if (txt(e.complemento)) campos.complemento_destinatario = txt(e.complemento);
+  campos.bairro_destinatario = txt(e.bairro);
+  campos.municipio_destinatario = txt(e.cidade); // a Focus acha o código IBGE pelo nome e UF
+  campos.uf_destinatario = uf;
+  campos.cep_destinatario = cep;
+  return { campos, documento };
+}
+
 // ------------------------------------------------------------ Ações
 
 async function acaoEmitir(b: any, usuarioId: number | null) {
   const p = await carregarPedido(Number(b.pedidoId));
   if (`${p.status}` === "C") throw new Falha("Pedido cancelado não pode ter cupom fiscal.");
   if (!["D", "X"].includes(`${p.status}`)) throw new Falha("O cupom fiscal é emitido depois que o pedido é embalado.");
+  const entrega = `${p.formaentrega ?? "R"}`.trim().toUpperCase();
+  if (entrega === "D") {
+    // Cliente genérico, sem CPF nem endereço, e faltam os dados do intermediador.
+    throw new Falha("O cupom fiscal ainda não está disponível para pedidos de aplicativo de delivery (iFood, Keeta, 99).");
+  }
   const cfg = await configuracao(Number(p.empresaid));
 
   const anterior = await ultimaNota(p.pedidoid);
@@ -163,7 +222,7 @@ async function acaoEmitir(b: any, usuarioId: number | null) {
     throw new Falha("O pedido já tem cupom fiscal autorizado.");
   }
 
-  const { data: emp } = await db.from("empresa").select("cnpj").eq("empresaid", p.empresaid).maybeSingle();
+  const { data: emp } = await db.from("empresa").select("cnpj,uf:ufid(sigla)").eq("empresaid", p.empresaid).maybeSingle();
   const cnpj = soDigitos(emp?.cnpj);
   if (cnpj.length !== 14) throw new Falha("CNPJ da empresa inválido ou não cadastrado.");
 
@@ -212,7 +271,6 @@ async function acaoEmitir(b: any, usuarioId: number | null) {
   if (forma === "99") pagamento.descricao_pagamento = "Pago no aplicativo";
 
   // Retirada no balcão = presencial; entregas = entrega a domicílio.
-  const entrega = `${p.formaentrega ?? "R"}`.trim().toUpperCase();
   const retirada = entrega === "R";
   const nota: Record<string, unknown> = {
     cnpj_emitente: cnpj,
@@ -225,21 +283,13 @@ async function acaoEmitir(b: any, usuarioId: number | null) {
     formas_pagamento: [pagamento],
   };
 
-  // CPF/CNPJ na nota só se o cliente pediu (opção do app).
+  // Entrega: cliente e endereço sempre. Retirada: documento só se o cliente pediu.
   let cpfNota: string | null = null;
-  if (b.documentoNaNota) {
-    const cpf = soDigitos(p.cliente?.cpf);
-    const cnpjCli = soDigitos(p.cliente?.cnpj);
-    if (cpf.length === 11) {
-      nota.cpf_destinatario = cpf;
-      cpfNota = cpf;
-    } else if (cnpjCli.length === 14) {
-      nota.cnpj_destinatario = cnpjCli;
-      cpfNota = cnpjCli;
-    } else {
-      throw new Falha("O cliente não tem CPF/CNPJ válido no cadastro.");
-    }
-    if (p.cliente?.nome) nota.nome_destinatario = `${p.cliente.nome}`.slice(0, 60);
+  if (!retirada || b.documentoNaNota) {
+    const ufEmpresa = `${(emp as any)?.uf?.sigla ?? ""}`.trim().toUpperCase();
+    const d = destinatario(p, !retirada, ufEmpresa);
+    Object.assign(nota, d.campos);
+    cpfNota = d.documento;
   }
 
   // Referência única: tentativa nova depois de erro/cancelamento usa outro número.

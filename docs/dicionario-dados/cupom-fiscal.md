@@ -109,7 +109,7 @@ um erro ou de um cancelamento, o pedido pode ter outra tentativa.
 | 12 | `caminhoxml` | varchar(500) | Sim | — | Link completo do XML da nota. |
 | 13 | `qrcodeurl` | varchar(1000) | Sim | — | Link do QR Code de consulta da NFC-e. |
 | 14 | `valortotal` | decimal(12,2) | Não | — | Total da nota: Σ (quantidade × preço unitário) dos kits do pedido. O frete não entra. |
-| 15 | `cpfdestinatario` | varchar(14) | Sim | — | CPF (11 dígitos) ou CNPJ (14 dígitos) do cliente, quando ele pediu o documento na nota. Vazio = consumidor não identificado. |
+| 15 | `cpfdestinatario` | varchar(14) | Sim | — | CPF (11 dígitos) ou CNPJ (14 dígitos) do cliente, sempre gravado nos pedidos com entrega; na retirada, só quando ele pediu o documento na nota. Vazio = consumidor não identificado. |
 | 16 | `dataemissao` | timestamp | Não | `now()` | Data e hora da emissão (gravada em UTC). Base para o prazo de cancelamento de 30 minutos. |
 | 17 | `usuarioid` | bigint | Sim | — | Usuário que emitiu (sem FK). |
 | 18 | `datacancelamento` | timestamp | Sim | — | Data e hora do cancelamento. |
@@ -166,4 +166,6 @@ um erro ou de um cancelamento, o pedido pode ter outra tentativa.
 - A empresa precisa ter CNPJ com 14 dígitos e cada kit do pedido, NCM com 8 dígitos.
 - A configuração da empresa precisa estar ligada (`ativo`) e ter o token do ambiente escolhido.
 - Cada kit vira um item da nota: `codigo_produto` = `kitid`, unidade `UN`, CFOP e CSOSN da configuração.
+- Pedido com entrega (`formaentrega` P ou A) exige CPF ou CNPJ, nome e endereço completo do cliente, no mesmo estado da empresa.
+- Pedido de aplicativo de delivery (`formaentrega` D) ainda não emite cupom.
 - A forma de pagamento do pedido vira o código da nota: PIX → 17, cartão → 03, app → 99.
