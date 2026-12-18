@@ -57,6 +57,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   /// Cupom fiscal ligado nas Configurações da empresa (mostra o botão).
   bool _nfceAtivo = false;
 
+  /// Último cupom fiscal de cada pedido (selo de cupom no card).
+  Map<int, NotaFiscal> _notas = const {};
+
   /// Confere de tempos em tempos se o aviso da empresa de entrega (webhook)
   /// mudou algum pedido com entrega em andamento.
   Timer? _timerEntregas;
@@ -142,14 +145,17 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       if (empresaId != null && !session.isSuperAdmin) q = q.eq('empresaid', empresaId);
       final rows = await q.order('pedidoid', ascending: false).limit(300);
       final nfce = await NfceService.carregarConfig(empresaId);
-      final comprovantes = await PedidoComprovanteService.contarPorPedido([
+      final ids = [
         for (final r in rows)
           if (r['pedidoid'] is num) (r['pedidoid'] as num).toInt(),
-      ]);
+      ];
+      final comprovantes = await PedidoComprovanteService.contarPorPedido(ids);
+      final notas = (nfce?.ativo ?? false) ? await NfceService.ultimaNotaPorPedido(ids) : const <int, NotaFiscal>{};
       if (!mounted) return;
       setState(() {
         _rows = List<Map<String, dynamic>>.from(rows);
         _comprovantes = comprovantes;
+        _notas = notas;
         _nfceAtivo = nfce?.ativo ?? false;
       });
     } catch (e) {
@@ -933,6 +939,14 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   onComprovantes: () => _abrirComprovantes(row),
                                   comprovantes: _comprovantes[row['pedidoid']] ?? 0,
                                   nfceAtivo: _nfceAtivo,
+                                  nota: _notas[row['pedidoid']],
+                                  onCupom: () async {
+                                    final id = row['pedidoid'];
+                                    if (id is! num) return;
+                                    await abrirCupomFiscalPedido(context, id.toInt());
+                                    // Emitiu, cancelou ou atualizou: o selo do cupom acompanha.
+                                    if (mounted) await _load(silent: true);
+                                  },
                                 );
                               },
                             ),
@@ -966,6 +980,8 @@ class _PedidoCard extends StatelessWidget {
     required this.onComprovantes,
     this.comprovantes = 0,
     this.nfceAtivo = false,
+    this.nota,
+    required this.onCupom,
   });
 
   final Map<String, dynamic> row;
@@ -989,6 +1005,10 @@ class _PedidoCard extends StatelessWidget {
   /// Quantos comprovantes de pagamento o pedido tem.
   final int comprovantes;
   final bool nfceAtivo;
+
+  /// Último cupom fiscal do pedido (null: nenhum).
+  final NotaFiscal? nota;
+  final VoidCallback onCupom;
 
   @override
   Widget build(BuildContext context) {
@@ -1092,7 +1112,7 @@ class _PedidoCard extends StatelessWidget {
         AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, id.toInt())),
       // Cupom fiscal (NFC-e): depois de embalado.
       if (nfceAtivo && pedidoPodeTerCupom(status) && id is num)
-        AppActionIconButton.cupomFiscal(onPressed: () => abrirCupomFiscalPedido(context, id.toInt())),
+        AppActionIconButton.cupomFiscal(onPressed: onCupom),
       // Lápis enquanto não pago; depois, olho (só visualização).
       editavel
           ? AppActionIconButton.edit(onPressed: id is num ? () => onOpen(id.toInt()) : null)
@@ -1186,6 +1206,19 @@ class _PedidoCard extends StatelessWidget {
           cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
         ),
       if (seloEntrega != null) seloEntrega,
+      // Cupom fiscal: aguardando a SEFAZ (azul) ou autorizado (verde).
+      if (nfceAtivo && nota != null && nota!.processando && !cancelado)
+        _Selo(
+          icon: Icons.hourglass_top_rounded,
+          texto: 'Cupom aguardando autorização',
+          cor: escuro ? const Color(0xFF64B5F6) : const Color(0xFF1565C0),
+        ),
+      if (nfceAtivo && nota != null && nota!.autorizada)
+        _Selo(
+          icon: Icons.receipt_rounded,
+          texto: 'Cupom autorizado${nota!.homologacao ? ' (homologação)' : ''}',
+          cor: PedidoCodigos.statusColor(context, PedidoCodigos.statusDespachado),
+        ),
     ];
     final qtdKits = _qtdKits(row);
     final qtdKitsTexto = formatPtBrMoney(qtdKits).replaceFirst(RegExp(r',0+$'), '');

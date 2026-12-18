@@ -179,6 +179,27 @@ class NfceService {
     }
   }
 
+  /// Último cupom de cada pedido (para o selo na lista). Vazio se falhar.
+  static Future<Map<int, NotaFiscal>> ultimaNotaPorPedido(List<int> pedidoIds) async {
+    if (pedidoIds.isEmpty) return const {};
+    try {
+      final rows = await SupabaseConfig.client
+          .from('notafiscal')
+          .select('notafiscalid,pedidoid,status,ambiente')
+          .inFilter('pedidoid', pedidoIds)
+          .order('notafiscalid', ascending: false);
+      final m = <int, NotaFiscal>{};
+      for (final r in rows) {
+        final id = r['pedidoid'];
+        if (id is num) m.putIfAbsent(id.toInt(), () => NotaFiscal(Map<String, dynamic>.from(r)));
+      }
+      return m;
+    } catch (e) {
+      debugPrint('NfceService: falha ao ler os cupons dos pedidos: $e');
+      return const {};
+    }
+  }
+
   /// Kits do pedido sem NCM de 8 dígitos no cadastro (a função nfce recusa a
   /// emissão nesse caso). Null se não deu para conferir.
   static Future<List<String>?> kitsSemNcm(int pedidoId) async {
