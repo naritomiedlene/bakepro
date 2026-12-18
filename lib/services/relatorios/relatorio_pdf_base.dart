@@ -174,6 +174,8 @@ class RelatorioPdfBase {
     String mensagemVazio = 'Nenhum registro encontrado para o filtro selecionado.',
     String? notaFinal,
     bool paisagem = true,
+    /// Widgets antes das tabelas (ex.: quadro com as fórmulas).
+    List<pw.Widget> antes = const [],
   }) {
     pw.Widget tab(List<List<String>> linhas) =>
         tabela(headers: headers, data: linhas, colunasEsquerda: colunasEsquerda, larguras: larguras);
@@ -186,6 +188,7 @@ class RelatorioPdfBase {
       infoLinhas: infoLinhas,
       paisagem: paisagem,
       conteudo: [
+        if (!semDados) ...antes,
         if (semDados)
           pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text(mensagemVazio))
         else if (grupos == null)

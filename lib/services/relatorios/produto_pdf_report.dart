@@ -429,54 +429,30 @@ class ProdutoPdfReport {
     pw.Widget formulas(ProdutoPdfDados p) {
       final unidade = '${money(p.custoUn)} + ${money(p.fixaUn)} + ${money(p.variavelUn)}';
       final lucro = p.lucroAtualPct;
-      pw.Widget linha(String nome, String conta, String resultado) => pw.RichText(
-            text: pw.TextSpan(
-              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
-              children: [
-                pw.TextSpan(text: '$nome = ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.brown800)),
-                pw.TextSpan(text: conta),
-                pw.TextSpan(text: ' = $resultado', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-              ],
-            ),
-          );
-      return pw.Container(
-        width: double.infinity,
-        margin: const pw.EdgeInsets.only(bottom: 5),
-        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
-          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+      return _quadroFormulas([
+        (
+          'Custo de produção',
+          p.receitas.isEmpty
+              ? 'soma do custo das receitas no produto (sem receitas)'
+              : 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada): '
+                  '${p.receitas.map((r) => money(r.custoNoProduto)).join(' + ')}',
+          money(p.custoProducao),
         ),
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            linha(
-              'Custo de produção',
-              p.receitas.isEmpty
-                  ? 'soma do custo das receitas no produto (sem receitas)'
-                  : 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada): '
-                      '${p.receitas.map((r) => money(r.custoNoProduto)).join(' + ')}',
-              money(p.custoProducao),
-            ),
-            pw.SizedBox(height: 2),
-            linha(
-              'Preço venda calculado / un.',
-              '(custo produção/un. + despesa fixa/un. + despesa variável/un.) x (1 + margem de lucro) = '
-                  '($unidade) x (1 + ${pct(p.margemPct)})',
-              money(p.precoCalculado),
-            ),
-            pw.SizedBox(height: 2),
-            linha(
-              'Lucro atual',
-              p.precoDefinido == null
-                  ? 'preço definido / (custo + despesas por unidade) - 1 (sem preço definido)'
-                  : 'preço definido / (custo produção/un. + despesa fixa/un. + despesa variável/un.) - 1 = '
-                      '${money(p.precoDefinido)} / ($unidade) - 1',
-              lucro == null ? '-' : '${lucro >= 0 ? '+' : '-'}${formatPtBrMoney(lucro.abs())}%',
-            ),
-          ],
+        (
+          'Preço venda calculado / un.',
+          '(custo produção/un. + despesa fixa/un. + despesa variável/un.) x (1 + margem de lucro) = '
+              '($unidade) x (1 + ${pct(p.margemPct)})',
+          money(p.precoCalculado),
         ),
-      );
+        (
+          'Lucro atual',
+          p.precoDefinido == null
+              ? 'preço definido / (custo + despesas por unidade) - 1 (sem preço definido)'
+              : 'preço definido / (custo produção/un. + despesa fixa/un. + despesa variável/un.) - 1 = '
+                  '${money(p.precoDefinido)} / ($unidade) - 1',
+          lucro == null ? '-' : '${lucro >= 0 ? '+' : '-'}${formatPtBrMoney(lucro.abs())}%',
+        ),
+      ]);
     }
 
     final titulo = completa
@@ -633,8 +609,25 @@ class ProdutoPdfReport {
       colunasEsquerda: const {0, 1},
       larguras: {0: const pw.FlexColumnWidth(0.9), 1: const pw.FlexColumnWidth(2.6)},
       mensagemVazio: 'Nenhum produto encontrado para o filtro selecionado.',
-      notaFinal: 'Preço venda calculado = (custo produção + despesa fixa + despesa variável por unidade) x (1 + margem de lucro/100). '
-          'Lucro atual = preço definido / (custo + despesas por unidade) - 1.',
+      // Fórmulas no alto (uma vez; os valores de cada produto estão na linha dele).
+      antes: [
+        _quadroFormulas(const [
+          ('Custo de produção', 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada)', null),
+          ('Custo produção / un.', 'custo de produção / qtd produzida', null),
+          (
+            'Despesa fixa / un. e Despesa variável / un.',
+            'soma das despesas ativas x % rateio da categoria / produção mensal prevista da categoria',
+            null,
+          ),
+          (
+            'Preço venda calculado / un.',
+            '(custo produção/un. + despesa fixa/un. + despesa variável/un.) x (1 + margem de lucro)',
+            null,
+          ),
+          ('Lucro atual', 'preço definido / (custo produção/un. + despesa fixa/un. + despesa variável/un.) - 1', null),
+        ]),
+        pw.SizedBox(height: 2),
+      ],
     );
   }
 
@@ -648,6 +641,37 @@ class ProdutoPdfReport {
       ...partes.sublist(2),
     ];
   }
+
+  /// Quadro das fórmulas: cada linha "nome = conta = resultado" (sem
+  /// resultado, só "nome = conta"). Usado nas fichas e na planilha.
+  static pw.Widget _quadroFormulas(List<(String, String, String?)> linhas) => pw.Container(
+        width: double.infinity,
+        margin: const pw.EdgeInsets.only(bottom: 5),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            for (final (i, (nome, conta, resultado)) in linhas.indexed)
+              pw.Padding(
+                padding: pw.EdgeInsets.only(top: i == 0 ? 0 : 2),
+                child: pw.RichText(
+                  text: pw.TextSpan(
+                    style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
+                    children: [
+                      pw.TextSpan(text: '$nome = ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.brown800)),
+                      pw.TextSpan(text: conta),
+                      if (resultado != null) pw.TextSpan(text: ' = $resultado', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
 
   static int? _toInt(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
 
