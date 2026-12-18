@@ -590,6 +590,45 @@ class ComposicaoKitsReport {
           ),
         ];
 
+    // Quadro das fórmulas, na ordem das seções (só as que aparecem no relatório).
+    final temContagem = dados.itens.values.expand((l) => l).any((i) => i.emContagem);
+    final temReceitas = dados.produtos.any((p) => p.receitas.isNotEmpty);
+    final formulas = <(String, String, String?)>[
+      if (dados.produtos.isNotEmpty) ...[
+        ('Total do produto no kit (2)', 'qtde por kit x quantidade de kits', null),
+        ('Total do produto a produzir (3)', 'soma do total do produto em todos os kits', null),
+      ],
+      if (temReceitas) ...[
+        ('Custo no produto (4)', 'custo da receita / rendimento da receita x qtde da receita no produto', null),
+        ('Qtde necessária da receita (4)', 'qtde no produto / rendimento do produto x total do produto a produzir', null),
+        ('Custo estimado da receita (4)', 'custo no produto / rendimento do produto x total do produto a produzir', null),
+        ('Total das receitas (4)', 'soma do custo estimado das receitas de todos os produtos', money(custoReceitas)),
+      ],
+      if (dados.receitas.isNotEmpty) ...[
+        (
+          'Qtde necessária da receita (5)',
+          'soma da receita em todos os produtos + o que é usado dela como item (receita base)',
+          null,
+        ),
+        ('Nº de receitas (5)', 'qtde necessária / rendimento da receita', null),
+      ],
+      if (dados.itens.isNotEmpty) ...[
+        if (dados.itens.containsKey(grupoIngredientes) || dados.itens.containsKey(grupoMateriais))
+          ('Qtde necessária do item (6)', 'qtde do item na receita x nº de receitas', null),
+        if (dados.itens.containsKey(grupoEmbalagens))
+          ('Qtde necessária da embalagem (6)', 'qtde da embalagem por kit x nº de kits', null),
+        if (temContagem)
+          ('Qtde a separar (6)', 'qtde necessária / quanto rende 1 unidade do item, arredondado para cima', null),
+        ('Custo unitário (6 e 7)', 'custo de 1 unidade de uso do item (ex.: 1 g)', null),
+        ('Custo total estimado do item (6 e 7)', 'qtde necessária x custo unitário', null),
+        (
+          'Custo total estimado (7)',
+          dados.itens.entries.map((e) => '${e.key} ${money(custoGrupo(e.value))}').join(' + '),
+          money(custoTotal),
+        ),
+      ],
+    ];
+
     return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: 'Composição de kits',
@@ -603,6 +642,11 @@ class ComposicaoKitsReport {
         if (dados.kits.isEmpty)
           pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text('Nenhum kit informado.'))
         else ...[
+          if (formulas.isNotEmpty) ...[
+            pw.SizedBox(height: 4),
+            RelatorioPdfBase.quadroFormulas(formulas),
+          ],
+
           // 1. Kits pedidos
           RelatorioPdfBase.tituloGrupo('1. Kits'),
           RelatorioPdfBase.tabela(
@@ -688,7 +732,6 @@ class ComposicaoKitsReport {
 
           pw.SizedBox(height: 8),
           pw.Text(
-            'Custo unitário = custo de 1 unidade de uso do item (ex.: 1 g). Custo total estimado = total da qtde necessária × custo unitário. '
             'Itens comprados por unidade (ex.: limão, ovo) mostram no total quantas unidades separar, arredondadas para cima. Itens feitos por uma receita entram como receita base (item 5) '
             'e seus ingredientes já estão somados aqui.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
