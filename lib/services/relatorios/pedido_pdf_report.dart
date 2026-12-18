@@ -136,6 +136,7 @@ class PedidoPdfReport {
             if (descontos.isNotEmpty) ...[
               pw.SizedBox(height: 4),
               for (final d in descontos) linhaTotal('${d.nome} (${pct(d.pct)})', '- ${money(d.valor)}', cor: vermelho),
+              pw.Divider(height: 6, thickness: 0.5, color: PdfColors.red200),
               linhaTotal('Total de taxas e imposto', '- ${money(totalDescontos)}', forte: true, cor: vermelho),
               pw.Divider(height: 6, thickness: 0.5, color: PdfColors.grey500),
               linhaTotal('Valor líquido para preço praticado no catálogo', money(liquido), forte: true),
