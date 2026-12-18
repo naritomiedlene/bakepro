@@ -16,6 +16,7 @@ import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
 import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
+import 'package:bakepro/services/relatorios/despesa_pdf_report.dart';
 import 'package:bakepro/services/relatorios/item_pdf_report.dart';
 import 'package:bakepro/services/relatorios/item_uso_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_lista_pdf_report.dart';
@@ -1912,6 +1913,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   /// Pergunta antes qual relatório: "Lista por classificação" (nome e
   /// descrição), "Totais dos kits" (produtos, embalagem, total e valor de
   /// lista do site) ou "Preços dos kits" (com os deliveries).
+  /// PDF das despesas visíveis (fixas ou variáveis) com o quadro de fórmulas.
+  Future<void> _openDespesaPdf(List<Map<String, dynamic>> rows, {required bool variavel}) async {
+    final empresa = context.read<AppSessionController>().empresaLabel;
+    await _showPdfPreview(
+      titulo: variavel ? 'Despesas variáveis' : 'Despesas fixas',
+      arquivo: variavel ? 'despesas_variaveis' : 'despesas_fixas',
+      build: (format) => DespesaPdfReport.build(format: format, empresa: empresa, variavel: variavel, rows: rows),
+    );
+  }
+
   Future<void> _openKitPdf(List<Map<String, dynamic>> rows) async {
     // 'lista', 'totais' ou 'precos'.
     final tipo = await showDialog<String>(
@@ -4588,6 +4599,13 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                       if (isProduto)
                         OutlinedButton.icon(
                           onPressed: _isLoading ? null : () => _openProdutoPdf(visibleRows),
+                          icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
+                          label: Text('PDF', style: TextStyle(color: cs.primary)),
+                        ),
+                      // Despesas fixas/variáveis: tabela, total das ativas e fórmulas.
+                      if (isDespesaFixa || isDespesaVariavel)
+                        OutlinedButton.icon(
+                          onPressed: _isLoading ? null : () => _openDespesaPdf(visibleRows, variavel: isDespesaVariavel),
                           icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
                           label: Text('PDF', style: TextStyle(color: cs.primary)),
                         ),
