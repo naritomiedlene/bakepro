@@ -319,6 +319,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
                 '${formatPtBrCurrency(k.valor)} • ${_pedidos(k.porPedido.length)}',
                 VendasReport.qtd(k.quantidade),
                 _pedidosDoItem(k),
+                kit: true,
+                classificacao: k.classificacao,
               ),
           ],
           onAbrir: _abrirPedido,
@@ -389,6 +391,39 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   }
 }
 
+/// Cor do nome do kit nos relatórios: dourado, separa do laranja do pedido.
+Color _corKit(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? AppStatusColors.observacaoActionDark : AppStatusColors.observacaoActionLight;
+
+/// Selo azul com a classificação do kit, como na lista de Kits.
+class _SeloClassificacao extends StatelessWidget {
+  const _SeloClassificacao(this.nome);
+  final String nome;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(
+          color: AppStatusColors.categoriaBackground,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.label_rounded, size: 11, color: AppStatusColors.onCategoria),
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(
+                nome,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppStatusColors.onCategoria, fontSize: 10.5),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 class _Vazio extends StatelessWidget {
   const _Vazio();
 
@@ -457,8 +492,12 @@ class _Resumo extends StatelessWidget {
 }
 
 class _Linha {
-  const _Linha(this.rotulo, this.detalhe, this.valor, this.pedidos, {this.liquido});
+  const _Linha(this.rotulo, this.detalhe, this.valor, this.pedidos, {this.liquido, this.kit = false, this.classificacao});
   final String rotulo;
+
+  /// Linha de kit: nome em dourado e [classificacao] num selo ao lado.
+  final bool kit;
+  final String? classificacao;
   final String detalhe;
   final String valor;
   final List<_LinhaPedido> pedidos;
@@ -555,7 +594,18 @@ class _LinhaExpansivelState extends State<_LinhaExpansivel> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(l.rotulo, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                        if (!l.kit)
+                          Text(l.rotulo, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))
+                        else
+                          Wrap(
+                            spacing: AppSpacing.xs,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(l.rotulo, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: _corKit(context))),
+                              if (l.classificacao != null) _SeloClassificacao(l.classificacao!),
+                            ],
+                          ),
                         Text(l.detalhe, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                       ],
                     ),
@@ -721,7 +771,6 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
   Widget _kit(BuildContext context, VendasKit k) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final cor = theme.brightness == Brightness.dark ? AppStatusColors.observacaoActionDark : AppStatusColors.observacaoActionLight;
     final classificacao = k.classificacao;
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -739,27 +788,9 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
                   children: [
                     Text(
                       '${VendasReport.qtd(k.quantidade)} × ${k.nome}',
-                      style: theme.textTheme.bodySmall?.copyWith(color: cor, fontWeight: FontWeight.w600),
+                      style: theme.textTheme.bodySmall?.copyWith(color: _corKit(context), fontWeight: FontWeight.w600),
                     ),
-                    if (classificacao != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppStatusColors.categoriaBackground,
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.label_rounded, size: 11, color: AppStatusColors.onCategoria),
-                            const SizedBox(width: 3),
-                            Text(
-                              classificacao,
-                              style: theme.textTheme.labelSmall?.copyWith(color: AppStatusColors.onCategoria, fontSize: 10.5),
-                            ),
-                          ],
-                        ),
-                      ),
+                    if (classificacao != null) _SeloClassificacao(classificacao),
                   ],
                 ),
                 Text('${formatPtBrCurrency(k.preco)} cada', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),

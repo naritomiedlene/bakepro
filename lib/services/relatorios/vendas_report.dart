@@ -200,8 +200,11 @@ class FaturamentoDados {
 
 /// Quantidade vendida de um doce (produto) ou kit.
 class VendasItem {
-  VendasItem({required this.nome, this.grupo = ''});
+  VendasItem({required this.nome, this.grupo = '', this.classificacao});
   final String nome;
+
+  /// Classificação do kit (null nos doces e nos kits sem classificação).
+  final String? classificacao;
 
   /// Categoria do produto (vazio nos kits).
   final String grupo;
@@ -504,7 +507,8 @@ class VendasReport {
     final rows = await _pedidos(
       f,
       empresaId,
-      'pedidoid,status,${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), pedidokit(kitid,quantidade,precounitario,kit:kitid(nome))',
+      'pedidoid,status,${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), '
+      'pedidokit(kitid,quantidade,precounitario,kit:kitid(nome,classificacao:classificacaokitid(nome)))',
       soPagos: true,
     );
     final d = DocesVendidosDados()..pedidos = rows.length;
@@ -516,7 +520,7 @@ class VendasReport {
         final id = (k['kitid'] as num?)?.toInt();
         if (id == null) continue;
         final qtd = parsePtBrNumber(k['quantidade']) ?? 0;
-        kits.putIfAbsent(id, () => VendasItem(nome: _nome(k['kit'], 'Kit #$id')))
+        kits.putIfAbsent(id, () => VendasItem(nome: _nome(k['kit'], 'Kit #$id'), classificacao: _classificacaoDoKit(k['kit'])))
           ..somar(pedido, qtd)
           ..valor += qtd * (parsePtBrNumber(k['precounitario']) ?? 0);
       }
