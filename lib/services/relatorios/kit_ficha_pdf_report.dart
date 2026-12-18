@@ -104,11 +104,49 @@ class KitFichaPdfReport {
           ),
         );
 
+    pw.Widget formulas() {
+      String parcelas(Iterable<num?> valores) {
+        final v = valores.where((x) => x != null).toList();
+        return v.isEmpty ? 'nenhum' : v.map(money).join(' + ');
+      }
+
+      final kit = money(totalKit);
+      (String, String, String?) lista(String nome, String taxas, String contas, num? valor) =>
+          (nome, 'valor total do kit / (1 - $taxas) = $kit / (1 - $contas)', money(valor));
+      return RelatorioPdfBase.quadroFormulas([
+        (
+          'Valor dos produtos',
+          'soma de (preço de venda/un. x qtde) dos produtos: ${parcelas(produtos.map((p) => p.total))}',
+          money(totalProdutos),
+        ),
+        (
+          'Valor total embalagens',
+          'valor das embalagens x (1 + taxa adm) = ${money(totalEmbalagens)} x (1 + ${pct(taxaAdmPct ?? 0)})',
+          money(totalEmbalagensComTaxa),
+        ),
+        (
+          'Valor total do kit',
+          'valor dos produtos + valor total embalagens = ${money(totalProdutos ?? 0)} + ${money(totalEmbalagensComTaxa ?? 0)}',
+          kit,
+        ),
+        if (!somenteDelivery) ...[
+          lista('Lista site PIX', 'imposto - taxa motoboy - taxa PIX',
+              '${pct(impostoPct)} - ${pct(taxaMotoboyPct ?? 0)} - ${pct(taxaPixPct ?? 0)}', listaSite(taxaPixPct)),
+          lista('Lista site cartão', 'imposto - taxa motoboy - taxa cartão',
+              '${pct(impostoPct)} - ${pct(taxaMotoboyPct ?? 0)} - ${pct(taxaCartaoPct ?? 0)}', listaSite(taxaCartaoPct)),
+        ],
+        for (final d in deliveries)
+          lista('Lista ${d.nome}', 'taxa do app - imposto', '${pct(d.taxaPct)} - ${pct(impostoPct)}', listaDelivery(d)),
+      ]);
+    }
+
     final conteudo = <pw.Widget>[
       if (descricao != null && descricao.trim().isNotEmpty) ...[
         pw.Text(descricao.trim(), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
         pw.SizedBox(height: 8),
       ],
+      // Fórmulas com os valores deste kit (como nas fichas de produto e receita).
+      formulas(),
       // Resumo: mesmos cards do topo da tela do kit.
       pw.Row(children: [
         bloco('Produtos', money(totalProdutos)),

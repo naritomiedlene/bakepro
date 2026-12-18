@@ -67,6 +67,36 @@ num? calcularValorDeLista(num? valor, List<num?> percentuais) {
 
 /// Relatório "Preços dos kits" (mesmas informações da lista de kits).
 class KitPdfReport {
+  static String _pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v, decimalDigits: 2)}%';
+
+  /// Fórmulas do valor total do kit (com as taxas da empresa já preenchidas).
+  static List<(String, String, String?)> _formulasTotal(num? taxaAdmEmbalagemPct) => [
+        ('Total de produtos', 'soma de (preço de venda definido x quantidade) dos produtos do kit', null),
+        (
+          'Valor total embalagem',
+          'soma das embalagens x (1 + taxa adm embalagem)'
+              '${taxaAdmEmbalagemPct == null ? '' : ' = embalagens x (1 + ${_pct(taxaAdmEmbalagemPct)})'}',
+          null,
+        ),
+        ('Valor total do kit', 'total de produtos + valor total embalagem', null),
+      ];
+
+  /// Fórmulas do valor de lista do site (PIX e cartão), com as taxas da empresa.
+  static List<(String, String, String?)> _formulasSite(num? imposto, num? motoboy, num? pix, num? cartao) => [
+        (
+          'Lista site PIX',
+          'valor total do kit / (1 - imposto - taxa motoboy - taxa PIX) = '
+              'valor total / (1 - ${_pct(imposto)} - ${_pct(motoboy ?? 0)} - ${_pct(pix ?? 0)})',
+          null,
+        ),
+        (
+          'Lista site cartão',
+          'valor total do kit / (1 - imposto - taxa motoboy - taxa cartão) = '
+              'valor total / (1 - ${_pct(imposto)} - ${_pct(motoboy ?? 0)} - ${_pct(cartao ?? 0)})',
+          null,
+        ),
+      ];
+
   static Future<Uint8List> build({
     required PdfPageFormat format,
     required String empresa,
@@ -204,16 +234,27 @@ class KitPdfReport {
       conteudo: [
         if (linhas.isEmpty)
           pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text('Nenhum kit encontrado para o filtro selecionado.'))
-        else
+        else ...[
+          // Fórmulas no alto, com as taxas da empresa e de cada app.
+          RelatorioPdfBase.quadroFormulas([
+            ..._formulasTotal(null),
+            ..._formulasSite(impostoPct, taxaMotoboyPct, taxaPixPct, taxaCartaoPct),
+            for (final d in deliveries)
+              (
+                'Lista ${d.nome}',
+                'valor total do kit / (1 - taxa do app - imposto) = valor total / (1 - ${pct(d.taxaPct)} - ${pct(impostoPct)})',
+                null,
+              ),
+          ]),
           for (final c in classificacoes) ...[
             RelatorioPdfBase.tituloGrupo(c.isEmpty ? 'Sem classificação' : c, info: '${porClassificacao[c]!.length} kit(s)'),
             tabela(porClassificacao[c]!),
           ],
+        ],
         pw.SizedBox(height: 10),
         pw.Text(
-          'Valor de lista do site = valor total / (1 - imposto/100 - taxa motoboy/100 - taxa da forma de pagamento/100). '
-          'Valor de lista do delivery = valor total / (1 - taxa total do app/100 - imposto/100); preço único, pago no app. '
           'Taxa da forma de pagamento (só no site): PIX ou cartão de crédito (em branco conta como 0). '
+          'Nos apps de delivery o preço é único, pago no app; a taxa do app soma comissão e pagamento online. '
           'Praticado = preço digitado para o canal (verde; âmbar quando abaixo do valor de lista; "-" quando não informado).',
           style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
         ),
@@ -276,9 +317,15 @@ class KitPdfReport {
       colunasEsquerda: const {0, 1},
       larguras: {0: const pw.FlexColumnWidth(3), 1: const pw.FlexColumnWidth(2)},
       mensagemVazio: 'Nenhum kit encontrado para o filtro selecionado.',
-      notaFinal: 'Valor total embalagem = embalagens x (1 + taxa adm embalagem/100). '
-          'Valor total do kit = total de produtos + valor total embalagem. '
-          'Lista site = valor total do kit / (1 - imposto/100 - taxa motoboy/100 - taxa PIX ou cartão/100). '
+      // Fórmulas no alto, com as taxas da empresa já preenchidas.
+      antes: [
+        RelatorioPdfBase.quadroFormulas([
+          ..._formulasTotal(taxaAdmEmbalagemPct),
+          ..._formulasSite(impostoPct, taxaMotoboyPct, taxaPixPct, taxaCartaoPct),
+        ]),
+        pw.SizedBox(height: 2),
+      ],
+      notaFinal: 'Taxa PIX ou cartão em branco conta como 0. '
           'Praticado = preço digitado para o site em cada forma de pagamento ("-" quando não informado).',
     );
   }
