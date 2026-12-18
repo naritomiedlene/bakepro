@@ -175,23 +175,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         ],
       ),
       const SizedBox(height: AppSpacing.sm),
-      Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: [
-          OutlinedButton.icon(
-            onPressed: () => _escolherData(inicio: true),
-            icon: const Icon(Icons.calendar_today_rounded, size: 16),
-            label: Text('De ${formatarDataBr(_de)}'),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => _escolherData(inicio: false),
-            icon: const Icon(Icons.calendar_today_rounded, size: 16),
-            label: Text('Até ${formatarDataBr(_ate)}'),
-          ),
-        ],
-      ),
-      const SizedBox(height: AppSpacing.sm),
+      // "Contar pela" e as datas De/Até na mesma linha; no celular quebra.
       Wrap(
         spacing: AppSpacing.sm,
         runSpacing: AppSpacing.xs,
@@ -204,6 +188,16 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
               selected: _base == b,
               onSelected: (_) => _mudar(() => _base = b),
             ),
+          OutlinedButton.icon(
+            onPressed: () => _escolherData(inicio: true),
+            icon: const Icon(Icons.calendar_today_rounded, size: 16),
+            label: Text('De ${formatarDataBr(_de)}'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => _escolherData(inicio: false),
+            icon: const Icon(Icons.calendar_today_rounded, size: 16),
+            label: Text('Até ${formatarDataBr(_ate)}'),
+          ),
         ],
       ),
       if (_base == VendasBaseData.entrega)
@@ -680,7 +674,14 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
             fit: BoxFit.scaleDown,
             child: Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ),
-          Text(valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+          // Só os cartões fortes em negrito: com todos, a tela ofusca.
+          Text(
+            valor,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: forte ? FontWeight.w700 : FontWeight.w400,
+              color: forte ? null : cs.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );
@@ -846,7 +847,7 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', style: theme.textTheme.bodyMedium),
+                            Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', style: AppDestaque.nomeRegistro(context, theme.textTheme.bodyMedium)),
                             Text(
                               [if (p.data != null) formatarDataHoraBr(p.data), PedidoCodigos.statusLabel(p.status)].join(' • '),
                               style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
