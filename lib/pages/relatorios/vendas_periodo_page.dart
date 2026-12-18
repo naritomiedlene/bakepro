@@ -9,7 +9,6 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 enum VendasRelatorio { faturamento, doces }
-
 enum _Periodo {
   hoje('Hoje'),
   seteDias('Últimos 7 dias'),
@@ -717,6 +716,63 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     );
   }
 
+  /// Linha do kit na conta: nome em dourado (separa do laranja do pedido e
+  /// dos valores) e a classificação num selo ao lado, como na lista de Kits.
+  Widget _kit(BuildContext context, VendasKit k) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final cor = theme.brightness == Brightness.dark ? AppStatusColors.observacaoActionDark : AppStatusColors.observacaoActionLight;
+    final classificacao = k.classificacao;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${VendasReport.qtd(k.quantidade)} × ${k.nome}',
+                      style: theme.textTheme.bodySmall?.copyWith(color: cor, fontWeight: FontWeight.w600),
+                    ),
+                    if (classificacao != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: AppStatusColors.categoriaBackground,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.label_rounded, size: 11, color: AppStatusColors.onCategoria),
+                            const SizedBox(width: 3),
+                            Text(
+                              classificacao,
+                              style: theme.textTheme.labelSmall?.copyWith(color: AppStatusColors.onCategoria, fontSize: 10.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                Text('${formatPtBrCurrency(k.preco)} cada', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text(formatPtBrCurrency(k.total), style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
   static String _menos(num v) => '- ${formatPtBrCurrency(v)}';
 
   num? get _lucro {
@@ -796,13 +852,7 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     final lp = widget.linha;
     final p = lp.pedido;
     return [
-      for (final k in p.kits)
-        _conta(
-          context,
-          '${VendasReport.qtd(k.quantidade)} × ${k.nome}',
-          formatPtBrCurrency(k.total),
-          detalhe: '${formatPtBrCurrency(k.preco)} cada',
-        ),
+      for (final k in p.kits) _kit(context, k),
       if (p.frete > 0) _conta(context, 'Frete cobrado', formatPtBrCurrency(p.frete)),
       _conta(context, lp.liquido == null ? 'Total do pedido' : 'Faturamento Bruto', lp.valor, total: true),
       if (lp.liquido != null) ...[

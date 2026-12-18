@@ -63,9 +63,12 @@ class VendasPedido {
 
 /// Kit de um pedido, com a quantidade e o preço de venda do pedido.
 class VendasKit {
-  const VendasKit(this.kitId, this.nome, this.quantidade, this.preco);
+  const VendasKit(this.kitId, this.nome, this.quantidade, this.preco, {this.classificacao});
   final int? kitId;
   final String nome;
+
+  /// Nome da classificação do kit (null = kit sem classificação).
+  final String? classificacao;
   final num quantidade;
   final num preco;
   num get total => quantidade * preco;
@@ -441,7 +444,8 @@ class VendasReport {
       f,
       empresaId,
       'pedidoid,empresaid,status,tipopedido,formapagamento,formaentrega,valorfrete,taxadelivery,entregavalor,entregastatus,'
-      '${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), pedidokit(kitid,quantidade,precounitario,kit:kitid(nome)), '
+      '${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), '
+      'pedidokit(kitid,quantidade,precounitario,kit:kitid(nome,classificacao:classificacaokitid(nome))), '
       'empresadelivery:empresadeliveryid(taxadelivery,delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
     );
     final d = FaturamentoDados(comLucro: comLucro)..porMes = f.ate.difference(f.de).inDays > 62;
@@ -457,6 +461,7 @@ class VendasReport {
               _nome(k['kit'], 'Kit #${k['kitid']}'),
               parsePtBrNumber(k['quantidade']) ?? 0,
               parsePtBrNumber(k['precounitario']) ?? 0,
+              classificacao: _classificacaoDoKit(k['kit']),
             ),
       ];
       final kits = kitsDoPedido.fold<num>(0, (s, k) => s + k.total);
@@ -571,6 +576,13 @@ class VendasReport {
   static String _nome(Object? rel, String padrao) {
     final s = ((rel as Map?)?['nome'] ?? '').toString().trim();
     return s.isEmpty ? padrao : s;
+  }
+
+  /// Nome da classificação do kit (embed kit -> classificacao); null se não tiver.
+  static String? _classificacaoDoKit(Object? kit) {
+    final c = kit is Map ? kit['classificacao'] : null;
+    final s = (c is Map ? c['nome'] ?? '' : '').toString().trim();
+    return s.isEmpty ? null : s;
   }
 
   /// Quantidade sem casas decimais quando inteira.
