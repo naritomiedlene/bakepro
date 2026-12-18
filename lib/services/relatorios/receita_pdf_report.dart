@@ -262,6 +262,41 @@ class ReceitaPdfReport {
       );
     }
 
+    // Fórmulas com os valores da receita, logo acima dos cards de custo.
+    pw.Widget formulas(ReceitaPdfDados r) {
+      String soma(List<ReceitaPdfItem> itens) =>
+          itens.isEmpty ? 'nenhum' : itens.map((i) => money(i.custoNaReceita)).join(' + ');
+      final rendimento = [if (r.qtdReceita != null) qtde(r.qtdReceita), if (r.unidade != null) r.unidade!].join(' ');
+      final q = r.qtdReceita;
+      return pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 2),
+        child: RelatorioPdfBase.quadroFormulas([
+          (
+            'Custo dos ingredientes',
+            'soma de (custo unit. x qtde) de cada ingrediente: ${soma(r.ingredientes)}',
+            money(r.custoIngredientes),
+          ),
+          (
+            'Custo dos materiais',
+            'soma de (custo unit. x qtde) de cada material: ${soma(r.materiais)}',
+            money(r.custoMateriais),
+          ),
+          (
+            'Custo total da receita',
+            'custo dos ingredientes + custo dos materiais = ${money(r.custoIngredientes)} + ${money(r.custoMateriais)}',
+            money(r.custoTotal),
+          ),
+          (
+            'Custo por unidade',
+            q == null || q == 0
+                ? 'custo total / rendimento (sem rendimento)'
+                : 'custo total / rendimento = ${money(r.custoTotal)} / $rendimento',
+            q == null || q == 0 ? '-' : formatPtBrCurrency(r.custoTotal / q, decimalDigits: 4),
+          ),
+        ]),
+      );
+    }
+
     String tituloReceita(ReceitaPdfDados r) {
       final rendimento = [
         if (r.qtdReceita != null) qtde(r.qtdReceita),
@@ -294,14 +329,14 @@ class ReceitaPdfReport {
       final descricaoLonga = (r.descricao?.length ?? 0) > _descricaoLongaAcima;
 
       if (!descricaoLonga && r.ingredientes.length + r.materiais.length <= _receitaInteiraAte) {
-        return [junto([titulo, if (descricao != null) descricao, resumo(r), ing.primeiro, mat.primeiro])];
+        return [junto([titulo, if (descricao != null) descricao, formulas(r), resumo(r), ing.primeiro, mat.primeiro])];
       }
       return [
         if (descricaoLonga) ...[
           junto([titulo, descricao!]),
-          junto([resumo(r), ing.primeiro]),
+          junto([formulas(r), resumo(r), ing.primeiro]),
         ] else
-          junto([titulo, if (descricao != null) descricao, resumo(r), ing.primeiro]),
+          junto([titulo, if (descricao != null) descricao, formulas(r), resumo(r), ing.primeiro]),
         if (ing.resto != null) ing.resto!,
         junto([mat.primeiro]),
         if (mat.resto != null) mat.resto!,
@@ -412,8 +447,17 @@ class ReceitaPdfReport {
         11: const pw.FlexColumnWidth(0.8),
       },
       mensagemVazio: 'Nenhuma receita encontrada para o filtro selecionado.',
-      notaFinal: 'Ingred./Mat. = quantidade de ingredientes e de materiais da receita. '
-          'Custo / un. = custo total ÷ rendimento da receita.',
+      // Fórmulas no alto (uma vez; os valores de cada receita estão na linha dela).
+      antes: [
+        RelatorioPdfBase.quadroFormulas(const [
+          ('Custo ingredientes', 'soma de (custo unit. x qtde) de cada ingrediente da receita', null),
+          ('Custo materiais', 'soma de (custo unit. x qtde) de cada material da receita', null),
+          ('Custo total', 'custo ingredientes + custo materiais', null),
+          ('Custo / un.', 'custo total / rendimento da receita', null),
+        ]),
+        pw.SizedBox(height: 2),
+      ],
+      notaFinal: 'Ingred./Mat. = quantidade de ingredientes e de materiais da receita.',
     );
   }
 

@@ -89,6 +89,37 @@ class RelatorioPdfBase {
     return t;
   }
 
+  /// Quadro das fórmulas: cada linha "nome = conta = resultado" (sem
+  /// resultado, só "nome = conta"). Usado nos PDFs de produtos e de receitas.
+  static pw.Widget quadroFormulas(List<(String, String, String?)> linhas) => pw.Container(
+        width: double.infinity,
+        margin: const pw.EdgeInsets.only(bottom: 5),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            for (final (i, (nome, conta, resultado)) in linhas.indexed)
+              pw.Padding(
+                padding: pw.EdgeInsets.only(top: i == 0 ? 0 : 2),
+                child: pw.RichText(
+                  text: pw.TextSpan(
+                    style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
+                    children: [
+                      pw.TextSpan(text: '$nome = ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.brown800)),
+                      pw.TextSpan(text: conta),
+                      if (resultado != null) pw.TextSpan(text: ' = $resultado', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+
   /// Faixa de título de um grupo (ex.: categoria, receita), com informação opcional.
   static pw.Widget tituloGrupo(String titulo, {String? info}) => pw.Container(
         margin: const pw.EdgeInsets.only(top: 10, bottom: 4),
