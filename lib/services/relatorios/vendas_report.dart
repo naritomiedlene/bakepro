@@ -288,6 +288,22 @@ class FaturamentoDados {
     return c..arredondar();
   }
 
+  /// Total de cada taxa descontada dos pedidos pagos, pelo nome sem o
+  /// percentual ("Imposto 5%" e "Imposto 4%" somam juntos). Null se algum
+  /// pedido não pôde ser calculado.
+  Map<String, num>? get taxasPorNome {
+    final taxas = <String, num>{};
+    for (final (p, _) in total.lista) {
+      final descontos = p.descontos;
+      if (descontos == null) return null;
+      for (final d in descontos) {
+        final nome = d.rotulo.replaceFirst(RegExp(r' [\d.,]+%$'), '');
+        taxas[nome] = (taxas[nome] ?? 0) + d.valor;
+      }
+    }
+    return taxas;
+  }
+
   num get ticketMedio => total.pedidos == 0 ? 0 : total.total / total.pedidos;
 }
 
@@ -807,21 +823,8 @@ class VendasReport {
           ),
         ];
     // Fórmulas com os totais do período.
-    final pagos = total.lista.map((e) => e.$1).toList();
-    final todasTaxas = <String, num>{};
-    var taxasOk = comLucro;
-    for (final p in pagos) {
-      final ds = p.descontos;
-      if (ds == null) {
-        taxasOk = false;
-        continue;
-      }
-      for (final d in ds) {
-        // "Imposto 5%" e "Imposto 4%" somam juntos: agrupa pelo nome sem o percentual.
-        final nome = d.rotulo.replaceFirst(RegExp(r' [\d.,]+%$'), '');
-        todasTaxas[nome] = (todasTaxas[nome] ?? 0) + d.valor;
-      }
-    }
+    final todasTaxas = (comLucro ? dados.taxasPorNome : null) ?? const <String, num>{};
+    final taxasOk = comLucro && dados.taxasPorNome != null;
     final somaTaxas = todasTaxas.values.fold<num>(0, (a, b) => a + b);
     final formulas = <(String, String, String?)>[
       ('Kits', 'soma de (quantidade x preço) dos kits dos pedidos pagos', formatPtBrCurrency(total.kits)),

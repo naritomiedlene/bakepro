@@ -250,6 +250,140 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   List<_LinhaPedido> _pedidosDoItem(VendasItem i) =>
       [for (final e in i.porPedido.entries) _LinhaPedido(e.key, VendasReport.qtd(e.value))];
 
+  /// Cartões do faturamento; cada um abre a fórmula com os valores do período.
+  List<_CartaoResumo> _cartoesFaturamento(FaturamentoDados d) {
+    final total = d.total;
+    final liquido = total.liquido;
+    final custo = _custoPeriodo;
+    final lucro = liquido == null || custo == null ? null : liquido - custo.total;
+    final lucroLiquido = lucro == null ? null : lucro - custo!.despesas;
+    final taxas = d.comLucro ? d.taxasPorNome : null;
+    final descontado = liquido == null ? null : total.total - liquido;
+    String menos(num v) => '- ${formatPtBrCurrency(v)}';
+    // Os custos chegam depois do faturamento.
+    String aposCusto(num? v, [String Function(num)? formato]) => liquido != null && custo == null && !_custoFalhou
+        ? '...'
+        : v == null
+            ? '-'
+            : (formato ?? formatPtBrCurrency)(v);
+    final bruto = ('Faturamento Bruto', formatPtBrCurrency(total.total));
+    return [
+      _CartaoResumo(
+        bruto.$1,
+        bruto.$2,
+        cor: _corBruto(context),
+        formula: 'Kits + frete cobrado do cliente, nos pedidos já pagos.',
+        partes: [('Kits', formatPtBrCurrency(total.kits)), ('+ Frete', formatPtBrCurrency(total.frete))],
+      ),
+      if (d.comLucro) ...[
+        _CartaoResumo(
+          'Faturamento Líquido',
+          VendasReport.valorOuTraco(liquido),
+          cor: _corLiquido(context),
+          formula: 'Faturamento bruto - taxas descontadas.',
+          partes: [bruto, ('- Taxas descontadas', descontado == null ? '-' : menos(descontado))],
+        ),
+        _CartaoResumo(
+          _rotuloLucro(lucro),
+          aposCusto(lucro),
+          cor: _corLucro(context, lucro),
+          formula: 'Faturamento líquido - custos dos kits vendidos, pelos cadastros de hoje.',
+          partes: [
+            ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
+            ('- Custo de produção', aposCusto(custo?.producao, menos)),
+            ('- Embalagens', aposCusto(custo?.embalagens, menos)),
+            ('- Taxa administrativa (embalagens)', aposCusto(custo?.taxaAdm, menos)),
+          ],
+        ),
+        _CartaoResumo(
+          _rotuloLucro(lucroLiquido, liquido: true),
+          aposCusto(lucroLiquido),
+          cor: _corLucro(context, lucroLiquido),
+          formula: 'Lucro - rateio das despesas fixas e variáveis ativas, pela categoria de cada doce.',
+          partes: [
+            (_rotuloLucro(lucro), aposCusto(lucro)),
+            ('- Despesas fixas e variáveis (rateio)', aposCusto(custo?.despesas, menos)),
+          ],
+        ),
+        _CartaoResumo(
+          'Taxas descontadas',
+          VendasReport.valorOuTraco(descontado),
+          formula: 'Soma das taxas de cada pedido. Imposto, taxa do app de delivery, PIX e cartão: percentual × bruto. '
+              'Motoboy: percentual × kits ou, se a entrega foi chamada por um app, o valor cobrado por ele.',
+          partes: [
+            for (final (i, t) in (taxas ?? const <String, num>{}).entries.indexed)
+              ('${i == 0 ? '' : '+ '}${t.key}', formatPtBrCurrency(t.value)),
+          ],
+        ),
+      ],
+      _CartaoResumo(
+        'Pedidos',
+        '${total.pedidos}',
+        formula: 'Quantidade de pedidos já pagos no período: aguardando embalar, aguardando despachar e despachados.',
+        partes: [
+          for (final (i, e) in _pedidosPorStatus(total).entries.indexed)
+            ('${i == 0 ? '' : '+ '}${PedidoCodigos.statusLabel(e.key)}', '${e.value}'),
+        ],
+      ),
+      _CartaoResumo(
+        'Ticket médio',
+        formatPtBrCurrency(d.ticketMedio),
+        formula: 'Faturamento bruto ÷ pedidos.',
+        partes: [bruto, ('÷ Pedidos', '${total.pedidos}')],
+      ),
+      _CartaoResumo(
+        'Kits',
+        formatPtBrCurrency(total.kits),
+        formula: 'Soma de quantidade × preço de cada kit, pelo preço gravado no pedido.',
+        partes: _parcelas(_kitsPorPreco(total), 'Demais kits'),
+      ),
+      _CartaoResumo(
+        'Frete',
+        formatPtBrCurrency(total.frete),
+        formula: 'Soma do frete cobrado do cliente em cada pedido.',
+        partes: _parcelas([
+          for (final (p, _) in total.lista)
+            if (p.frete > 0) ('Pedido nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', p.frete),
+        ], 'Demais pedidos'),
+      ),
+    ];
+  }
+
+  /// Kits vendidos, "quantidade × nome (preço cada)", com o total de cada um.
+  static List<(String, num)> _kitsPorPreco(VendasGrupo g) {
+    final quantidades = <(String, num), num>{};
+    for (final (p, _) in g.lista) {
+      for (final k in p.kits) {
+        quantidades[(k.nome, k.preco)] = (quantidades[(k.nome, k.preco)] ?? 0) + k.quantidade;
+      }
+    }
+    return [
+      for (final MapEntry(key: (nome, preco), value: qtd) in quantidades.entries)
+        ('${VendasReport.qtd(qtd)} × $nome (${formatPtBrCurrency(preco)} cada)', qtd * preco),
+    ];
+  }
+
+  /// Parcelas de uma soma, da maior para a menor. Em períodos longos, as
+  /// menores saem juntas na linha [demais].
+  static List<(String, String)> _parcelas(List<(String, num)> valores, String demais) {
+    const maximo = 10;
+    final lista = [...valores]..sort((a, b) => b.$2.compareTo(a.$2));
+    final corte = lista.length > maximo + 1 ? maximo : lista.length;
+    final resto = lista.skip(corte);
+    return [
+      for (final (i, (rotulo, valor)) in lista.take(corte).indexed) ('${i == 0 ? '' : '+ '}$rotulo', formatPtBrCurrency(valor)),
+      if (resto.isNotEmpty) ('+ $demais (${resto.length})', formatPtBrCurrency(resto.fold<num>(0, (s, e) => s + e.$2))),
+    ];
+  }
+
+  static Map<String?, int> _pedidosPorStatus(VendasGrupo g) {
+    final m = <String?, int>{};
+    for (final (p, _) in g.lista) {
+      m[p.status] = (m[p.status] ?? 0) + 1;
+    }
+    return m;
+  }
+
   List<Widget> _corpoFaturamento(FaturamentoDados d) {
     final comLucro = d.comLucro;
     final total = d.total;
@@ -265,25 +399,11 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     final aguardando = d.aguardandoPagamento;
     final custo = _custoPeriodo;
     final lucro = liquido == null || custo == null ? null : liquido - custo.total;
-    final lucroLiquido = lucro == null ? null : lucro - custo!.despesas;
-    String valorLucro(num? v) => liquido != null && custo == null && !_custoFalhou ? '...' : VendasReport.valorOuTraco(v);
     return [
       if (total.pedidos == 0)
         const _Vazio()
       else ...[
-        _Resumo([
-          ('Faturamento Bruto', formatPtBrCurrency(total.total)),
-          if (comLucro) ...[
-            ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
-            (_rotuloLucro(lucro), valorLucro(lucro)),
-            (_rotuloLucro(lucroLiquido, liquido: true), valorLucro(lucroLiquido)),
-            ('Taxas descontadas', VendasReport.valorOuTraco(liquido == null ? null : total.total - liquido)),
-          ],
-          ('Pedidos', '${total.pedidos}'),
-          ('Ticket médio', formatPtBrCurrency(d.ticketMedio)),
-          ('Kits', formatPtBrCurrency(total.kits)),
-          ('Frete', formatPtBrCurrency(total.frete)),
-        ], cores: [_corBruto(context), if (comLucro) ...[_corLiquido(context), _corLucro(context, lucro), _corLucro(context, lucroLiquido)]]),
+        _Resumo(_cartoesFaturamento(d)),
         if (comLucro && liquido == null) const _Nota(VendasReport.notaSemLiquido),
         if (_custoFalhou) const _Nota('Não foi possível carregar os custos: o lucro não foi calculado.'),
         if (lucro != null && custo!.semCusto.isNotEmpty)
@@ -326,10 +446,10 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         const _Vazio()
       else ...[
         _Resumo([
-          ('Doces vendidos', VendasReport.qtd(d.totalDoces)),
-          ('Kits vendidos', VendasReport.qtd(d.totalKits)),
-          ('Pedidos', '${d.pedidos}'),
-        ], cores: [AppDestaque.cor(context)]),
+          _CartaoResumo('Doces vendidos', VendasReport.qtd(d.totalDoces), cor: AppDestaque.cor(context)),
+          _CartaoResumo('Kits vendidos', VendasReport.qtd(d.totalKits)),
+          _CartaoResumo('Pedidos', '${d.pedidos}'),
+        ]),
         for (final e in d.porCategoria.entries)
           _Secao(
             e.key,
@@ -501,47 +621,191 @@ String _rotuloLucro(num? v, {bool liquido = false}) => '${v != null && v < 0 ? '
 /// Bordas e divisórias suaves (a cor padrão do tema sai quase branca no escuro).
 Color _corBorda(BuildContext context) => Theme.of(context).colorScheme.outline.withValues(alpha: 0.45);
 
-/// Cartões com os números principais: os primeiros têm borda e valor nas
-/// [cores]; os demais ficam suaves.
-class _Resumo extends StatelessWidget {
-  const _Resumo(this.valores, {required this.cores});
-  final List<Color> cores;
-  final List<(String, String)> valores;
+/// Número principal do relatório. Com [cor], borda e valor em destaque.
+class _CartaoResumo {
+  const _CartaoResumo(this.rotulo, this.valor, {this.cor, this.formula, this.partes = const []});
+  final String rotulo;
+  final String valor;
+  final Color? cor;
+
+  /// Como o valor é calculado (null = o cartão não abre).
+  final String? formula;
+
+  /// Valores que entram na conta, na ordem da fórmula.
+  final List<(String, String)> partes;
+}
+
+/// Cartões com os números principais; o toque abre a fórmula embaixo deles.
+class _Resumo extends StatefulWidget {
+  const _Resumo(this.cartoes);
+  final List<_CartaoResumo> cartoes;
+
+  @override
+  State<_Resumo> createState() => _ResumoState();
+}
+
+class _ResumoState extends State<_Resumo> {
+  /// Posição do cartão com a fórmula aberta (um por vez).
+  int? _aberto;
+  final _chaveFormula = GlobalKey();
+
+  void _tocar(int i) {
+    setState(() => _aberto = _aberto == i ? null : i);
+    if (_aberto == null) return;
+    // No celular a fórmula pode abrir fora da tela: rola só o necessário.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _chaveFormula.currentContext;
+      if (c == null) return;
+      Scrollable.ensureVisible(
+        c,
+        duration: const Duration(milliseconds: 200),
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  Widget _cartao(BuildContext context, int i, _CartaoResumo c, {required bool estreita}) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final aberto = _aberto == i;
+    final raio = BorderRadius.circular(AppRadius.md);
+    final conteudo = Container(
+      constraints: const BoxConstraints(minWidth: 130),
+      padding: EdgeInsets.symmetric(horizontal: estreita ? AppSpacing.sm : AppSpacing.md, vertical: 12),
+      decoration: BoxDecoration(
+        color: aberto ? cs.onSurface.withValues(alpha: 0.06) : null,
+        border: Border.all(color: c.cor ?? _corBorda(context)),
+        borderRadius: raio,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Reduz a letra em vez de quebrar a linha: os cartões ficam da mesma altura.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(c.rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                if (c.formula != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  Icon(aberto ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: cs.onSurfaceVariant),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            c.valor,
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500, color: c.cor ?? cs.secondary),
+          ),
+        ],
+      ),
+    );
+    if (c.formula == null) return conteudo;
+    return Semantics(
+      button: true,
+      expanded: aberto,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(onTap: () => _tocar(i), borderRadius: raio, child: conteudo),
+      ),
+    );
+  }
+
+  Widget _formula(BuildContext context, _CartaoResumo c) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    Widget linha(String rotulo, String valor, TextStyle? estilo) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(rotulo, style: estilo)),
+              const SizedBox(width: AppSpacing.sm),
+              Text(valor, style: estilo),
+            ],
+          ),
+        );
+    return Container(
+      key: _chaveFormula,
+      margin: const EdgeInsets.only(top: AppSpacing.sm),
+      padding: AppSpacing.paddingMd,
+      constraints: const BoxConstraints(maxWidth: 560),
+      decoration: BoxDecoration(
+        color: cs.onSurface.withValues(alpha: 0.06),
+        border: Border.all(color: c.cor ?? _corBorda(context)),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Como é calculado: ${c.rotulo}',
+                      style: theme.textTheme.titleSmall?.copyWith(color: c.cor ?? cs.secondary, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(c.formula!, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              // Material próprio: o efeito de toque aparece sobre o fundo.
+              Material(
+                type: MaterialType.transparency,
+                child: IconButton(
+                  onPressed: () => setState(() => _aberto = null),
+                  icon: const Icon(Icons.expand_less_rounded),
+                  tooltip: 'Recolher',
+                  color: cs.onSurfaceVariant,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final (rotulo, valor) in c.partes) linha(rotulo, valor, theme.textTheme.bodySmall),
+          if (c.partes.isNotEmpty) Divider(height: AppSpacing.sm, color: _corBorda(context)),
+          linha('= ${c.rotulo}', c.valor, theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: c.cor)),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    Color? cor(int i) => i < cores.length ? cores[i] : null;
+    final cartoes = widget.cartoes;
+    final aberto = _aberto;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final (i, (rotulo, valor)) in valores.indexed)
-            Container(
-              constraints: const BoxConstraints(minWidth: 130),
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12),
-              decoration: BoxDecoration(
-                border: Border.all(color: cor(i) ?? _corBorda(context)),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          LayoutBuilder(
+            builder: (context, limites) {
+              // No celular, duas colunas iguais.
+              final estreita = limites.maxWidth < 560;
+              final largura = ((limites.maxWidth - AppSpacing.sm) / 2).floorToDouble();
+              return Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
                 children: [
-                  Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                  const SizedBox(height: 2),
-                  Text(
-                    valor,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: cor(i) ?? cs.secondary,
-                    ),
-                  ),
+                  for (final (i, c) in cartoes.indexed)
+                    estreita
+                        ? SizedBox(width: largura, child: _cartao(context, i, c, estreita: true))
+                        : _cartao(context, i, c, estreita: false),
                 ],
-              ),
-            ),
+              );
+            },
+          ),
+          if (aberto != null && aberto < cartoes.length) _formula(context, cartoes[aberto]),
         ],
       ),
     );
