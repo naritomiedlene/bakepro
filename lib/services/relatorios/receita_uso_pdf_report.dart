@@ -124,6 +124,30 @@ class ReceitaUsoPdfReport {
     final totalCusto = custoUn == null ? null : custoUn * totalQtde;
 
     final rendimento = dados.qtdReceita == null ? '-' : qtde(dados.qtdReceita!);
+
+    // Fórmulas com os valores desta receita (o 1º produto como exemplo).
+    final ex = produtos.where((p) => p.parcelas.isNotEmpty).firstOrNull;
+    final formulas = <(String, String, String?)>[
+      (
+        'Custo por ${dados.unidade ?? 'unidade'}',
+        'custo da receita / rendimento = ${money(dados.custoReceita)} / $rendimento',
+        money(custoUn, casas: 4),
+      ),
+      if (ex != null)
+        (
+          'Custo no produto',
+          'custo por ${dados.unidade ?? 'unidade'} x quantidade utilizada '
+              '(ex.: ${ex.produto}: ${money(custoUn, casas: 4)} x ${qtde(ex.quantidade)})',
+          money(custoNoProduto(ex.quantidade)),
+        ),
+      if (produtos.length > 1)
+        (
+          'Total',
+          'soma das quantidades utilizadas x custo por ${dados.unidade ?? 'unidade'} = '
+              '${qtde(totalQtde)} x ${money(custoUn, casas: 4)}',
+          money(totalCusto),
+        ),
+    ];
     return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: 'Uso da receita nos produtos',
@@ -142,6 +166,7 @@ class ReceitaUsoPdfReport {
             child: pw.Text('Esta receita não é usada em nenhum produto.'),
           )
         else ...[
+          RelatorioPdfBase.quadroFormulas(formulas),
           RelatorioPdfBase.tituloGrupo('Produtos', info: '${produtos.length} produto(s)'),
           RelatorioPdfBase.tabela(
             headers: const ['Código', 'Produto', 'Categoria', 'Situação', 'Qtde utilizada', 'Custo no produto'],
@@ -167,11 +192,6 @@ class ReceitaUsoPdfReport {
               5: const pw.FlexColumnWidth(1.1),
             },
             linhasDestaque: produtos.length > 1 ? {produtos.length} : const {},
-          ),
-          pw.SizedBox(height: 8),
-          pw.Text(
-            'Custo no produto = custo da receita ÷ rendimento × quantidade utilizada.',
-            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
           ),
         ],
       ],
