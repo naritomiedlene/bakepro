@@ -1226,16 +1226,23 @@ class _PedidoCard extends StatelessWidget {
 
     // Etiquetas: entrega, data prevista, kits e frete; o Total fica à parte.
     final etiquetas = <Widget>[
-      _Chip(icon: PedidoCodigos.entregaIcon(forma), texto: formaTexto),
+      // Entregador de app integrado: ícone do veículo escolhido (moto, carro…).
+      // Com entrega (própria ou app), o frete cobrado vai no mesmo selo.
+      _Chip(
+        icon: appEntrega != null ? AppEntrega.servicoIcon(row['entregaservico']?.toString()) : PedidoCodigos.entregaIcon(forma),
+        // Espaços não separáveis: "Frete R$ 0,00" não se divide ao quebrar a linha.
+        texto: comFrete ? '$formaTexto • ${'Frete ${formatPtBrCurrency(frete)}'.replaceAll(' ', '\u00A0')}' : formaTexto,
+        // Celular: quebra em duas linhas em vez de cortar o valor do frete.
+        maxLinhas: 2,
+      ),
       // Data e hora previstas da entrega (ou da retirada).
       if (entrega != null)
         _Chip(
           icon: Icons.event_rounded,
           texto: '${forma == PedidoCodigos.entregaRetirada ? 'Retirada' : 'Entrega'} ${formatarDataHoraBr(entrega)}',
         ),
-      // Valores: kits e frete cobrado (quando há entrega).
+      // Valor dos kits (o frete fica no selo da entrega).
       _Chip(icon: Icons.card_giftcard_rounded, texto: 'Kits ${formatPtBrCurrency(totalKits)}'),
-      if (comFrete) _Chip(icon: Icons.local_shipping_rounded, texto: 'Frete ${formatPtBrCurrency(frete)}'),
       // A situação da entrega fica num selo abaixo do status do pedido.
       if (appEntrega != null && entregaStatus != null && entregaValor != null && !appEntrega.podeChamar(entregaStatus))
         _Chip(icon: Icons.delivery_dining_rounded, texto: 'Custo ${appEntrega.nome} ${formatPtBrCurrency(entregaValor)}'),

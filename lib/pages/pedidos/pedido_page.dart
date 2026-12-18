@@ -2471,11 +2471,7 @@ class _CotacaoEntregaSheet extends StatelessWidget {
                             child: Row(
                               children: [
                                 Icon(
-                                  switch (c.servico.toUpperCase()) {
-                                    'LALAGO' => Icons.two_wheeler_rounded,
-                                    'UBER' => Icons.delivery_dining_rounded,
-                                    _ => Icons.directions_car_rounded,
-                                  },
+                                  AppEntrega.servicoIcon(c.servico),
                                   color: cs.primary,
                                 ),
                                 const SizedBox(width: AppSpacing.sm),

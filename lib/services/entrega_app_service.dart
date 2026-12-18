@@ -1,6 +1,6 @@
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/utils/number_parsing.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 /// Empresas de entrega rápida integradas por API (cadastro Entrega Rápida).
 /// Cada uma tem uma função no Supabase com o mesmo contrato
@@ -37,6 +37,15 @@ enum AppEntrega {
         'TRUCK' || 'TRUCK175' || 'TRUCK330' => 'Caminhão',
         'UBER' => 'Entregador Uber',
         final s => s.isEmpty ? '—' : s,
+      };
+
+  /// Ícone do veículo (moto, carro, utilitário…); sem veículo gravado, moto.
+  static IconData servicoIcon(String? servico) => switch ((servico ?? '').toUpperCase()) {
+        'CAR' => Icons.directions_car_rounded,
+        'UV_FIORINO' || 'VAN' || 'MPV' => Icons.airport_shuttle_rounded,
+        'TRUCK' || 'TRUCK175' || 'TRUCK330' => Icons.local_shipping_rounded,
+        'UBER' => Icons.delivery_dining_rounded,
+        _ => Icons.two_wheeler_rounded,
       };
 
   /// Situação da entrega, em português.
