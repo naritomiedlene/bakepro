@@ -1189,6 +1189,13 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final q = _kitSearchController.text.trim();
     if (q == _kitSearchQuery) return;
     setState(() => _kitSearchQuery = q);
+    _voltarListaAoTopo();
+  }
+
+  /// Filtro trocado: a lista muda de tamanho, e manter a rolagem anterior
+  /// abria a lista no meio de um registro. Volta ao topo.
+  void _voltarListaAoTopo() {
+    if (_listScrollController.hasClients) _listScrollController.jumpTo(0);
   }
 
   void _onNomeSearchChanged() {
@@ -4198,7 +4205,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                           label: (c['nome'] ?? '').toString(),
                         ),
                   ],
-                  onChanged: (v) => setState(() => _kitClassificacaoFiltroId = v),
+                  onChanged: (v) {
+                    setState(() => _kitClassificacaoFiltroId = v);
+                    _voltarListaAoTopo();
+                  },
                 ),
               ),
               kitFiltroLinha(
@@ -4213,7 +4223,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     const SearchableOption<String?>(value: null, label: 'TODOS'),
                     for (final o in kitCanaisVenda) SearchableOption<String?>(value: o.value, label: o.label),
                   ],
-                  onChanged: (v) => setState(() => _kitCanalFiltro = v),
+                  onChanged: (v) {
+                    setState(() => _kitCanalFiltro = v);
+                    _voltarListaAoTopo();
+                  },
                 ),
               ),
             ],
