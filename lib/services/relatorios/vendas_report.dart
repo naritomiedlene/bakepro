@@ -663,6 +663,60 @@ class VendasReport {
             ],
           ),
         ];
+    // Fórmulas com os totais do período.
+    final pagos = total.lista.map((e) => e.$1).toList();
+    final todasTaxas = <String, num>{};
+    var taxasOk = comLucro;
+    for (final p in pagos) {
+      final ds = p.descontos;
+      if (ds == null) {
+        taxasOk = false;
+        continue;
+      }
+      for (final d in ds) {
+        // "Imposto 5%" e "Imposto 4%" somam juntos: agrupa pelo nome sem o percentual.
+        final nome = d.rotulo.replaceFirst(RegExp(r' [\d.,]+%$'), '');
+        todasTaxas[nome] = (todasTaxas[nome] ?? 0) + d.valor;
+      }
+    }
+    final somaTaxas = todasTaxas.values.fold<num>(0, (a, b) => a + b);
+    final formulas = <(String, String, String?)>[
+      ('Kits', 'soma de (quantidade x preço) dos kits dos pedidos pagos', formatPtBrCurrency(total.kits)),
+      (
+        'Bruto',
+        'kits + frete cobrado do cliente = ${formatPtBrCurrency(total.kits)} + ${formatPtBrCurrency(total.frete)}',
+        formatPtBrCurrency(total.total),
+      ),
+      (
+        'Ticket médio',
+        'bruto / pedidos = ${formatPtBrCurrency(total.total)} / ${total.pedidos}',
+        formatPtBrCurrency(dados.ticketMedio),
+      ),
+      ('%', 'bruto da linha / bruto total', null),
+      if (comLucro) ...[
+        (
+          'Taxas',
+          'imposto x bruto; delivery: taxa do app x bruto; balcão: taxa do PIX ou do cartão x bruto e, com entrega, '
+              'taxa motoboy x kits (ou o valor cobrado pelo app de entrega)',
+          null,
+        ),
+        if (taxasOk) ...[
+          (
+            'Total de taxas',
+            todasTaxas.isEmpty
+                ? 'nenhuma taxa no período'
+                : todasTaxas.entries.map((e) => '${e.key} ${formatPtBrCurrency(e.value)}').join(' + '),
+            formatPtBrCurrency(somaTaxas),
+          ),
+          (
+            'Líquido',
+            'bruto - total de taxas = ${formatPtBrCurrency(total.total)} - ${formatPtBrCurrency(somaTaxas)}',
+            valorOuTraco(total.liquido),
+          ),
+        ] else
+          ('Líquido', 'bruto - taxas de cada pedido', valorOuTraco(total.liquido)),
+      ],
+    ];
     return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: 'Faturamento',
@@ -681,6 +735,8 @@ class VendasReport {
             '${total.pedidos} pedido(s)   |   Ticket médio: ${formatPtBrCurrency(dados.ticketMedio)}',
             style: const pw.TextStyle(fontSize: 10),
           ),
+          pw.SizedBox(height: 6),
+          RelatorioPdfBase.quadroFormulas(formulas),
           ...secao('Por canal de venda', 'Canal', dados.porCanal),
           ...secao('Por forma de pagamento', 'Forma de pagamento', dados.porPagamento),
           ...secao(dados.porMes ? 'Por mês' : 'Por dia', dados.porMes ? 'Mês' : 'Dia', dados.porData),
@@ -711,6 +767,21 @@ class VendasReport {
           pw.Text('Doces vendidos: ${qtd(dados.totalDoces)}', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 2),
           pw.Text('${qtd(dados.totalKits)} kit(s) em ${dados.pedidos} pedido(s)', style: const pw.TextStyle(fontSize: 10)),
+          pw.SizedBox(height: 6),
+          RelatorioPdfBase.quadroFormulas([
+            ('Doces de cada produto', 'soma de (kits vendidos x quantidade do produto no kit)', null),
+            (
+              'Doces vendidos',
+              'soma dos doces de todos os produtos${dados.porCategoria.isEmpty ? '' : ' = ${dados.porCategoria.entries.map((e) => '${e.key} ${qtd(e.value.fold<num>(0, (s, d) => s + d.quantidade))}').join(' + ')}'}',
+              qtd(dados.totalDoces),
+            ),
+            ('% do total', 'doces do produto / doces vendidos', null),
+            (
+              'Valor do kit (sem frete)',
+              'soma de (quantidade x preço do kit) nos pedidos',
+              formatPtBrCurrency(dados.kits.fold<num>(0, (s, k) => s + k.valor)),
+            ),
+          ]),
           for (final e in dados.porCategoria.entries) ...[
             RelatorioPdfBase.tituloGrupo(e.key, info: 'Total: ${qtd(e.value.fold<num>(0, (s, d) => s + d.quantidade))}'),
             RelatorioPdfBase.tabela(
