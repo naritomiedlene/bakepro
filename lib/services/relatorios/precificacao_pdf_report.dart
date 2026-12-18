@@ -1,3 +1,4 @@
+import 'package:bakepro/services/relatorios/produto_pdf_report.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
@@ -135,8 +136,11 @@ class PrecificacaoPdfReport {
       colunasEsquerda: const {0, 1},
       larguras: {0: const pw.FlexColumnWidth(0.9), 1: const pw.FlexColumnWidth(2.6)},
       mensagemVazio: 'Nenhum produto encontrado para o filtro selecionado.',
-      notaFinal: 'Preço venda calculado = (custo produção + despesa fixa + despesa variável por unidade) x (1 + margem de lucro/100). '
-          'Lucro atual = preço definido / (custo + despesas por unidade) - 1.',
+      // Fórmulas no alto, as mesmas do PDF "Custos e preços".
+      antes: [
+        RelatorioPdfBase.quadroFormulas(ProdutoPdfReport.formulasPlanilha),
+        pw.SizedBox(height: 2),
+      ],
     );
   }
 }

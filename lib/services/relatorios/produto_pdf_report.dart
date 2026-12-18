@@ -611,21 +611,7 @@ class ProdutoPdfReport {
       mensagemVazio: 'Nenhum produto encontrado para o filtro selecionado.',
       // Fórmulas no alto (uma vez; os valores de cada produto estão na linha dele).
       antes: [
-        _quadroFormulas(const [
-          ('Custo de produção', 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada)', null),
-          ('Custo produção / un.', 'custo de produção / qtd produzida', null),
-          (
-            'Despesa fixa / un. e Despesa variável / un.',
-            'soma das despesas ativas x % rateio da categoria / produção mensal prevista da categoria',
-            null,
-          ),
-          (
-            'Preço venda calculado / un.',
-            '(custo produção/un. + despesa fixa/un. + despesa variável/un.) x (1 + margem de lucro)',
-            null,
-          ),
-          ('Lucro atual', 'preço definido / (custo produção/un. + despesa fixa/un. + despesa variável/un.) - 1', null),
-        ]),
+        _quadroFormulas(formulasPlanilha),
         pw.SizedBox(height: 2),
       ],
     );
@@ -643,6 +629,24 @@ class ProdutoPdfReport {
   }
 
   static pw.Widget _quadroFormulas(List<(String, String, String?)> linhas) => RelatorioPdfBase.quadroFormulas(linhas);
+
+  /// Fórmulas das planilhas de produtos (Custos e preços e Precificação),
+  /// sem valores: cada produto tem os seus na própria linha.
+  static const List<(String, String, String?)> formulasPlanilha = [
+    ('Custo de produção', 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada)', null),
+    ('Custo produção / un.', 'custo de produção / qtd produzida', null),
+    (
+      'Despesa fixa / un. e Despesa variável / un.',
+      'soma das despesas ativas x % rateio da categoria / produção mensal prevista da categoria',
+      null,
+    ),
+    (
+      'Preço venda calculado / un.',
+      '(custo produção/un. + despesa fixa/un. + despesa variável/un.) x (1 + margem de lucro)',
+      null,
+    ),
+    ('Lucro atual', 'preço definido / (custo produção/un. + despesa fixa/un. + despesa variável/un.) - 1', null),
+  ];
 
   static int? _toInt(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
 
