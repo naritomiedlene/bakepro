@@ -1038,6 +1038,10 @@ class _PedidoCard extends StatelessWidget {
     };
 
     final estreito = MediaQuery.sizeOf(context).width < 600;
+    // Entrega por app integrado ainda sem entregador chamado (ou a chamada
+    // foi cancelada/expirou): não dá para sinalizar como despachado.
+    final aguardaEntregador =
+        appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && appEntrega.podeChamar(entregaStatus);
     final fluxo = <Widget>[
       if (anterior != null)
         AppActionIconButton.voltarEtapa(
@@ -1045,7 +1049,15 @@ class _PedidoCard extends StatelessWidget {
           onPressed: onVoltar,
         ),
       if (acao != null)
-        AppActionIconButton.avancarStatus(icon: PedidoCodigos.acaoAvancarIcon(status), tooltip: acao, onPressed: onAvancar),
+        // App integrado: só despacha depois de chamar o entregador (a coleta
+        // costuma marcar Despachado sozinha; o manual é para atraso do app).
+        aguardaEntregador
+            ? AppActionIconButton.avancarStatus(
+                icon: PedidoCodigos.acaoAvancarIcon(status),
+                tooltip: 'Chame o entregador ${appEntrega.nome} antes de sinalizar como despachado',
+                onPressed: null,
+              )
+            : AppActionIconButton.avancarStatus(icon: PedidoCodigos.acaoAvancarIcon(status), tooltip: acao, onPressed: onAvancar),
       if (appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && appEntrega.podeChamar(entregaStatus))
         AppActionIconButton.chamarEntregador(tooltip: 'Chamar entregador ${appEntrega.nome}', onPressed: onChamarEntregador),
       if (appEntrega != null && status == PedidoCodigos.statusAguardandoDespachar && appEntrega.podeCancelarEntrega(entregaStatus))
