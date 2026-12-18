@@ -6780,9 +6780,9 @@ class _RowCard extends StatelessWidget {
     final kitNcmTexto = isKit ? _ncmTexto(row['ncm']) : '';
     Widget titleWithKitClassificacao(Widget title) {
       if (!isKit) return title;
-      final pills = <Widget>[
-        if (kitClassificacaoNome != null && kitClassificacaoNome.isNotEmpty)
-          _InlineInfoPill(
+      final classificacao = (kitClassificacaoNome == null || kitClassificacaoNome.isEmpty)
+          ? null
+          : _InlineInfoPill(
             icon: Icons.label_rounded,
             // Celular: só o ícone e o nome (com o rótulo, o nome sumia ao lado dos botões).
             label: estreito ? '' : 'Classificação',
@@ -6790,14 +6790,13 @@ class _RowCard extends StatelessWidget {
             colorScheme: cs,
             backgroundColor: AppStatusColors.categoriaBackground,
             foregroundColor: AppStatusColors.onCategoria,
-          ),
-        _InlineInfoPill(
-          icon: Icons.qr_code_2_rounded,
-          label: 'NCM',
-          value: kitNcmTexto,
-          colorScheme: cs,
-        ),
-      ];
+          );
+      final ncm = _InlineInfoPill(
+        icon: Icons.qr_code_2_rounded,
+        label: 'NCM',
+        value: kitNcmTexto,
+        colorScheme: cs,
+      );
       // Celular: os cards descem para baixo do nome (ao lado, não cabiam ao
       // lado dos botões e estouravam a linha).
       if (estreito) {
@@ -6806,17 +6805,27 @@ class _RowCard extends StatelessWidget {
           children: [
             title,
             const SizedBox(height: 4),
-            Wrap(spacing: AppSpacing.xs, runSpacing: 4, children: pills),
+            Wrap(spacing: AppSpacing.xs, runSpacing: 4, children: [if (classificacao != null) classificacao, ncm]),
           ],
         );
       }
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      // Tela larga: classificação na linha do nome; NCM logo abaixo do nome.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Flexible(child: title),
-          const SizedBox(width: AppSpacing.sm),
-          // Sem espaço para os dois cards na linha, o NCM desce para baixo.
-          Flexible(child: Wrap(spacing: AppSpacing.sm, runSpacing: 4, children: pills)),
+          if (classificacao == null)
+            title
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Flexible(child: title),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(child: classificacao),
+              ],
+            ),
+          const SizedBox(height: 4),
+          ncm,
         ],
       );
     }
