@@ -1,6 +1,7 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/info_pill.dart';
+import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
@@ -13,6 +14,7 @@ import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/pages/pedidos/pedido_cupom_fiscal.dart';
 import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
+import 'package:bakepro/services/relatorios/pedido_pdf_report.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
@@ -21,6 +23,7 @@ import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:provider/provider.dart';
 
 /// Fundo dos cards de informação do rodapé (tipo, pagamento, kits): azul-ardósia do app.
@@ -2035,6 +2038,81 @@ class _PedidoPageState extends State<PedidoPage> {
     );
   }
 
+  /// Taxas e imposto descontados do pedido (mesma regra da tabela de
+  /// preços): Balcão = imposto + taxa motoboy + taxa do PIX/cartão;
+  /// Delivery = taxa total do app + imposto. Imposto e motoboy sobre os kits;
+  /// taxa de pagamento e do app sobre o total cobrado. Usado na tela e no PDF.
+  List<PedidoPdfDesconto> get _descontosDoPedido {
+    final descontos = <PedidoPdfDesconto>[];
+    void desconto(String nome, num? pct, {required bool sobreTotal}) {
+      final base = sobreTotal ? _total : _totalKits;
+      if (pct == null || pct <= 0 || base <= 0) return;
+      // Em centavos: a soma das linhas bate com o total de taxas e imposto.
+      descontos.add(PedidoPdfDesconto(nome: nome, pct: pct, base: base, sobreTotal: sobreTotal, valor: (base * pct).round() / 100));
+    }
+
+    if (_isDelivery) {
+      desconto('Taxa total do app', _taxaApp, sobreTotal: true);
+    } else {
+      final forma = KitFormaPagamento.fromCodigo(_formaPagamento);
+      if (forma == KitFormaPagamento.pix) desconto('Taxa do PIX', _taxaPixPct, sobreTotal: true);
+      if (forma == KitFormaPagamento.cartao) desconto('Taxa do cartão', _taxaCartaoPct, sobreTotal: true);
+      desconto('Taxa motoboy', _taxaMotoboyPct, sobreTotal: false);
+    }
+    desconto('Imposto', _impostoPct, sobreTotal: false);
+    return descontos;
+  }
+
+  /// PDF do pedido: dados, kits, totais, taxas e valor líquido com as fórmulas.
+  Future<void> _abrirPdf() async {
+    final id = _pedidoId;
+    if (id == null) return;
+    final empresa = context.read<AppSessionController>().empresaLabel;
+    final cli = _clientes.where((c) => (c['clienteid'] as num?)?.toInt() == _clienteId).firstOrNull;
+    var cliente = (cli?['nome'] ?? '').toString().trim();
+    if (ehClienteAplicativo(cliente) && _nomeClienteApp.text.trim().isNotEmpty) cliente = _nomeClienteApp.text.trim();
+    final canal = _isDelivery ? (_app?.nome ?? 'Delivery') : PedidoCodigos.tipoLabel(_tipo);
+    final codigo = _codigoExterno.text.trim();
+    final dados = [
+      [
+        'Cliente: ${cliente.isEmpty ? '-' : cliente}',
+        'Canal: $canal${codigo.isEmpty ? '' : ' nº $codigo'}',
+        'Status: ${PedidoCodigos.statusLabel(_status)}',
+      ].join('   |   '),
+      [
+        if (_dataPedido != null) 'Pedido em: ${formatarDataHoraBr(_dataPedido)}',
+        'Entrega: ${PedidoCodigos.entregaLabel(_formaEntrega)}'
+            '${_dataEntrega == null ? '' : ' em ${formatarDataHoraBr(_dataEntrega)}'}',
+        if (!_isDelivery) 'Pagamento: ${PedidoCodigos.pagamentoLabel(_formaPagamento)}',
+      ].join('   |   '),
+    ];
+    final kits = [
+      for (final i in _itens)
+        if (i.kitId != null)
+          PedidoPdfKit(nome: _kitNomes[i.kitId] ?? 'Kit', qtd: i.qtd, preco: i.valor, valorTotalKit: _valorKit[i.kitId]),
+    ];
+    final descontos = _descontosDoPedido;
+    final temFrete = !_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega);
+    final frete = _valorFrete;
+    final observacao = _observacao.text;
+    await showPdfPreviewDialog(
+      context,
+      titulo: 'Pedido nº $id',
+      arquivo: 'pedido_$id',
+      build: (PdfPageFormat format) => PedidoPdfReport.build(
+        format: format,
+        empresa: empresa,
+        titulo: 'Pedido nº $id',
+        dados: dados,
+        kits: kits,
+        frete: frete,
+        temFrete: temFrete,
+        descontos: descontos,
+        observacao: observacao,
+      ),
+    );
+  }
+
   Widget _cardTotais(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
@@ -2042,22 +2120,9 @@ class _PedidoPageState extends State<PedidoPage> {
     // preços): Balcão = imposto + taxa motoboy + taxa do PIX/cartão;
     // Delivery = taxa total do app + imposto. Imposto e motoboy sobre os kits;
     // taxa de pagamento e do app sobre o total cobrado.
-    final descontos = <({String rotulo, num valor})>[];
-    void desconto(String nome, num? pct, num base) {
-      if (pct == null || pct <= 0 || base <= 0) return;
-      // Em centavos: a soma das linhas bate com o total de taxas e imposto.
-      descontos.add((rotulo: '$nome (${_pct(pct)})', valor: (base * pct).round() / 100));
-    }
-
-    if (_isDelivery) {
-      desconto('Taxa total do app', _taxaApp, _total);
-    } else {
-      final forma = KitFormaPagamento.fromCodigo(_formaPagamento);
-      if (forma == KitFormaPagamento.pix) desconto('Taxa do PIX', _taxaPixPct, _total);
-      if (forma == KitFormaPagamento.cartao) desconto('Taxa do cartão', _taxaCartaoPct, _total);
-      desconto('Taxa motoboy', _taxaMotoboyPct, _totalKits);
-    }
-    desconto('Imposto', _impostoPct, _totalKits);
+    final descontos = [
+      for (final d in _descontosDoPedido) (rotulo: '${d.nome} (${_pct(d.pct)})', valor: d.valor),
+    ];
     final totalDescontos = descontos.fold<num>(0, (s, d) => s + d.valor);
     Widget linha(String label, String valor, {bool forte = false, Color? cor}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
@@ -2348,6 +2413,12 @@ class _PedidoPageState extends State<PedidoPage> {
                   AppActionIconButton.comanda(
                     tooltip: _alterado ? 'Salve o pedido para emitir a comanda' : 'Comanda de embalagem',
                     onPressed: _alterado || _salvando ? null : () => abrirComandaPedido(context, _pedidoId!),
+                  ),
+                // PDF do pedido (valores e fórmulas): só do pedido salvo.
+                if (!_isNovo && !_loading && _loadError == null)
+                  AppActionIconButton.pdf(
+                    tooltip: _alterado ? 'Salve o pedido para gerar o PDF' : 'PDF do pedido',
+                    onPressed: _alterado || _salvando ? null : _abrirPdf,
                   ),
                 // Cupom fiscal (NFC-e): pedido embalado, com a emissão ligada.
                 if (!_isNovo && !_loading && _loadError == null && _nfceAtivo && pedidoPodeTerCupom(_status))
