@@ -42,6 +42,10 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   FaturamentoDados? _faturamento;
   DocesVendidosDados? _doces;
 
+  /// Custos do período, para o lucro; null = carregando ou falhou.
+  VendasCusto? _custoPeriodo;
+  bool _custoFalhou = false;
+
   /// Número da última consulta: resposta atrasada de filtro antigo é ignorada.
   int _consulta = 0;
 
@@ -103,7 +107,10 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         _faturamento = f;
         _doces = d;
         _carregando = false;
+        _custoFalhou = false;
+        if (!silencioso) _custoPeriodo = null;
       });
+      if (f != null && comLucro && f.total.pedidos > 0) _carregarCusto(f, consulta);
     } catch (e) {
       debugPrint('VendasPeriodoPage: carregar falhou: $e');
       if (!mounted || consulta != _consulta) return;
@@ -112,6 +119,21 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         _carregando = false;
       });
     }
+  }
+
+  /// Os custos chegam depois: o faturamento aparece sem esperar por eles.
+  Future<void> _carregarCusto(FaturamentoDados f, int consulta) async {
+    VendasCusto? custo;
+    try {
+      custo = await f.custoDoPeriodo();
+    } catch (e) {
+      debugPrint('VendasPeriodoPage: custos do período falharam: $e');
+    }
+    if (!mounted || consulta != _consulta) return;
+    setState(() {
+      _custoPeriodo = custo;
+      _custoFalhou = custo == null;
+    });
   }
 
   void _mudar(VoidCallback mudanca) {
@@ -241,6 +263,10 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         );
     final liquido = total.liquido;
     final aguardando = d.aguardandoPagamento;
+    final custo = _custoPeriodo;
+    final lucro = liquido == null || custo == null ? null : liquido - custo.total;
+    final lucroLiquido = lucro == null ? null : lucro - custo!.despesas;
+    String valorLucro(num? v) => liquido != null && custo == null && !_custoFalhou ? '...' : VendasReport.valorOuTraco(v);
     return [
       if (total.pedidos == 0)
         const _Vazio()
@@ -249,14 +275,20 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           ('Faturamento Bruto', formatPtBrCurrency(total.total)),
           if (comLucro) ...[
             ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
+            (_rotuloLucro(lucro), valorLucro(lucro)),
+            (_rotuloLucro(lucroLiquido, liquido: true), valorLucro(lucroLiquido)),
             ('Taxas descontadas', VendasReport.valorOuTraco(liquido == null ? null : total.total - liquido)),
           ],
           ('Pedidos', '${total.pedidos}'),
           ('Ticket médio', formatPtBrCurrency(d.ticketMedio)),
           ('Kits', formatPtBrCurrency(total.kits)),
           ('Frete', formatPtBrCurrency(total.frete)),
-        ], cores: [_corBruto(context), if (comLucro) _corLiquido(context)]),
+        ], cores: [_corBruto(context), if (comLucro) ...[_corLiquido(context), _corLucro(context, lucro), _corLucro(context, lucroLiquido)]]),
         if (comLucro && liquido == null) const _Nota(VendasReport.notaSemLiquido),
+        if (_custoFalhou) const _Nota('Não foi possível carregar os custos: o lucro não foi calculado.'),
+        if (lucro != null && custo!.semCusto.isNotEmpty)
+          _Nota('Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${custo.semCusto.join(', ')}.'),
+        if (lucro != null && custo!.semRateio.isNotEmpty) _Nota(VendasReport.avisoSemRateio(custo)),
         _Secao('Por canal de venda', [for (final g in d.porCanal) linha(g)], onAbrir: _abrirPedido),
         _Secao('Por forma de pagamento', [for (final g in d.porPagamento) linha(g)], onAbrir: _abrirPedido),
         _Secao(d.porMes ? 'Por mês' : 'Por dia', [for (final g in d.porData) linha(g)], onAbrir: _abrirPedido),
@@ -458,6 +490,14 @@ Color _corLiquido(BuildContext context) => Theme.of(context).brightness == Brigh
     ? AppStatusColors.sellingPriceDefinedDark
     : AppStatusColors.sellingPriceDefinedLight;
 
+/// Lucro em salmão; prejuízo na cor de erro.
+Color _corLucro(BuildContext context, num? lucro) {
+  final cs = Theme.of(context).colorScheme;
+  return lucro != null && lucro < 0 ? cs.error : cs.primary;
+}
+
+String _rotuloLucro(num? v, {bool liquido = false}) => '${v != null && v < 0 ? 'Prejuízo' : 'Lucro'}${liquido ? ' Líquido' : ''}';
+
 /// Bordas e divisórias suaves (a cor padrão do tema sai quase branca no escuro).
 Color _corBorda(BuildContext context) => Theme.of(context).colorScheme.outline.withValues(alpha: 0.45);
 
@@ -532,7 +572,7 @@ class _LinhaPedido {
   final VendasPedido pedido;
   final String valor;
 
-  /// Com líquido, o pedido mostra os cartões Bruto, Descontos, Líquido e Lucro.
+  /// Com líquido, o pedido mostra os cartões Bruto, Descontos, Líquido, Lucro e Lucro Líquido.
   final String? liquido;
 
   /// Abre os kits do pedido aqui mesmo; senão, o toque abre a tela do pedido.
@@ -694,6 +734,11 @@ class _PedidoDaLinha extends StatefulWidget {
 
 class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
   bool _aberto = false;
+
+  /// Detalhe do custo de produção: aberto, e os doces com as receitas abertas.
+  bool _producaoAberta = false;
+  bool _embalagensAbertas = false;
+  final Set<int> _docesAbertos = {};
   VendasCusto? _custo;
   bool _falhou = false;
 
@@ -841,10 +886,17 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     return liquido == null || c == null ? null : liquido - c.total;
   }
 
+  /// Lucro menos o rateio das despesas fixas e variáveis.
+  num? get _lucroLiquido {
+    final lucro = _lucro;
+    return lucro == null ? null : lucro - _custo!.despesas;
+  }
+
   List<Widget> _cartoes(BuildContext context) {
     final lp = widget.linha;
     final descontos = lp.pedido.totalDescontos;
     final lucro = _lucro;
+    final lucroLiquido = _lucroLiquido;
     final carregando = _custo == null && !_falhou && lp.pedido.liquido != null;
     final incompleto = _custo?.semCusto.isNotEmpty ?? false;
     return [
@@ -853,15 +905,142 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
       _cartao(context, 'Faturamento Líquido', lp.liquido!, forte: true, cor: _corLiquido(context)),
       _cartao(
         context,
-        '${lucro != null && lucro < 0 ? 'Prejuízo' : 'Lucro'}${incompleto ? ' (custo incompleto)' : ''}',
+        '${_rotuloLucro(lucro)}${incompleto ? ' (custo incompleto)' : ''}',
         carregando ? '...' : VendasReport.valorOuTraco(lucro),
+        cor: _corLucro(context, lucro),
+      ),
+      _cartao(
+        context,
+        _rotuloLucro(lucroLiquido, liquido: true),
+        carregando ? '...' : VendasReport.valorOuTraco(lucroLiquido),
         forte: true,
+        cor: _corLucro(context, lucroLiquido),
       ),
     ];
   }
 
   List<Widget> _descontos(BuildContext context) =>
       [for (final d in widget.linha.pedido.descontos ?? const <VendasDesconto>[]) _conta(context, d.rotulo, _menos(d.valor))];
+
+  /// Linha da conta que abre um detalhe embaixo.
+  Widget _contaExpansivel(
+    BuildContext context,
+    String rotulo,
+    String valor, {
+    String? detalhe,
+    required bool aberta,
+    required VoidCallback onTap,
+    Color? cor,
+  }) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Semantics(
+      button: true,
+      expanded: aberta,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(child: Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cor))),
+                        Icon(aberta ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: cs.onSurfaceVariant),
+                      ],
+                    ),
+                    if (detalhe != null) Text(detalhe, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Text(valor, style: theme.textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Bloco recuado, com um traço à esquerda, para o detalhe de uma linha.
+  Widget _recuo(BuildContext context, List<Widget> filhos) => Container(
+        margin: const EdgeInsets.only(left: AppSpacing.xs, bottom: AppSpacing.xs),
+        padding: const EdgeInsets.only(left: AppSpacing.sm),
+        decoration: BoxDecoration(border: Border(left: BorderSide(color: _corBorda(context)))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: filhos),
+      );
+
+  static List<MapEntry<int, VendasCustoItem>> _porNome(Map<int, VendasCustoItem> itens) =>
+      itens.entries.toList()..sort((a, b) => a.value.nome.toLowerCase().compareTo(b.value.nome.toLowerCase()));
+
+  static String _qtdXUnitario(VendasCustoItem i) =>
+      '${VendasReport.qtd(i.quantidade)} × ${i.unitario <= 0 ? 'sem custo no cadastro' : formatPtBrCurrency(i.unitario, decimalDigits: 4)}';
+
+  /// Embalagens: abre a lista com quantidade, custo unitário e total.
+  List<Widget> _embalagens(BuildContext context, VendasCusto c) {
+    if (c.itensEmbalagem.isEmpty) return [_conta(context, 'Embalagens', _menos(c.embalagens))];
+    return [
+      _contaExpansivel(
+        context,
+        'Embalagens',
+        _menos(c.embalagens),
+        aberta: _embalagensAbertas,
+        onTap: () => setState(() => _embalagensAbertas = !_embalagensAbertas),
+      ),
+      if (_embalagensAbertas)
+        _recuo(context, [
+          for (final e in _porNome(c.itensEmbalagem))
+            _conta(context, e.value.nome, e.value.unitario <= 0 ? '-' : formatPtBrCurrency(e.value.valor), detalhe: _qtdXUnitario(e.value)),
+        ]),
+    ];
+  }
+
+  /// Custo de produção: abre os doces do pedido; cada doce abre suas receitas.
+  List<Widget> _producao(BuildContext context, VendasCusto c) {
+    if (c.doces.isEmpty) return [_conta(context, 'Custo de produção', _menos(c.producao))];
+    return [
+      _contaExpansivel(
+        context,
+        'Custo de produção',
+        _menos(c.producao),
+        aberta: _producaoAberta,
+        onTap: () => setState(() => _producaoAberta = !_producaoAberta),
+      ),
+      if (_producaoAberta)
+        _recuo(context, [
+          for (final MapEntry(key: id, value: d) in _porNome(c.doces))
+            if (d.receitas.isEmpty)
+              _conta(context, d.nome, '-', detalhe: _qtdXUnitario(d))
+            else ...[
+              _contaExpansivel(
+                context,
+                d.nome,
+                formatPtBrCurrency(d.valor),
+                detalhe: _qtdXUnitario(d),
+                cor: _corKit(context),
+                aberta: _docesAbertos.contains(id),
+                onTap: () => setState(() => _docesAbertos.remove(id) || _docesAbertos.add(id)),
+              ),
+              if (_docesAbertos.contains(id))
+                _recuo(context, [
+                  for (final r in d.receitas.values)
+                    _conta(
+                      context,
+                      r.nome,
+                      formatPtBrCurrency(r.valor),
+                      detalhe: '${VendasReport.qtd(r.quantidade)}${r.unidade == null ? '' : ' ${r.unidade}'}',
+                    ),
+                ]),
+            ],
+        ]),
+    ];
+  }
 
   List<Widget> _custosELucro(BuildContext context) {
     final theme = Theme.of(context);
@@ -882,24 +1061,31 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
       return const [Padding(padding: EdgeInsets.symmetric(vertical: AppSpacing.sm), child: LinearProgressIndicator())];
     }
     final lucro = _lucro;
+    final lucroLiquido = _lucroLiquido;
     return [
-      _conta(context, 'Custo de produção', _menos(c.producao)),
-      _conta(context, 'Embalagens', _menos(c.embalagens)),
+      ..._producao(context, c),
+      ..._embalagens(context, c),
       if (c.taxaAdm > 0) _conta(context, 'Taxa administrativa (embalagens)', _menos(c.taxaAdm)),
       _conta(
         context,
-        lucro != null && lucro < 0 ? 'Prejuízo' : 'Lucro',
+        _rotuloLucro(lucro),
         VendasReport.valorOuTraco(lucro),
         detalhe: lucro == null || p.bruto == 0 ? null : '${VendasReport.percentual(lucro, p.bruto)} do bruto',
         total: true,
-        cor: lucro != null && lucro < 0 ? cs.error : cs.primary,
+        cor: _corLucro(context, lucro),
       ),
-      if (c.despesas > 0 && lucro != null)
-        Text(
-          'Com o rateio das despesas fixas e variáveis (${formatPtBrCurrency(c.despesas)}), sobrariam '
-          '${formatPtBrCurrency(lucro - c.despesas)}.',
-          style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+      if (lucroLiquido != null) ...[
+        _conta(context, 'Despesas fixas e variáveis (rateio)', _menos(c.despesas)),
+        _conta(
+          context,
+          _rotuloLucro(lucroLiquido, liquido: true),
+          formatPtBrCurrency(lucroLiquido),
+          detalhe: p.bruto == 0 ? null : '${VendasReport.percentual(lucroLiquido, p.bruto)} do bruto',
+          total: true,
+          cor: _corLucro(context, lucroLiquido),
         ),
+        if (c.semRateio.isNotEmpty) Text(VendasReport.avisoSemRateio(c), style: theme.textTheme.bodySmall?.copyWith(color: cs.error)),
+      ],
       if (c.semCusto.isNotEmpty)
         Text(
           'Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${c.semCusto.join(', ')}.',

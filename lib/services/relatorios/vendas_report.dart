@@ -74,11 +74,51 @@ class VendasKit {
   num get total => quantidade * preco;
 }
 
+/// Receita dentro do custo de um doce.
+class VendasCustoReceita {
+  VendasCustoReceita(this.nome, this.unidade);
+  final String nome;
+  final String? unidade;
+  num quantidade = 0;
+  num valor = 0;
+}
+
+/// Parte de um doce no custo de produção (com as receitas dele) ou de uma
+/// embalagem no custo das embalagens.
+class VendasCustoItem {
+  VendasCustoItem(this.nome, this.unitario);
+  final String nome;
+
+  /// Custo de uma unidade (0 = sem custo no cadastro).
+  final num unitario;
+  num quantidade = 0;
+  num valor = 0;
+
+  /// Receitas do doce, por receitaid (vazio nas embalagens).
+  final Map<int, VendasCustoReceita> receitas = {};
+
+  void somar(VendasCustoItem i, num qtd) {
+    quantidade += i.quantidade * qtd;
+    valor += i.valor * qtd;
+    for (final MapEntry(:key, value: r) in i.receitas.entries) {
+      receitas.putIfAbsent(key, () => VendasCustoReceita(r.nome, r.unidade))
+        ..quantidade += r.quantidade * qtd
+        ..valor += r.valor * qtd;
+    }
+  }
+}
+
 /// Custo de um kit (ou dos kits de um pedido), pelos cadastros de hoje.
 class VendasCusto {
   /// Doces: custo das receitas ÷ quantidade produzida.
   num producao = 0;
+
+  /// Detalhe de [producao], por produtoid.
+  final Map<int, VendasCustoItem> doces = {};
   num embalagens = 0;
+
+  /// Detalhe de [embalagens], por itemid.
+  final Map<int, VendasCustoItem> itensEmbalagem = {};
 
   /// Taxa administrativa sobre as embalagens.
   num taxaAdm = 0;
@@ -89,8 +129,11 @@ class VendasCusto {
   /// O que está sem custo no cadastro (o lucro sai maior que o real).
   final Set<String> semCusto = {};
 
-  /// O que sai do líquido para chegar ao lucro. O rateio das despesas não
-  /// entra: é informado à parte.
+  /// Doces sem rateio de despesas na categoria (o lucro líquido sai maior).
+  final Set<String> semRateio = {};
+
+  /// O que sai do faturamento líquido para chegar ao lucro. O rateio das
+  /// despesas só entra no lucro líquido.
   num get total => producao + embalagens + taxaAdm;
 
   void somar(VendasCusto c, num qtd) {
@@ -99,6 +142,15 @@ class VendasCusto {
     taxaAdm += c.taxaAdm * qtd;
     despesas += c.despesas * qtd;
     semCusto.addAll(c.semCusto);
+    semRateio.addAll(c.semRateio);
+    void juntar(Map<int, VendasCustoItem> destino, Map<int, VendasCustoItem> origem) {
+      for (final MapEntry(:key, value: i) in origem.entries) {
+        destino.putIfAbsent(key, () => VendasCustoItem(i.nome, i.unitario)).somar(i, qtd);
+      }
+    }
+
+    juntar(doces, c.doces);
+    juntar(itensEmbalagem, c.itensEmbalagem);
   }
 
   void arredondar() {
@@ -107,6 +159,38 @@ class VendasCusto {
     embalagens = centavos(embalagens);
     taxaAdm = centavos(taxaAdm);
     despesas = centavos(despesas);
+
+    // O detalhe também em centavos, fechando com o total de cada grupo.
+    void detalhar(Iterable<VendasCustoItem> itens, num total) {
+      final lista = itens.toList();
+      final valores = _ratearCentavos([for (final i in lista) i.valor], total);
+      for (final (n, i) in lista.indexed) {
+        i.valor = valores[n];
+        final receitas = i.receitas.values.toList();
+        final partes = _ratearCentavos([for (final r in receitas) r.valor], i.valor);
+        for (final (m, r) in receitas.indexed) {
+          r.valor = partes[m];
+        }
+      }
+    }
+
+    detalhar(doces.values, producao);
+    detalhar(itensEmbalagem.values, embalagens);
+  }
+
+  /// Arredonda [valores] em centavos de modo que somem [total]: os centavos
+  /// que faltam vão para as linhas com a maior fração.
+  static List<num> _ratearCentavos(List<num> valores, num total) {
+    final centavos = [for (final v in valores) (v * 100 + 1e-6).floor()];
+    var falta = (total * 100).round() - centavos.fold<int>(0, (s, v) => s + v);
+    final ordem = [for (var i = 0; i < valores.length; i++) i]
+      ..sort((a, b) => (valores[b] * 100 - centavos[b]).compareTo(valores[a] * 100 - centavos[a]));
+    for (final i in ordem) {
+      if (falta <= 0) break;
+      centavos[i]++;
+      falta--;
+    }
+    return [for (final v in centavos) v / 100];
   }
 }
 
@@ -195,6 +279,15 @@ class FaturamentoDados {
     return c..arredondar();
   }
 
+  /// Custo de todos os pedidos pagos do período (soma dos pedidos).
+  Future<VendasCusto> custoDoPeriodo() async {
+    final c = VendasCusto();
+    for (final (p, _) in total.lista) {
+      c.somar(await custoDoPedido(p), 1);
+    }
+    return c..arredondar();
+  }
+
   num get ticketMedio => total.pedidos == 0 ? 0 : total.total / total.pedidos;
 }
 
@@ -251,9 +344,11 @@ class VendasReport {
   static const notaFaturamento = '$notaBruto Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
       'taxa de PIX ou cartão e, quando há entrega, o motoboy: o valor cobrado pelo app de entrega ou, sem ele, a taxa motoboy '
       'sobre os kits. Imposto, PIX, cartão e motoboy usam as taxas cadastradas hoje. Não desconta os custos.';
-  static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. Lucro: líquido menos custo de produção '
-      'dos doces, embalagens e taxa administrativa sobre as embalagens, pelos cadastros de hoje. As despesas fixas e variáveis '
-      'não entram no lucro. Em pedidos aguardando pagamento, os valores são previstos.';
+  static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. $_notaCalculoLucro '
+      'Em pedidos aguardando pagamento, os valores são previstos.';
+  static const _notaCalculoLucro = 'Lucro: líquido menos custo de produção '
+      'dos doces, embalagens e taxa administrativa sobre as embalagens, pelos cadastros de hoje. Lucro líquido: lucro menos '
+      'o rateio das despesas fixas e variáveis ativas, pela categoria de cada doce.';
   static const notaSemLiquido = 'Líquido não calculado: falta cadastrar o imposto da empresa (Imposto e taxas da empresa) '
       'ou a taxa do app de delivery.';
   static const notaDoces = 'Entram os pedidos já pagos. Doces = kits vendidos × produtos de cada kit, '
@@ -331,7 +426,7 @@ class VendasReport {
         ids,
         'kitprodutoid',
       ),
-      _filhos('kitembalagem', 'kitid,quantidade,item:itemid(nome,custounitario)', 'kitid', ids, 'kitembalagemid'),
+      _filhos('kitembalagem', 'kitid,itemid,quantidade,item:itemid(nome,custounitario)', 'kitid', ids, 'kitembalagemid'),
       _taxas(null),
     ).wait;
     final despesas = <int, num>{};
@@ -341,14 +436,14 @@ class VendasReport {
     }
 
     // Custo das receitas de cada produto, para toda a quantidade produzida.
-    final receitas = <int, num>{};
+    final receitas = <int, Map<int, VendasCustoReceita>>{};
     final produtos = {
       for (final kp in kps)
         if (kp['produtoid'] is num) (kp['produtoid'] as num).toInt(),
     };
     for (final pr in await _filhos(
       'produtoreceita',
-      'produtoid,quantidadereceita,receita:receitaid(custoreceita,qtdreceita)',
+      'produtoid,receitaid,quantidadereceita,receita:receitaid(nome,custoreceita,qtdreceita,unidade:unidadeid(unidade))',
       'produtoid',
       produtos.toList(),
       'produtoreceitaid',
@@ -359,7 +454,13 @@ class VendasReport {
       final rende = parsePtBrNumber(receita?['qtdreceita']) ?? 0;
       if (usada <= 0 || custo <= 0 || rende <= 0) continue;
       final id = (pr['produtoid'] as num).toInt();
-      receitas[id] = (receitas[id] ?? 0) + custo / rende * usada;
+      final receitaId = (pr['receitaid'] as num).toInt();
+      final unidade = ((receita?['unidade'] as Map?)?['unidade'] ?? '').toString().trim();
+      receitas
+          .putIfAbsent(id, () => {})
+          .putIfAbsent(receitaId, () => VendasCustoReceita(_nome(receita, 'Receita #$receitaId'), unidade.isEmpty ? null : unidade))
+        ..quantidade += usada
+        ..valor += custo / rende * usada;
     }
 
     final custos = <int, VendasCusto>{};
@@ -369,17 +470,37 @@ class VendasReport {
       final produto = kp['produto'] as Map?;
       final qtd = parsePtBrNumber(kp['quantidade']) ?? 0;
       if (qtd <= 0) continue;
-      final custoReceitas = receitas[(kp['produtoid'] as num?)?.toInt()] ?? 0;
+      final produtoId = (kp['produtoid'] as num?)?.toInt();
+      final nome = _nome(produto, 'Produto #$produtoId');
+      final doProduto = receitas[produtoId] ?? const <int, VendasCustoReceita>{};
+      final custoReceitas = doProduto.values.fold<num>(0, (s, r) => s + r.valor);
       final produzida = parsePtBrNumber(produto?['qtdproduzida']) ?? 0;
-      if (custoReceitas > 0 && produzida > 0) {
-        c.producao += custoReceitas / produzida * qtd;
-      } else {
-        c.semCusto.add(_nome(produto, 'Produto #${kp['produtoid']}'));
+      final temCusto = custoReceitas > 0 && produzida > 0;
+      final unitario = temCusto ? custoReceitas / produzida : 0;
+      c.producao += unitario * qtd;
+      if (!temCusto) c.semCusto.add(nome);
+      if (produtoId != null) {
+        final umDoce = VendasCustoItem(nome, unitario)
+          ..quantidade = 1
+          ..valor = unitario;
+        if (temCusto) {
+          for (final MapEntry(:key, value: r) in doProduto.entries) {
+            umDoce.receitas[key] = VendasCustoReceita(r.nome, r.unidade)
+              ..quantidade = r.quantidade / produzida
+              ..valor = r.valor / produzida;
+          }
+        }
+        c.doces.putIfAbsent(produtoId, () => VendasCustoItem(nome, unitario)).somar(umDoce, qtd);
       }
       final categoria = produto?['categoria'] as Map?;
       final rateio = parsePtBrNumber(categoria?['percentualrateiodespesa']) ?? 0;
       final porMes = parsePtBrNumber(categoria?['quantidadeproducaomes']) ?? 0;
-      if (rateio > 0 && porMes > 0) c.despesas += despesas[empresas[kitId]]! * (rateio / 100) / porMes * qtd;
+      final despesasEmpresa = despesas[empresas[kitId]]!;
+      if (rateio > 0 && porMes > 0) {
+        c.despesas += despesasEmpresa * (rateio / 100) / porMes * qtd;
+      } else if (despesasEmpresa > 0) {
+        c.semRateio.add(nome);
+      }
     }
     for (final ke in kes) {
       final kitId = (ke['kitid'] as num).toInt();
@@ -390,6 +511,12 @@ class VendasReport {
       final unitario = parsePtBrNumber((ke['item'] as Map?)?['custounitario']) ?? 0;
       if (unitario <= 0) c.semCusto.add(_nome(ke['item'], 'Embalagem'));
       c.embalagens += unitario * qtd;
+      final itemId = (ke['itemid'] as num?)?.toInt();
+      if (itemId != null) {
+        c.itensEmbalagem.putIfAbsent(itemId, () => VendasCustoItem(_nome(ke['item'], 'Embalagem'), unitario))
+          ..quantidade += qtd
+          ..valor += unitario * qtd;
+      }
       c.taxaAdm += unitario * qtd * (parsePtBrNumber(taxas[empresas[kitId]]?['taxaadm']) ?? 0) / 100;
     }
     return custos;
@@ -592,6 +719,9 @@ class VendasReport {
   /// Quantidade sem casas decimais quando inteira.
   static String qtd(num v) => formatPtBrMoneyThousands(v, decimalDigits: (v - v.round()).abs() < 0.005 ? 0 : 2);
 
+  static String avisoSemRateio(VendasCusto c) =>
+      'Lucro líquido maior que o real: sem rateio de despesas na categoria de ${c.semRateio.join(', ')}.';
+
   static String valorOuTraco(num? v) => v == null ? '-' : formatPtBrCurrency(v);
 
   static String percentual(num parte, num total) => total == 0 ? '-' : '${formatPtBrMoney(parte * 100 / total, decimalDigits: 1)}%';
@@ -640,9 +770,22 @@ class VendasReport {
     required String empresa,
     required VendasFiltro filtro,
     required FaturamentoDados dados,
-  }) {
+  }) async {
     final total = dados.total;
     final comLucro = dados.comLucro;
+    final liquido = total.liquido;
+    VendasCusto? custo;
+    if (comLucro && liquido != null && total.pedidos > 0) {
+      try {
+        custo = await dados.custoDoPeriodo();
+      } catch (e) {
+        // Sem os custos, o PDF sai só com bruto e líquido, e avisa.
+        debugPrint('VendasReport: custos do PDF falharam: $e');
+      }
+    }
+    final lucro = custo == null ? null : liquido! - custo.total;
+    final lucroLiquido = custo == null ? null : lucro! - custo.despesas;
+    String rotuloLucro(num v, [String sufixo = '']) => '${v < 0 ? 'Prejuízo' : 'Lucro'}$sufixo';
     List<pw.Widget> secao(String titulo, String coluna, List<VendasGrupo> grupos) => [
           RelatorioPdfBase.tituloGrupo(titulo),
           RelatorioPdfBase.tabela(
@@ -715,6 +858,24 @@ class VendasReport {
           ),
         ] else
           ('Líquido', 'bruto - taxas de cada pedido', valorOuTraco(total.liquido)),
+        if (custo != null) ...[
+          (
+            'Custos',
+            'custo de produção + embalagens + taxa adm. das embalagens = ${formatPtBrCurrency(custo.producao)} + '
+                '${formatPtBrCurrency(custo.embalagens)} + ${formatPtBrCurrency(custo.taxaAdm)}',
+            formatPtBrCurrency(custo.total),
+          ),
+          (
+            rotuloLucro(lucro!),
+            'líquido - custos = ${formatPtBrCurrency(liquido!)} - ${formatPtBrCurrency(custo.total)}',
+            formatPtBrCurrency(lucro),
+          ),
+          (
+            rotuloLucro(lucroLiquido!, ' líquido'),
+            'lucro - rateio das despesas fixas e variáveis = ${formatPtBrCurrency(lucro)} - ${formatPtBrCurrency(custo.despesas)}',
+            formatPtBrCurrency(lucroLiquido),
+          ),
+        ],
       ],
     ];
     return RelatorioPdfBase.gerarDocumento(
@@ -730,6 +891,15 @@ class VendasReport {
             'Bruto: ${formatPtBrCurrency(total.total)}${comLucro ? '   |   Líquido: ${valorOuTraco(total.liquido)}' : ''}',
             style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
           ),
+          if (custo != null) ...[
+            pw.SizedBox(height: 2),
+            pw.Text(
+              '${rotuloLucro(lucro!)}: ${formatPtBrCurrency(lucro)}   |   '
+              '${rotuloLucro(lucroLiquido!, ' líquido')}: ${formatPtBrCurrency(lucroLiquido)}'
+              '${total.total == 0 ? '' : ' (${percentual(lucroLiquido, total.total)} do bruto)'}',
+              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+            ),
+          ],
           pw.SizedBox(height: 2),
           pw.Text(
             '${total.pedidos} pedido(s)   |   Ticket médio: ${formatPtBrCurrency(dados.ticketMedio)}',
@@ -744,7 +914,13 @@ class VendasReport {
         for (final g in [dados.aguardandoPagamento, dados.cancelados])
           if (g.pedidos > 0) _nota('${g.rotulo} (fora do total): ${g.pedidos} pedido(s), ${formatPtBrCurrency(g.total)}.'),
         if (comLucro && total.liquido == null) _nota(notaSemLiquido),
+        if (comLucro && liquido != null && total.pedidos > 0 && custo == null)
+          _nota('Não foi possível carregar os custos: o lucro não foi calculado.'),
+        if (custo != null && custo.semCusto.isNotEmpty)
+          _nota('Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${custo.semCusto.join(', ')}.'),
+        if (custo != null && custo.semRateio.isNotEmpty) _nota(avisoSemRateio(custo)),
         _nota(comLucro ? notaFaturamento : notaBruto),
+        if (custo != null) _nota(_notaCalculoLucro),
       ],
     );
   }
