@@ -3,7 +3,10 @@
 // Emite o cupom fiscal (NFC-e, modelo 65) de um pedido pela Focus NFe:
 //   - emitir:    monta a nota com os kits do pedido e envia (resposta na hora);
 //   - consultar: atualiza a última nota do pedido com a situação na Focus;
-//   - cancelar:  cancela a nota autorizada (prazo da SEFAZ: 30 minutos).
+//   - cancelar:  cancela a nota autorizada (prazo da SEFAZ: 30 minutos);
+//   - danfe:     devolve a página do cupom (DANFE) da Focus, para o app abrir
+//                com um botão de imprimir (o navegador não deixa o app ler o
+//                site da Focus direto).
 //
 // Cada empresa tem a sua configuração em empresafiscal (ambiente, CFOP, CSOSN
 // e os tokens da Focus). O app nunca lê os tokens: só esta função (chave de
@@ -365,6 +368,26 @@ async function acaoCancelar(b: any) {
   return { ok: true, nota: data };
 }
 
+async function acaoDanfe(b: any) {
+  const p = await carregarPedido(Number(b.pedidoId));
+  const nota = await ultimaNota(p.pedidoid);
+  if (!nota || `${nota.status}` !== "autorizado") throw new Falha("O pedido não tem cupom fiscal autorizado.");
+  const endereco = `${nota.caminhodanfe ?? ""}`.trim();
+  let destino: URL;
+  try {
+    destino = new URL(endereco);
+  } catch {
+    throw new Falha("O cupom não tem o endereço do DANFE.");
+  }
+  // Só busca na própria Focus.
+  if (destino.protocol !== "https:" || !/(^|\.)focusnfe\.com\.br$/.test(destino.hostname)) {
+    throw new Falha("Endereço do DANFE inesperado.");
+  }
+  const resp = await fetch(destino.href);
+  if (!resp.ok) throw new Falha(`Não foi possível baixar o cupom da Focus NFe (HTTP ${resp.status}).`);
+  return { ok: true, html: await resp.text(), url: destino.href };
+}
+
 // Quem chamou: usuário logado no app (token do Supabase Auth), ativo, da
 // mesma empresa do pedido (o tipo A acessa todas). Devolve o usuarioid.
 async function conferirChamador(req: Request, b: any): Promise<number | null> {
@@ -397,6 +420,8 @@ Deno.serve(async (req) => {
         return responder(await acaoConsultar(b));
       case "cancelar":
         return responder(await acaoCancelar(b));
+      case "danfe":
+        return responder(await acaoDanfe(b));
       default:
         return responder({ ok: false, erro: `Ação desconhecida: ${b.acao ?? "(vazia)"}` });
     }

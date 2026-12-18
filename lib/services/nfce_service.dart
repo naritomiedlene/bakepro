@@ -241,6 +241,24 @@ class NfceService {
 
   /// Emite o cupom do pedido; [documentoNaNota] põe o CPF/CNPJ do cliente
   /// (nos pedidos com entrega a função envia sempre, com o endereço).
+  /// Página do cupom (DANFE) da última nota autorizada, buscada pela função
+  /// (o navegador não deixa ler o site da Focus direto). Devolve o HTML e o
+  /// endereço original (base para imagens e estilos).
+  static Future<({String html, String url})> danfe(int pedidoId) async {
+    try {
+      final res = await SupabaseConfig.client.functions.invoke('nfce', body: {'acao': 'danfe', 'pedidoId': pedidoId});
+      final data = res.data;
+      if (data is! Map) throw const NfceException('Resposta inesperada da função nfce.');
+      if (data['ok'] != true) throw NfceException(data['erro']?.toString() ?? 'Não foi possível abrir o cupom.');
+      return (html: (data['html'] ?? '').toString(), url: (data['url'] ?? '').toString());
+    } on NfceException {
+      rethrow;
+    } catch (e) {
+      debugPrint('NfceService: falha ao buscar o DANFE: $e');
+      throw const NfceException('Não foi possível abrir o cupom. Tente de novo.');
+    }
+  }
+
   static Future<NotaFiscal?> emitir(int pedidoId, {bool documentoNaNota = false}) =>
       _chamar({'acao': 'emitir', 'pedidoId': pedidoId, 'documentoNaNota': documentoNaNota});
 

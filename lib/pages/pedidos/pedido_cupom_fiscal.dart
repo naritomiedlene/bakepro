@@ -1,8 +1,10 @@
+import 'dart:convert';
+
 import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/theme.dart';
+import 'package:bakepro/utils/danfe_frame.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// O pedido pode ter cupom fiscal: embalado (aguardando despachar) ou despachado.
 bool pedidoPodeTerCupom(String? status) =>
@@ -200,12 +202,65 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
     }
   }
 
-  Future<void> _abrir(String? endereco) async {
-    final uri = Uri.tryParse(endereco ?? '');
-    if (uri == null) return;
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
-      setState(() => _erro = 'Não foi possível abrir o cupom.');
+  /// Busca o cupom (DANFE) pela função e mostra em tela cheia com o botão
+  /// Imprimir, como os relatórios.
+  Future<void> _imprimir() async {
+    setState(() {
+      _ocupado = true;
+      _erro = null;
+    });
+    try {
+      final d = await NfceService.danfe(widget.pedidoId);
+      if (!mounted) return;
+      setState(() => _ocupado = false);
+      await _mostrarDanfe(_paginaImpressao(d.html, d.url));
+    } on NfceException catch (e) {
+      if (mounted) setState(() => _erro = e.mensagem);
+    } finally {
+      if (mounted && _ocupado) setState(() => _ocupado = false);
     }
+  }
+
+  Future<void> _mostrarDanfe(String pagina) {
+    // Um nome por abertura: o navegador guarda cada página registrada.
+    final viewType = 'danfe-${widget.pedidoId}-${DateTime.now().microsecondsSinceEpoch}';
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(
+            // Celular: título curto (o longo era cortado ao lado do Imprimir).
+            title: Text(
+              MediaQuery.sizeOf(ctx).width < 600 ? 'Cupom nº ${widget.pedidoId}' : 'Cupom fiscal — pedido nº ${widget.pedidoId}',
+            ),
+            leading: IconButton(
+              icon: const Icon(Icons.close_rounded),
+              tooltip: 'Fechar',
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.md),
+                child: FilledButton.icon(
+                  onPressed: () => imprimirDanfe(viewType),
+                  icon: const Icon(Icons.print_rounded),
+                  label: const Text('Imprimir'),
+                ),
+              ),
+            ],
+          ),
+          body: danfeFrame(viewType, pagina),
+        ),
+      ),
+    );
+  }
+
+  /// Página da Focus com `<base>` para as imagens e estilos dela continuarem
+  /// funcionando fora do site.
+  String _paginaImpressao(String html, String url) {
+    final base = '<base href="${const HtmlEscape(HtmlEscapeMode.attribute).convert(url)}">';
+    final head = RegExp(r'<head[^>]*>', caseSensitive: false).firstMatch(html);
+    return head != null ? html.replaceRange(head.end, head.end, base) : '<head><meta charset="utf-8">$base</head>$html';
   }
 
   Future<void> _cancelar() async {
@@ -334,7 +389,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
           OutlinedButton(onPressed: _ocupado ? null : _cancelar, child: const Text('Cancelar cupom')),
         if (!_carregando && nota != null && nota.autorizada && nota.danfe != null)
           FilledButton.icon(
-            onPressed: _ocupado ? null : () => _abrir(nota.danfe),
+            onPressed: _ocupado ? null : _imprimir,
             icon: const Icon(Icons.print_rounded),
             label: const Text('Imprimir'),
           ),
