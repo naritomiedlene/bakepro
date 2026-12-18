@@ -401,6 +401,61 @@ class ProdutoPdfReport {
           'Margem de lucro: ${pct(p.margemPct)}',
         ].join('   |   ');
 
+    // Ficha completa: as fórmulas com os valores deste produto, logo abaixo
+    // da linha da categoria (Produção mensal prevista...).
+    pw.Widget formulas(ProdutoPdfDados p) {
+      final unidade = '${money(p.custoUn)} + ${money(p.fixaUn)} + ${money(p.variavelUn)}';
+      final lucro = p.lucroAtualPct;
+      pw.Widget linha(String nome, String conta, String resultado) => pw.RichText(
+            text: pw.TextSpan(
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
+              children: [
+                pw.TextSpan(text: '$nome = ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.brown800)),
+                pw.TextSpan(text: conta),
+                pw.TextSpan(text: ' = $resultado', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+              ],
+            ),
+          );
+      return pw.Container(
+        width: double.infinity,
+        margin: const pw.EdgeInsets.only(bottom: 5),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            linha(
+              'Custo de produção',
+              p.receitas.isEmpty
+                  ? 'soma do custo das receitas no produto (sem receitas)'
+                  : 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada): '
+                      '${p.receitas.map((r) => money(r.custoNoProduto)).join(' + ')}',
+              money(p.custoProducao),
+            ),
+            pw.SizedBox(height: 2),
+            linha(
+              'Preço venda calculado / un.',
+              '(custo produção/un. + despesa fixa/un. + despesa variável/un.) x (1 + margem de lucro) = '
+                  '($unidade) x (1 + ${pct(p.margemPct)})',
+              money(p.precoCalculado),
+            ),
+            pw.SizedBox(height: 2),
+            linha(
+              'Lucro atual',
+              p.precoDefinido == null
+                  ? 'preço definido / (custo + despesas por unidade) - 1 (sem preço definido)'
+                  : 'preço definido / (custo produção/un. + despesa fixa/un. + despesa variável/un.) - 1 = '
+                      '${money(p.precoDefinido)} / ($unidade) - 1',
+              lucro == null ? '-' : '${lucro >= 0 ? '+' : '-'}${formatPtBrMoney(lucro.abs())}%',
+            ),
+          ],
+        ),
+      );
+    }
+
     final titulo = completa
         ? (produtos.length == 1 ? 'Ficha completa do produto' : 'Ficha completa dos produtos')
         : (produtos.length == 1 ? 'Ficha do produto' : 'Fichas dos produtos');
@@ -430,6 +485,7 @@ class ProdutoPdfReport {
               padding: const pw.EdgeInsets.only(bottom: 4),
               child: pw.Text(infoCategoria(p), style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey800)),
             ),
+            if (completa) formulas(p),
             if (p.descricao != null)
               pw.Padding(
                 padding: const pw.EdgeInsets.only(bottom: 4),
