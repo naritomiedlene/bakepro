@@ -1988,6 +1988,7 @@ class _PedidoPageState extends State<PedidoPage> {
         if (descontos.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           for (final d in descontos) linha(d.rotulo, '- ${formatPtBrCurrency(d.valor)}', cor: cs.error),
+          Divider(height: AppSpacing.sm, thickness: 0.5, color: cs.error.withValues(alpha: 0.35)),
           linha('Total de taxas e imposto', '- ${formatPtBrCurrency(totalDescontos)}', forte: true, cor: cs.error),
           const Divider(),
           linha('Valor líquido para preço praticado no catálogo', formatPtBrCurrency(_total - totalDescontos), forte: true),
