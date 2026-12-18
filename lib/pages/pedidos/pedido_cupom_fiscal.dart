@@ -148,6 +148,9 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
   bool _documentoNaNota = false;
   String? _formaEntrega;
 
+  /// Kits do pedido sem NCM no cadastro: sem ele o cupom não é emitido.
+  List<String> _semNcm = const [];
+
   /// Entrega em domicílio: o CPF/CNPJ e o endereço do cliente vão sempre.
   bool get _comEntrega =>
       _formaEntrega == PedidoCodigos.entregaPropria || _formaEntrega == PedidoCodigos.entregaApp;
@@ -163,6 +166,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
 
   Future<void> _carregar() async {
     final formaEntrega = await NfceService.formaEntrega(widget.pedidoId);
+    final semNcm = await NfceService.kitsSemNcm(widget.pedidoId) ?? const <String>[];
     var nota = await NfceService.ultimaNota(widget.pedidoId);
     // Ficou "processando" (ex.: conexão caiu): pergunta à Focus.
     if (nota != null && nota.processando) {
@@ -176,6 +180,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
     setState(() {
       _nota = nota;
       _formaEntrega = formaEntrega;
+      _semNcm = semNcm;
       _carregando = false;
     });
   }
@@ -215,6 +220,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
     final cs = Theme.of(context).colorScheme;
     final nota = _nota;
     final podeEmitir = nota == null || nota.comErro || nota.cancelada;
+    final faltaNcm = _semNcm.isNotEmpty && !_doDelivery;
 
     Widget linha(String rotulo, String? valor) => (valor == null || valor.isEmpty)
         ? const SizedBox.shrink()
@@ -281,6 +287,24 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
           ),
+        if (faltaNcm) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.error_outline_rounded, color: cs.error, size: 20),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'O cupom não pode ser emitido: falta o NCM (8 dígitos) no cadastro '
+                  '${_semNcm.length == 1 ? 'do kit' : 'dos kits'} ${_semNcm.join(', ')}. '
+                  'Preencha o NCM no cadastro de kits e abra o cupom de novo.',
+                  style: t.bodyMedium?.copyWith(color: cs.error),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
       if (_erro != null) ...[
         const SizedBox(height: AppSpacing.sm),
@@ -316,7 +340,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
           ),
         if (!_carregando && podeEmitir && !_doDelivery)
           FilledButton.icon(
-            onPressed: _ocupado
+            onPressed: _ocupado || faltaNcm
                 ? null
                 : () => _executar(() => NfceService.emitir(widget.pedidoId, documentoNaNota: _documentoNaNota)),
             icon: _ocupado

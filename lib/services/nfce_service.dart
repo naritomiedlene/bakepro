@@ -179,6 +179,24 @@ class NfceService {
     }
   }
 
+  /// Kits do pedido sem NCM de 8 dígitos no cadastro (a função nfce recusa a
+  /// emissão nesse caso). Null se não deu para conferir.
+  static Future<List<String>?> kitsSemNcm(int pedidoId) async {
+    try {
+      final rows = await SupabaseConfig.client.from('pedidokit').select('kitid,kit:kitid(nome,ncm)').eq('pedidoid', pedidoId);
+      final nomes = <String>{};
+      for (final r in rows) {
+        final kit = r['kit'] as Map?;
+        final ncm = (kit?['ncm'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+        if (ncm.length != 8) nomes.add((kit?['nome'] ?? 'kit ${r['kitid']}').toString().trim());
+      }
+      return nomes.toList();
+    } catch (e) {
+      debugPrint('NfceService: falha ao conferir o NCM dos kits: $e');
+      return null;
+    }
+  }
+
   static Future<NotaFiscal?> _chamar(Map<String, dynamic> corpo) async {
     try {
       final res = await SupabaseConfig.client.functions.invoke('nfce', body: corpo);
