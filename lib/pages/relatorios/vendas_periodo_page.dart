@@ -237,6 +237,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           formatPtBrCurrency(g.total),
           comLucro ? _pedidosComLiquido(d, g) : _pedidosDoGrupo(g),
           liquido: comLucro ? VendasReport.valorOuTraco(g.liquido) : null,
+          faturamento: true,
         );
     final liquido = total.liquido;
     final aguardando = d.aguardandoPagamento;
@@ -254,7 +255,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           ('Ticket médio', formatPtBrCurrency(d.ticketMedio)),
           ('Kits', formatPtBrCurrency(total.kits)),
           ('Frete', formatPtBrCurrency(total.frete)),
-        ], destaques: comLucro ? 2 : 1),
+        ], cores: [_corBruto(context), if (comLucro) _corLiquido(context)]),
         if (comLucro && liquido == null) const _Nota(VendasReport.notaSemLiquido),
         _Secao('Por canal de venda', [for (final g in d.porCanal) linha(g)], onAbrir: _abrirPedido),
         _Secao('Por forma de pagamento', [for (final g in d.porPagamento) linha(g)], onAbrir: _abrirPedido),
@@ -269,6 +270,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
               formatPtBrCurrency(aguardando.total),
               comLucro ? _pedidosComLiquido(d, aguardando) : _pedidosDoGrupo(aguardando),
               liquido: comLucro ? VendasReport.valorOuTraco(aguardando.liquido) : null,
+              faturamento: true,
             ),
           if (d.cancelados.pedidos > 0)
             _Linha(
@@ -276,6 +278,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
               _pedidos(d.cancelados.pedidos),
               formatPtBrCurrency(d.cancelados.total),
               _pedidosDoGrupo(d.cancelados),
+              faturamento: true,
             ),
         ], onAbrir: _abrirPedido),
       // Nos pagos, o aviso já aparece no alto.
@@ -294,7 +297,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           ('Doces vendidos', VendasReport.qtd(d.totalDoces)),
           ('Kits vendidos', VendasReport.qtd(d.totalKits)),
           ('Pedidos', '${d.pedidos}'),
-        ]),
+        ], cores: [AppDestaque.cor(context)]),
         for (final e in d.porCategoria.entries)
           _Secao(
             e.key,
@@ -448,16 +451,28 @@ class _Nota extends StatelessWidget {
   }
 }
 
-/// Cartões com os números principais; os [destaques] primeiros com cor.
+/// Faturamento: bruto sempre em laranja e líquido sempre em verde, nos cartões
+/// e nas listas; a cor separa os valores sem precisar de negrito.
+Color _corBruto(BuildContext context) => AppDestaque.cor(context);
+Color _corLiquido(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+    ? AppStatusColors.sellingPriceDefinedDark
+    : AppStatusColors.sellingPriceDefinedLight;
+
+/// Bordas e divisórias suaves (a cor padrão do tema sai quase branca no escuro).
+Color _corBorda(BuildContext context) => Theme.of(context).colorScheme.outline.withValues(alpha: 0.45);
+
+/// Cartões com os números principais: os primeiros têm borda e valor nas
+/// [cores]; os demais ficam suaves.
 class _Resumo extends StatelessWidget {
-  const _Resumo(this.valores, {this.destaques = 1});
-  final int destaques;
+  const _Resumo(this.valores, {required this.cores});
+  final List<Color> cores;
   final List<(String, String)> valores;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    Color? cor(int i) => i < cores.length ? cores[i] : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Wrap(
@@ -469,18 +484,20 @@ class _Resumo extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 130),
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12),
               decoration: BoxDecoration(
-                color: i < destaques ? cs.primaryContainer : null,
-                border: Border.all(color: i < destaques ? cs.primary : cs.outlineVariant),
+                border: Border.all(color: cor(i) ?? _corBorda(context)),
                 borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: i < destaques ? cs.onPrimaryContainer : cs.onSurfaceVariant)),
+                  Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                   const SizedBox(height: 2),
                   Text(
                     valor,
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: i < destaques ? cs.onPrimaryContainer : null),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: cor(i) ?? cs.secondary,
+                    ),
                   ),
                 ],
               ),
@@ -492,10 +509,10 @@ class _Resumo extends StatelessWidget {
 }
 
 class _Linha {
-  const _Linha(this.rotulo, this.detalhe, this.valor, this.pedidos, {this.liquido, this.kit = false, this.classificacao});
+  const _Linha(this.rotulo, this.detalhe, this.valor, this.pedidos, {this.liquido, this.faturamento = false, this.kit = false, this.classificacao});
   final String rotulo;
 
-  /// Linha de kit: nome em dourado e [classificacao] num selo ao lado.
+  /// Linha de kit: [classificacao] num selo ao lado.
   final bool kit;
   final String? classificacao;
   final String detalhe;
@@ -504,6 +521,9 @@ class _Linha {
 
   /// Faturamento líquido (null = a linha não mostra líquido).
   final String? liquido;
+
+  /// Linha do faturamento: valor na cor do bruto (senão, é uma quantidade).
+  final bool faturamento;
 }
 
 /// Pedido dentro de uma linha aberta: [valor] é a parte dele no total.
@@ -551,7 +571,7 @@ class _Secao extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             for (final (i, l) in linhas.indexed) ...[
-              Divider(height: 1, color: cs.outlineVariant),
+              Divider(height: 1, color: _corBorda(context)),
               _LinhaExpansivel(key: ValueKey('$i ${l.rotulo}'), linha: l, onAbrir: onAbrir),
             ],
           ],
@@ -595,14 +615,20 @@ class _LinhaExpansivelState extends State<_LinhaExpansivel> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (!l.kit)
-                          Text(l.rotulo, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))
+                          Text(
+                            l.rotulo,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w400,
+                              color: _corKit(context),
+                            ),
+                          )
                         else
                           Wrap(
                             spacing: AppSpacing.xs,
                             runSpacing: 2,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Text(l.rotulo, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: _corKit(context))),
+                              Text(l.rotulo, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w400, color: _corKit(context))),
                               if (l.classificacao != null) _SeloClassificacao(l.classificacao!),
                             ],
                           ),
@@ -616,10 +642,13 @@ class _LinhaExpansivelState extends State<_LinhaExpansivel> {
                     children: [
                       Text(
                         l.liquido == null ? l.valor : 'Bruto ${l.valor}',
-                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: l.faturamento ? _corBruto(context) : cs.secondary,
+                        ),
                       ),
                       if (l.liquido != null)
-                        Text('Líquido ${l.liquido}', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                        Text('Líquido ${l.liquido}', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w400, color: _corLiquido(context))),
                     ],
                   ),
                   const SizedBox(width: AppSpacing.xs),
@@ -705,14 +734,14 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
   }
 
   /// Cartão pequeno de um valor do pedido; [forte] = em destaque.
-  Widget _cartao(BuildContext context, String rotulo, String valor, {bool forte = false}) {
+  Widget _cartao(BuildContext context, String rotulo, String valor, {bool forte = false, Color? cor}) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return Container(
       constraints: const BoxConstraints(minWidth: 130),
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
       decoration: BoxDecoration(
-        border: Border.all(color: forte ? cs.primary : cs.outlineVariant),
+        border: Border.all(color: forte ? (cor ?? cs.primary) : _corBorda(context)),
         borderRadius: BorderRadius.circular(AppRadius.sm),
       ),
       child: Column(
@@ -723,12 +752,12 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
             fit: BoxFit.scaleDown,
             child: Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ),
-          // Só os cartões fortes em negrito: com todos, a tela ofusca.
+          // Só os cartões fortes com mais peso: com todos, a tela ofusca.
           Text(
             valor,
             style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: forte ? FontWeight.w700 : FontWeight.w400,
-              color: forte ? null : cs.onSurfaceVariant,
+              fontWeight: forte ? FontWeight.w500 : FontWeight.w400,
+              color: cor ?? (forte ? null : cs.onSurfaceVariant),
             ),
           ),
         ],
@@ -741,12 +770,12 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final estilo = total
-        ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700, color: cor)
+        ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: cor)
         : theme.textTheme.bodySmall;
     return Container(
       padding: EdgeInsets.only(top: total ? 6 : 4, bottom: total ? 6 : 0),
       margin: EdgeInsets.only(top: total ? 4 : 0),
-      decoration: total ? BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant))) : null,
+      decoration: total ? BoxDecoration(border: Border(top: BorderSide(color: _corBorda(context)))) : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -819,9 +848,9 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     final carregando = _custo == null && !_falhou && lp.pedido.liquido != null;
     final incompleto = _custo?.semCusto.isNotEmpty ?? false;
     return [
-      _cartao(context, 'Faturamento Bruto', lp.valor),
+      _cartao(context, 'Faturamento Bruto', lp.valor, cor: _corBruto(context)),
       _cartao(context, 'Descontos', descontos == null ? '-' : _menos(descontos)),
-      _cartao(context, 'Faturamento Líquido', lp.liquido!, forte: true),
+      _cartao(context, 'Faturamento Líquido', lp.liquido!, forte: true, cor: _corLiquido(context)),
       _cartao(
         context,
         '${lucro != null && lucro < 0 ? 'Prejuízo' : 'Lucro'}${incompleto ? ' (custo incompleto)' : ''}',
@@ -885,10 +914,10 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     return [
       for (final k in p.kits) _kit(context, k),
       if (p.frete > 0) _conta(context, 'Frete cobrado', formatPtBrCurrency(p.frete)),
-      _conta(context, lp.liquido == null ? 'Total do pedido' : 'Faturamento Bruto', lp.valor, total: true),
+      _conta(context, lp.liquido == null ? 'Total do pedido' : 'Faturamento Bruto', lp.valor, total: true, cor: _corBruto(context)),
       if (lp.liquido != null) ...[
         ..._descontos(context),
-        _conta(context, 'Faturamento Líquido', lp.liquido!, total: true),
+        _conta(context, 'Faturamento Líquido', lp.liquido!, total: true, cor: _corLiquido(context)),
         ..._custosELucro(context),
       ],
       Align(
@@ -937,7 +966,7 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
                         ),
                       ),
                       const SizedBox(width: AppSpacing.sm),
-                      if (lp.liquido == null) Text(lp.valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                      if (lp.liquido == null) Text(lp.valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500, color: cs.secondary)),
                       Icon(
                         !lp.expande
                             ? Icons.chevron_right_rounded
