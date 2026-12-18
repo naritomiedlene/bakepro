@@ -126,6 +126,29 @@ class ItemUsoPdfReport {
 
     // Receitas distintas (uma receita pode usar o item como ingrediente e como material).
     final total = {for (final l in [...ingredientes, ...materiais]) l.receita}.length;
+
+    // Fórmulas com os valores do item (a 1ª receita como exemplo).
+    final todas = [...ingredientes, ...materiais];
+    final ex = todas.where((l) => l.parcelas.isNotEmpty).firstOrNull;
+    final u = unidade ?? 'unidade';
+    final totalCusto = todas.fold<num>(0, (acc, l) => acc + l.custo);
+    final formulas = <(String, String, String?)>[
+      (
+        'Custo unitário',
+        'custo em uso do item por $u (do cadastro, da última compra, médio ou anterior; '
+            'item produzido: custo da receita / rendimento)',
+        money(custoUnitario, casas: 4),
+      ),
+      if (ex != null)
+        (
+          'Custo na receita',
+          'custo unitário x quantidade utilizada'
+              '${custoUnitario == null ? '' : ' (ex.: ${ex.receita}: ${money(custoUnitario, casas: 4)} x ${qtde(ex.quantidade)})'}',
+          money(ex.custo),
+        ),
+      if (todas.length > 1)
+        ('Total', 'soma do custo do item em todas as receitas', money(totalCusto)),
+    ];
     return RelatorioPdfBase.gerarDocumento(
       format: format,
       titulo: 'Uso do item nas receitas',
@@ -143,6 +166,7 @@ class ItemUsoPdfReport {
             child: pw.Text('Este item não é usado em nenhuma receita.'),
           )
         else ...[
+          RelatorioPdfBase.quadroFormulas(formulas),
           if (ingredientes.isNotEmpty || materiais.isEmpty)
             secao('Como ingrediente', ingredientes, 'Não é ingrediente de nenhuma receita.'),
           if (materiais.isNotEmpty) secao('Como material de preparo', materiais, 'Não é material de nenhuma receita.'),
