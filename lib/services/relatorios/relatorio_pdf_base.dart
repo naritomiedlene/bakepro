@@ -58,12 +58,18 @@ class RelatorioPdfBase {
     Map<int, pw.TableColumnWidth>? larguras,
     Set<int> linhasDestaque = const {},
     pw.Widget? Function(int coluna, int linha)? celula,
+    bool cabecalhoClaro = false,
   }) {
     final t = pw.TableHelper.fromTextArray(
       headers: headers,
       data: data,
-      headerStyle: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
-      headerDecoration: const pw.BoxDecoration(color: PdfColors.brown700),
+      // Cabeçalho claro: tabela dentro de um bloco que já tem título escuro.
+      headerStyle: pw.TextStyle(
+        fontSize: cabecalhoClaro ? 8.5 : 9,
+        fontWeight: pw.FontWeight.bold,
+        color: cabecalhoClaro ? PdfColors.brown900 : PdfColors.white,
+      ),
+      headerDecoration: pw.BoxDecoration(color: cabecalhoClaro ? PdfColors.brown100 : PdfColors.brown700),
       cellStyle: const pw.TextStyle(fontSize: 9),
       oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
       cellAlignment: pw.Alignment.centerRight,

@@ -127,14 +127,23 @@ class ReceitaPdfReport {
 
   /// Seção "Ingredientes"/"Materiais" com a tabela dos itens e a linha de total.
   /// Também usada no relatório de produto (ficha completa).
-  static pw.Widget secaoItens(String titulo, List<ReceitaPdfItem> itens, num total, String vazio) {
+  /// [dentroDeBloco]: título menor e cabeçalho da tabela claro (a seção fica
+  /// dentro do bloco da receita, que já tem o nome em destaque).
+  static pw.Widget secaoItens(String titulo, List<ReceitaPdfItem> itens, num total, String vazio, {bool dentroDeBloco = false}) {
     String money(num? v, {int casas = 2}) => v == null ? '-' : formatPtBrCurrency(v, decimalDigits: casas);
     final secao = pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
         pw.Padding(
-          padding: const pw.EdgeInsets.only(top: 8, bottom: 3),
-          child: pw.Text('$titulo (${itens.length})', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+          padding: pw.EdgeInsets.only(top: dentroDeBloco ? 6 : 8, bottom: 3),
+          child: pw.Text(
+            '$titulo (${itens.length})',
+            style: pw.TextStyle(
+              fontSize: dentroDeBloco ? 9 : 10,
+              fontWeight: pw.FontWeight.bold,
+              color: dentroDeBloco ? PdfColors.brown800 : null,
+            ),
+          ),
         ),
         if (itens.isEmpty)
           pw.Text(vazio, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))
@@ -149,6 +158,7 @@ class ReceitaPdfReport {
             colunasEsquerda: const {0, 1},
             larguras: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(0.8)},
             linhasDestaque: {itens.length},
+            cabecalhoClaro: dentroDeBloco,
           ),
       ],
     );

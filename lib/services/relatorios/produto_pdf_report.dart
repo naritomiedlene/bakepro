@@ -348,41 +348,64 @@ class ProdutoPdfReport {
     }
 
     // Ficha completa: ingredientes e materiais de cada receita do produto.
+    // Cada receita é um bloco com uma borda só: o nome numa faixa escura no
+    // alto e, dentro, as tabelas de itens (cabeçalho mais claro). A borda é
+    // feita por partes (laterais em todas, fundo na última) para o bloco
+    // poder quebrar entre páginas.
+    const corBloco = PdfColors.brown800;
+    const lado = pw.BorderSide(color: corBloco, width: 0.8);
+    pw.Widget parte(pw.Widget filho, {bool ultima = false}) => pw.Container(
+          // Largura toda: sem tabela (ex.: "Nenhum material"), a borda encolhia.
+          width: double.infinity,
+          padding: pw.EdgeInsets.fromLTRB(6, 0, 6, ultima ? 6 : 0),
+          decoration: pw.BoxDecoration(
+            border: pw.Border(left: lado, right: lado, bottom: ultima ? lado : pw.BorderSide.none),
+          ),
+          child: filho,
+        );
     List<pw.Widget> detalheReceitas(ProdutoPdfDados p) => [
-          for (final r in p.receitas) ..._juntarSeCouber(r.receitaId == null ? 0 : detalhesReceitas[r.receitaId]?.ingredientes.length ?? 0, [
-            pw.Container(
-              margin: const pw.EdgeInsets.only(top: 10),
-              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: const pw.BoxDecoration(
-                color: PdfColors.brown50,
-                border: pw.Border(left: pw.BorderSide(color: PdfColors.brown700, width: 3)),
-              ),
-              child: pw.Row(
-                children: [
-                  pw.Expanded(
-                    child: pw.Text(
-                      'Receita: ${r.nome}${r.inativa ? ' (inativa)' : ''}',
-                      style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.brown800),
+          for (final r in p.receitas)
+            ..._juntarSeCouber(r.receitaId == null ? 0 : detalhesReceitas[r.receitaId]?.ingredientes.length ?? 0, [
+              pw.Container(
+                margin: const pw.EdgeInsets.only(top: 12),
+                padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: const pw.BoxDecoration(
+                  color: corBloco,
+                  border: pw.Border(top: lado, left: lado, right: lado),
+                ),
+                child: pw.Row(
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        'Receita: ${r.nome}${r.inativa ? ' (inativa)' : ''}',
+                        style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
+                      ),
                     ),
-                  ),
-                  pw.Text(
-                    'Rendimento: ${rendimento(r.qtdReceita, r.unidade)}   |   Usado no produto: ${qtde(r.qtdUsada)}   |   Custo no produto: ${money(r.custoNoProduto)}',
-                    style: const pw.TextStyle(fontSize: 8, color: PdfColors.brown800),
-                  ),
-                ],
+                    pw.SizedBox(width: 8),
+                    pw.Text(
+                      'Rendimento: ${rendimento(r.qtdReceita, r.unidade)}   |   Usado no produto: ${qtde(r.qtdUsada)}   |   Custo no produto: ${money(r.custoNoProduto)}',
+                      style: const pw.TextStyle(fontSize: 8, color: PdfColors.white),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            if (r.receitaId != null && detalhesReceitas[r.receitaId] != null) ...[
-              ReceitaPdfReport.secaoItens('Ingredientes', detalhesReceitas[r.receitaId]!.ingredientes,
-                  detalhesReceitas[r.receitaId]!.custoIngredientes, 'Nenhum ingrediente cadastrado.'),
-              ReceitaPdfReport.secaoItens('Materiais', detalhesReceitas[r.receitaId]!.materiais,
-                  detalhesReceitas[r.receitaId]!.custoMateriais, 'Nenhum material cadastrado.'),
-            ] else
-              pw.Padding(
-                padding: const pw.EdgeInsets.only(top: 4),
-                child: pw.Text('Não foi possível carregar os itens desta receita.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
-              ),
-          ]),
+              if (r.receitaId != null && detalhesReceitas[r.receitaId] != null) ...[
+                parte(ReceitaPdfReport.secaoItens('Ingredientes', detalhesReceitas[r.receitaId]!.ingredientes,
+                    detalhesReceitas[r.receitaId]!.custoIngredientes, 'Nenhum ingrediente cadastrado.', dentroDeBloco: true)),
+                parte(
+                  ReceitaPdfReport.secaoItens('Materiais', detalhesReceitas[r.receitaId]!.materiais,
+                      detalhesReceitas[r.receitaId]!.custoMateriais, 'Nenhum material cadastrado.', dentroDeBloco: true),
+                  ultima: true,
+                ),
+              ] else
+                parte(
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.only(top: 6),
+                    child: pw.Text('Não foi possível carregar os itens desta receita.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                  ),
+                  ultima: true,
+                ),
+            ]),
         ];
 
     String tituloProduto(ProdutoPdfDados p) => [
