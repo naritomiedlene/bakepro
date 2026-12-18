@@ -424,7 +424,7 @@ class ProdutoPdfReport {
           'Margem de lucro: ${pct(p.margemPct)}',
         ].join('   |   ');
 
-    // Ficha completa: as fórmulas com os valores deste produto, logo abaixo
+    // Ficha do produto e Ficha completa: as fórmulas com os valores deste produto, logo abaixo
     // da linha da categoria (Produção mensal prevista...).
     pw.Widget formulas(ProdutoPdfDados p) {
       final unidade = '${money(p.custoUn)} + ${money(p.fixaUn)} + ${money(p.variavelUn)}';
@@ -508,7 +508,7 @@ class ProdutoPdfReport {
               padding: const pw.EdgeInsets.only(bottom: 4),
               child: pw.Text(infoCategoria(p), style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey800)),
             ),
-            if (completa) formulas(p),
+            formulas(p),
             if (p.descricao != null)
               pw.Padding(
                 padding: const pw.EdgeInsets.only(bottom: 4),
