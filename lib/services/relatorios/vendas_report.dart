@@ -608,6 +608,30 @@ class VendasReport {
         child: pw.Text(s, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
       );
 
+  /// Dourado do nome do kit (o tom do tema claro, para papel branco) e azul
+  /// do selo da classificação: as mesmas cores da tela.
+  static const _pdfKit = PdfColor.fromInt(0xFF7A5A12);
+  static const _pdfSelo = PdfColor.fromInt(0xFF3C4F7A);
+
+  /// Nome do kit em dourado com a classificação num selo azul ao lado.
+  static pw.Widget _kitPdf(VendasItem k) {
+    final c = k.classificacao;
+    return pw.Wrap(
+      spacing: 4,
+      runSpacing: 2,
+      crossAxisAlignment: pw.WrapCrossAlignment.center,
+      children: [
+        pw.Text(k.nome, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: _pdfKit)),
+        if (c != null)
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: pw.BoxDecoration(color: _pdfSelo, borderRadius: pw.BorderRadius.circular(3)),
+            child: pw.Text(c, style: const pw.TextStyle(fontSize: 7, color: PdfColors.white)),
+          ),
+      ],
+    );
+  }
+
   static pw.Widget _vazio() =>
       pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text('Nenhum pedido pago no período.'));
 
@@ -702,6 +726,8 @@ class VendasReport {
             headers: const ['Kit', 'Quantidade', 'Valor (sem frete)'],
             larguras: const {0: pw.FlexColumnWidth(4), 2: pw.FlexColumnWidth(1.5)},
             linhasDestaque: {dados.kits.length},
+            // Nome do kit em dourado e a classificação num selo, como na tela.
+            celula: (coluna, linha) => coluna == 0 && linha >= 0 && linha < dados.kits.length ? _kitPdf(dados.kits[linha]) : null,
             data: [
               for (final k in dados.kits) [k.nome, qtd(k.quantidade), formatPtBrCurrency(k.valor)],
               ['Total', qtd(dados.totalKits), formatPtBrCurrency(dados.kits.fold<num>(0, (s, k) => s + k.valor))],
