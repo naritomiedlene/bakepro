@@ -6189,6 +6189,7 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
 
   /// Cards Código e Categoria do produto.
   static List<Widget> identificacao(Map<String, dynamic> row, ColorScheme cs) {
+    final ncm = _ncmTexto(row['ncm']);
     final codigo = row['codigo']?.toString().trim();
     final categoria = row['categoria'];
     final categoriaNome = categoria is Map ? categoria['nome']?.toString().trim() : null;
@@ -6214,6 +6215,13 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
           foregroundColor: AppStatusColors.onCategoria,
           compacto: true,
         ),
+      _InlineInfoPill(
+        icon: Icons.qr_code_2_rounded,
+        label: 'NCM',
+        value: ncm,
+        colorScheme: cs,
+        compacto: true,
+      ),
     ];
   }
 
@@ -6463,6 +6471,14 @@ class _KitDelivery {
 }
 
 /// Mantido por compatibilidade: delega ao componente compartilhado [InfoPill].
+/// NCM para exibir: 8 dígitos no formato 0000.00.00; vazio vira um traço.
+String _ncmTexto(Object? valor) {
+  final bruto = (valor ?? '').toString().trim();
+  final d = bruto.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 8) return '${d.substring(0, 4)}.${d.substring(4, 6)}.${d.substring(6)}';
+  return bruto.isEmpty ? '—' : bruto;
+}
+
 class _InlineInfoPill extends StatelessWidget {
   const _InlineInfoPill({
     this.icon,
@@ -6760,23 +6776,38 @@ class _RowCard extends StatelessWidget {
     final classificacaoJoin = row['classificacao'];
     final kitClassificacaoNome =
         isKit && classificacaoJoin is Map ? classificacaoJoin['nome']?.toString().trim() : null;
+    // Kit: NCM (cupom fiscal) ao lado da classificação; sem NCM, um traço.
+    final kitNcmTexto = isKit ? _ncmTexto(row['ncm']) : '';
     Widget titleWithKitClassificacao(Widget title) {
-      if (kitClassificacaoNome == null || kitClassificacaoNome.isEmpty) return title;
-      final pill = _InlineInfoPill(
-        icon: Icons.label_rounded,
-        // Celular: só o ícone e o nome (com o rótulo, o nome sumia ao lado dos botões).
-        label: estreito ? '' : 'Classificação',
-        value: kitClassificacaoNome,
-        colorScheme: cs,
-        backgroundColor: AppStatusColors.categoriaBackground,
-        foregroundColor: AppStatusColors.onCategoria,
-      );
-      // Celular: a classificação desce para baixo do nome (ao lado, o card não
-      // cabia ao lado dos botões e estourava a linha).
+      if (!isKit) return title;
+      final pills = <Widget>[
+        if (kitClassificacaoNome != null && kitClassificacaoNome.isNotEmpty)
+          _InlineInfoPill(
+            icon: Icons.label_rounded,
+            // Celular: só o ícone e o nome (com o rótulo, o nome sumia ao lado dos botões).
+            label: estreito ? '' : 'Classificação',
+            value: kitClassificacaoNome,
+            colorScheme: cs,
+            backgroundColor: AppStatusColors.categoriaBackground,
+            foregroundColor: AppStatusColors.onCategoria,
+          ),
+        _InlineInfoPill(
+          icon: Icons.qr_code_2_rounded,
+          label: 'NCM',
+          value: kitNcmTexto,
+          colorScheme: cs,
+        ),
+      ];
+      // Celular: os cards descem para baixo do nome (ao lado, não cabiam ao
+      // lado dos botões e estouravam a linha).
       if (estreito) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [title, const SizedBox(height: 4), pill],
+          children: [
+            title,
+            const SizedBox(height: 4),
+            Wrap(spacing: AppSpacing.xs, runSpacing: 4, children: pills),
+          ],
         );
       }
       return Row(
@@ -6784,7 +6815,8 @@ class _RowCard extends StatelessWidget {
         children: [
           Flexible(child: title),
           const SizedBox(width: AppSpacing.sm),
-          Flexible(child: pill),
+          // Sem espaço para os dois cards na linha, o NCM desce para baixo.
+          Flexible(child: Wrap(spacing: AppSpacing.sm, runSpacing: 4, children: pills)),
         ],
       );
     }

@@ -2695,7 +2695,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
        inputFormatters = const [_CpfFormatter()];
      }
 
-     if (widget.definition.keyName == 'kit' && f.column == 'ncm') {
+     if ((widget.definition.keyName == 'kit' || widget.definition.keyName == 'produto') && f.column == 'ncm') {
        keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
        inputFormatters = [_DigitsOnlyMaxLengthFormatter(8)];
      }
@@ -3638,8 +3638,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           data[f.column] = null;
           continue;
         }
-        // Kit: NCM (cupom fiscal) opcional; apagado na edição grava null.
-        if (widget.definition.keyName == 'kit' && f.column == 'ncm') {
+        // Kit e produto: NCM opcional; apagado na edição grava null.
+        if ((widget.definition.keyName == 'kit' || widget.definition.keyName == 'produto') && f.column == 'ncm') {
           final digits = raw.replaceAll(RegExp(r'\D'), '');
           if (digits.isEmpty) {
             // Só se a coluna já existe no banco (SQL do cupom fiscal rodado).

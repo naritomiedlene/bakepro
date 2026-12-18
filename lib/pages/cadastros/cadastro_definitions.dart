@@ -858,6 +858,8 @@ class Cadastros {
         // NOT NULL no BD
         CadastroField(column: 'estoqueminimo', label: 'Estoque mínimo', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'valorvenda', label: 'Valor venda', type: CadastroFieldType.number),
+        // NCM (8 dígitos); opcional. SQL: sql/produto_ncm.sql.
+        CadastroField(column: 'ncm', label: 'NCM', type: CadastroFieldType.text),
         CadastroField(column: 'status', label: 'Status (A/I)', type: CadastroFieldType.text, required: true),
       ],
     ),
