@@ -11,6 +11,8 @@ import 'package:bakepro/pages/compras/compra/compra_pagamento.dart';
 import 'package:bakepro/pages/compras/compra/compra_status.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/info_pill.dart';
+import 'package:bakepro/components/pdf_preview_dialog.dart';
+import 'package:bakepro/services/relatorios/compra_pdf_report.dart';
 import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -19,6 +21,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:provider/provider.dart';
 
 /// Editor em cascata de Compra:
@@ -453,12 +456,81 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     }
   }
 
+  /// PDF da compra: mesmos dados da tela + o quadro com as fórmulas.
+  Future<void> _abrirPdf() async {
+    final compra = _compra;
+    if (compra == null) return;
+    final empresa = context.read<AppSessionController>().empresaLabel;
+    String? txt(Object? v) {
+      final t = v?.toString().trim() ?? '';
+      return t.isEmpty ? null : t;
+    }
+
+    final data = _formatBrDate(compra['datacompra']);
+    final fornecedor = txt((compra['fornecedor'] as Map?)?['nomefantasia']);
+    final forma = compraFormaPagamentoNome(compra['formapagamento']);
+    final parcelas = compraParcelasResumo(compra);
+    final cartao = compra['cartao'] is Map ? cartaoPagamentoRotulo(Map<String, dynamic>.from(compra['cartao'] as Map)) : '';
+    final dados = [
+      [
+        'Data: ${data.isEmpty ? '-' : data}',
+        'Fornecedor: ${fornecedor ?? '-'}',
+        'NF: ${txt(compra['numeronf']) ?? '-'}',
+        'Status: ${CompraStatus.label(_status)}',
+      ].join('   |   '),
+      [
+        'Valor da compra: ${_formatPtBrCurrency(compra['valorcompra'])}',
+        'Pagamento: ${forma ?? '-'}',
+        if (parcelas != null) parcelas,
+        if (cartao.isNotEmpty) cartao,
+      ].join('   |   '),
+    ];
+    final itens = [
+      for (final r in _itens)
+        () {
+          final emb = r['embalagem'] is Map ? Map<String, dynamic>.from(r['embalagem'] as Map) : null;
+          if (emb != null && r['item'] is Map) emb['item'] = r['item'];
+          return CompraPdfItem(
+            nome: txt((r['item'] as Map?)?['nome']) ?? 'Item #${r['itemid']}',
+            embalagem: emb == null ? null : txt(EmbalagemCompraService.titulo(emb)),
+            marca: emb == null ? null : txt(EmbalagemCompraService.marcaNome(emb)),
+            quantidade: _num(r['quantidade']),
+            valorPago: _num(r['valorunitario']),
+            desconto: _num(r['descontoembalagem']),
+            qtdUsoPorEmbalagem: emb == null ? null : EmbalagemCompraService.qtdUsoPorEmbalagem(emb),
+            unidadeUso: emb == null ? null : txt(EmbalagemCompraService.unidadeUso(emb)),
+            validade: txt(_formatBrDate(r['datavalidade'])),
+            totalGravado: _totalDoItem(r),
+          );
+        }(),
+    ];
+    Future<Uint8List> build(PdfPageFormat format) => CompraPdfReport.build(
+          format: format,
+          empresa: empresa,
+          titulo: data.isEmpty ? 'Compra' : 'Compra de $data',
+          dados: dados,
+          itens: itens,
+          valorCompra: _valorCompra,
+          totalParcelas: _totalParcelas,
+        );
+    final arquivo = ['compra', data.replaceAll('/', '-'), fornecedor ?? ''].where((s) => s.isNotEmpty).join('_');
+    await showPdfPreviewDialog(context, titulo: 'Compra', arquivo: arquivo, build: build);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final compra = _compra;
     final data = _formatBrDate(compra?['datacompra']);
     final fornecedorNome = ((compra?['fornecedor'] as Map?)?['nomefantasia'] ?? '').toString().trim();
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+    Widget botao(IconData icone, String rotulo, VoidCallback? onPressed) => estreito
+        ? IconButton.outlined(onPressed: onPressed, tooltip: rotulo, icon: Icon(icone, color: cs.primary))
+        : OutlinedButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icone, color: cs.primary),
+            label: Text(rotulo, style: TextStyle(color: cs.primary)),
+          );
 
     return SafeArea(
       child: Padding(
@@ -483,11 +555,11 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : _load,
-                  icon: Icon(Icons.refresh_rounded, color: cs.primary),
-                  label: Text('Atualizar', style: TextStyle(color: cs.primary)),
-                ),
+                // PDF da compra (dados, itens com o custo em uso e as fórmulas).
+                // Tela estreita: só os ícones, para o título caber.
+                botao(Icons.picture_as_pdf_rounded, 'PDF', _loading || _compra == null ? null : _abrirPdf),
+                const SizedBox(width: AppSpacing.sm),
+                botao(Icons.refresh_rounded, 'Atualizar', _loading ? null : _load),
               ],
             ),
             const SizedBox(height: AppSpacing.lg),

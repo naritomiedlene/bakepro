@@ -202,11 +202,28 @@ class ItemPdfReport {
             padding: const pw.EdgeInsets.only(top: 24),
             child: pw.Text('Nenhum item encontrado para o filtro selecionado.'),
           )
-        else
+        else ...[
+          // Fórmulas no alto (os valores de cada item estão nas colunas).
+          RelatorioPdfBase.quadroFormulas(const [
+            (
+              '1 embalagem',
+              'qtde de itens na embalagem x conteúdo de cada um x fator de conversão para a unidade de uso',
+              null,
+            ),
+            ('Custo pela embalagem', 'preço da embalagem / quantidade de 1 embalagem na unidade de uso', null),
+            (
+              'Custo em uso',
+              'custo escolhido para as receitas: do cadastro (custo pela embalagem ativa com preço atualizado por último), '
+                  'da última compra, médio das compras (soma do valor pago / soma da quantidade na unidade de uso) ou o anterior',
+              null,
+            ),
+            ('Custo em uso (item produzido)', 'custo da receita / rendimento da receita', null),
+          ]),
           for (final tipo in tipos) ...[
             RelatorioPdfBase.tituloGrupo(tipo.isEmpty ? 'Sem tipo' : tipo, info: '${porTipo[tipo]!.length} item(ns)'),
             tabelaGrupo(porTipo[tipo]!),
           ],
+        ],
       ],
     );
   }
