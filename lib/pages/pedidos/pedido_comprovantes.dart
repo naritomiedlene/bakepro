@@ -24,30 +24,35 @@ Future<PickedFileBytes?> _escolherArquivo(void Function(String mensagem) onErro)
   return null;
 }
 
+/// Resposta da janela de pagamento: pago agora ou "Pagar depois".
+enum RespostaPagamento { pago, pagarDepois }
+
 /// Confirmação do pagamento do pedido, com o comprovante (opcional). Devolve
-/// true quando confirmado; o comprovante escolhido já foi enviado. Se o envio
-/// falhar, a tela continua aberta para tentar de novo ou seguir sem ele.
-Future<bool> mostrarConfirmarPagamento(
+/// [RespostaPagamento.pago] quando confirmado (o comprovante escolhido já foi
+/// enviado); null se voltou. Se o envio falhar, a tela continua aberta para
+/// tentar de novo ou seguir sem ele. Com [permitePagarDepois], oferece o botão
+/// "Pagar depois" (o pedido segue sem o pagamento e fica a receber).
+Future<RespostaPagamento?> mostrarConfirmarPagamento(
   BuildContext context, {
   required int pedidoId,
   required int? empresaId,
   required String titulo,
   required String texto,
   int jaCarregados = 0,
-}) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => _ConfirmarPagamentoDialog(
-      pedidoId: pedidoId,
-      empresaId: empresaId,
-      titulo: titulo,
-      texto: texto,
-      jaCarregados: jaCarregados,
-    ),
-  );
-  return ok == true;
-}
+  bool permitePagarDepois = false,
+}) =>
+    showDialog<RespostaPagamento>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ConfirmarPagamentoDialog(
+        pedidoId: pedidoId,
+        empresaId: empresaId,
+        titulo: titulo,
+        texto: texto,
+        jaCarregados: jaCarregados,
+        permitePagarDepois: permitePagarDepois,
+      ),
+    );
 
 class _ConfirmarPagamentoDialog extends StatefulWidget {
   const _ConfirmarPagamentoDialog({
@@ -56,6 +61,7 @@ class _ConfirmarPagamentoDialog extends StatefulWidget {
     required this.titulo,
     required this.texto,
     required this.jaCarregados,
+    this.permitePagarDepois = false,
   });
 
   final int pedidoId;
@@ -63,6 +69,7 @@ class _ConfirmarPagamentoDialog extends StatefulWidget {
   final String titulo;
   final String texto;
   final int jaCarregados;
+  final bool permitePagarDepois;
 
   @override
   State<_ConfirmarPagamentoDialog> createState() => _ConfirmarPagamentoDialogState();
@@ -101,7 +108,7 @@ class _ConfirmarPagamentoDialogState extends State<_ConfirmarPagamentoDialog> {
         return;
       }
     }
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted) Navigator.of(context).pop(RespostaPagamento.pago);
   }
 
   @override
@@ -165,7 +172,16 @@ class _ConfirmarPagamentoDialogState extends State<_ConfirmarPagamentoDialog> {
           ),
         ),
         actions: [
-          TextButton(onPressed: _enviando ? null : () => Navigator.of(context).pop(false), child: const Text('Voltar')),
+          TextButton(onPressed: _enviando ? null : () => Navigator.of(context).pop(), child: const Text('Voltar')),
+          if (widget.permitePagarDepois)
+            Tooltip(
+              message: 'O pedido segue para embalar sem o pagamento e fica "A receber"',
+              child: OutlinedButton.icon(
+                onPressed: _enviando ? null : () => Navigator.of(context).pop(RespostaPagamento.pagarDepois),
+                icon: const Icon(Icons.schedule_rounded),
+                label: const Text('Pagar depois'),
+              ),
+            ),
           FilledButton(
             onPressed: _enviando ? null : _confirmar,
             child: Text(_enviando ? 'Enviando…' : 'Confirmar'),

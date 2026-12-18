@@ -26,8 +26,9 @@ const HOST_PRODUCAO = "https://api.focusnfe.com.br";
 const HOST_HOMOLOGACAO = "https://homologacao.focusnfe.com.br";
 
 // Formas de pagamento do pedido -> código da NFC-e (tPag).
-// P (PIX) = 17 PIX dinâmico; C (cartão de crédito) = 03; A (pago no app) = 99 outros.
-const PAGAMENTO: Record<string, string> = { P: "17", C: "03", A: "99" };
+// P (PIX) = 17 PIX dinâmico; C (cartão de crédito) = 03; D (dinheiro) = 01;
+// A (pago no app) = 99 outros.
+const PAGAMENTO: Record<string, string> = { P: "17", C: "03", D: "01", A: "99" };
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },

@@ -38,6 +38,9 @@ class PedidoCodigos {
   static const pagamentoPix = 'P';
   static const pagamentoCartao = 'C';
 
+  /// Dinheiro: usa o preço praticado de PIX e não tem taxa de pagamento.
+  static const pagamentoDinheiro = 'D';
+
   /// Delivery: o cliente paga na plataforma do app (iFood, Keeta, 99).
   static const pagamentoApp = 'A';
 
@@ -105,8 +108,9 @@ class PedidoCodigos {
 
   /// Pago e ainda não despachado: o cancelamento devolve o dinheiro ao cliente.
   /// Delivery não: quem devolve é o app (iFood etc.).
-  static bool cancelaComReembolso(String? c, {String? tipo}) =>
-      tipo != tipoDelivery && (c == statusAguardandoEmbalar || c == statusAguardandoDespachar);
+  /// [aReceber]: pagar depois ainda não recebido (não há o que devolver).
+  static bool cancelaComReembolso(String? c, {String? tipo, bool aReceber = false}) =>
+      !aReceber && tipo != tipoDelivery && (c == statusAguardandoEmbalar || c == statusAguardandoDespachar);
 
   /// Cancelado com o status de antes conhecido e sem reembolso feito: pode
   /// voltar a ser um pedido ativo, no status em que estava.
@@ -116,25 +120,29 @@ class PedidoCodigos {
       valorReembolso == null;
 
   /// Cancelado depois de pago e o reembolso ainda não foi registrado.
-  static bool reembolsoPendente(String? status, String? statusCancelamento, num? valorReembolso, {String? tipo}) =>
-      status == statusCancelado && cancelaComReembolso(statusCancelamento, tipo: tipo) && valorReembolso == null;
+  /// [naoRecebido]: era pagar depois e o pagamento não tinha sido recebido.
+  static bool reembolsoPendente(String? status, String? statusCancelamento, num? valorReembolso, {String? tipo, bool naoRecebido = false}) =>
+      status == statusCancelado &&
+      cancelaComReembolso(statusCancelamento, tipo: tipo, aReceber: naoRecebido) &&
+      valorReembolso == null;
 
   /// Excluir só o pedido ainda não pago; depois, o histórico fica (cancelar).
   /// Delivery (pago no app): pode excluir até ser embalado.
-  static bool podeExcluir(String? c, {String? tipo}) => podeEditar(c, tipo: tipo);
+  static bool podeExcluir(String? c, {String? tipo, bool pagarDepois = false}) => podeEditar(c, tipo: tipo, pagarDepois: pagarDepois);
 
   /// Só o pedido ainda não pago pode ser editado; depois, só visualização.
-  /// Delivery (pago no app): pode editar até ser embalado.
-  static bool podeEditar(String? status, {String? tipo}) =>
+  /// Delivery (pago no app) e Pagar depois: pode editar até ser embalado.
+  static bool podeEditar(String? status, {String? tipo, bool pagarDepois = false}) =>
       status == null ||
       status == statusAguardandoPagamento ||
-      (tipo == tipoDelivery && status == statusAguardandoEmbalar);
+      ((tipo == tipoDelivery || pagarDepois) && status == statusAguardandoEmbalar);
 
   /// Pago e ainda não despachado: edição parcial — só data/hora prevista,
   /// endereço, nº da entrega/pedido no app, nome no app e observação.
   /// Tipo, pagamento, cliente, kits e valores ficam travados.
-  static bool podeEditarParcial(String? status, {String? tipo}) =>
-      !podeEditar(status, tipo: tipo) && (status == statusAguardandoEmbalar || status == statusAguardandoDespachar);
+  static bool podeEditarParcial(String? status, {String? tipo, bool pagarDepois = false}) =>
+      !podeEditar(status, tipo: tipo, pagarDepois: pagarDepois) &&
+      (status == statusAguardandoEmbalar || status == statusAguardandoDespachar);
 
   static String tipoLabel(String? c) => switch (c) {
         tipoBalcao => 'Balcão / WhatsApp',
@@ -164,9 +172,28 @@ class PedidoCodigos {
   static String pagamentoLabel(String? c) => switch (c) {
         pagamentoPix => 'PIX',
         pagamentoCartao => 'Cartão de crédito',
+        pagamentoDinheiro => 'Dinheiro',
         pagamentoApp => 'Pago no app',
         _ => '',
       };
+
+  static IconData pagamentoIcon(String? c) => switch (c) {
+        null => Icons.help_outline_rounded,
+        pagamentoPix => Icons.pix_rounded,
+        pagamentoDinheiro => Icons.payments_rounded,
+        pagamentoApp => Icons.phone_iphone_rounded,
+        _ => Icons.credit_card_rounded,
+      };
+
+  /// "Pagar depois" (pedidos de amigos): só Balcão com Retirada ou Entrega
+  /// própria. O pedido segue para embalar/despachar antes do pagamento.
+  static bool podePagarDepois(String? tipo, String? formaEntrega) =>
+      tipo == tipoBalcao && (formaEntrega == entregaRetirada || formaEntrega == entregaPropria);
+
+  /// Pagar depois e o pagamento ainda não foi recebido (informação à parte
+  /// do status; cancelado não fica a receber).
+  static bool aReceber(Object? pagarDepois, Object? dataRecebimento, String? status) =>
+      pagarDepois == true && dataRecebimento == null && status != statusCancelado;
 
   static String statusLabel(String? c) => switch (c) {
         statusAguardandoPagamento => 'Aguardando pagamento',

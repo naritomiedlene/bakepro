@@ -27,6 +27,7 @@ Future<PedidoCancelamento?> mostrarCancelarPedido(
   String? tipo,
   int? empresaId,
   required double totalPedido,
+  bool aReceber = false,
 }) =>
     showDialog<PedidoCancelamento>(
       context: context,
@@ -35,6 +36,7 @@ Future<PedidoCancelamento?> mostrarCancelarPedido(
         status: status,
         tipo: tipo,
         empresaId: empresaId,
+        aReceber: aReceber,
         totalPedido: totalPedido,
         soReembolso: false,
       ),
@@ -59,7 +61,11 @@ class _CancelarPedidoDialog extends StatefulWidget {
     this.empresaId,
     required this.totalPedido,
     required this.soReembolso,
+    this.aReceber = false,
   });
+
+  /// Pagar depois ainda não recebido: não há reembolso a fazer.
+  final bool aReceber;
 
   final int pedidoId;
   final String? status;
@@ -86,7 +92,7 @@ class _CancelarPedidoDialogState extends State<_CancelarPedidoDialog> {
   /// Ao cancelar um pedido pago: o reembolso já foi feito agora?
   bool _reembolsoFeito = false;
 
-  bool get _pago => widget.soReembolso || PedidoCodigos.cancelaComReembolso(widget.status, tipo: widget.tipo);
+  bool get _pago => widget.soReembolso || PedidoCodigos.cancelaComReembolso(widget.status, tipo: widget.tipo, aReceber: widget.aReceber);
 
   /// Cancelar pedido de app (Delivery) exige e-mail e senha de um administrador.
   bool get _pedeAutorizacao => !widget.soReembolso && widget.tipo == PedidoCodigos.tipoDelivery;

@@ -43,6 +43,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   String? _filtroStatus;
   static const _todos = '*';
 
+  /// Filtro "A receber": pedidos Pagar depois ainda não pagos (qualquer status).
+  static const _filtroAReceber = '\$';
+
   /// Busca pelo nome do cliente (sem diferenciar acentos e maiúsculas).
   final _buscaCtrl = TextEditingController();
   String _busca = '';
@@ -173,6 +176,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     bool statusOk(Map<String, dynamic> r) {
       final s = r['status']?.toString();
       if (f == _todos) return true;
+      if (f == _filtroAReceber) return _aReceber(r);
       if (f == null) return s != PedidoCodigos.statusDespachado && s != PedidoCodigos.statusCancelado;
       return s == f;
     }
@@ -224,23 +228,37 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final proximo = PedidoCodigos.proximoStatus(atual);
     if (id is! num || proximo == null) return;
     final acao = PedidoCodigos.acaoAvancarLabel(atual)!;
-    // Deixa de ser editável ao avançar (pago no balcão; embalado no Delivery).
+    // Deixa de ser editável ao avançar (pago no balcão; embalado no Delivery
+    // e no Pagar depois).
     final tipo = row['tipopedido']?.toString();
-    final travaEdicao = PedidoCodigos.podeEditar(atual, tipo: tipo) && !PedidoCodigos.podeEditar(proximo, tipo: tipo);
+    // Pagar depois já recebido trava como um pedido pago.
+    final pagarDepois = row['pagardepois'] == true && row['datarecebimento'] == null;
+    final travaEdicao = PedidoCodigos.podeEditar(atual, tipo: tipo, pagarDepois: pagarDepois) &&
+        !PedidoCodigos.podeEditar(proximo, tipo: tipo, pagarDepois: pagarDepois);
+    const travaTexto = 'tipo, pagamento, cliente, kits e valores não poderão mais ser alterados. '
+        'Até o despacho, ainda dá para mudar a data/hora prevista, o endereço e a observação.';
     final texto = 'O pedido nº ${id.toInt()} passa para "${PedidoCodigos.statusLabel(proximo)}".'
-        '${travaEdicao ? '\n\nDepois disso, tipo, pagamento, cliente, kits e valores não poderão mais ser alterados. '
-            'Até o despacho, ainda dá para mudar a data/hora prevista, o endereço e a observação.' : ''}';
+        '${travaEdicao ? '\n\nDepois disso, $travaTexto' : ''}';
     final bool? ok;
+    var escolheuPagarDepois = false;
     if (atual == PedidoCodigos.statusAguardandoPagamento) {
-      // Pagamento: dá para já carregar o comprovante.
-      ok = await mostrarConfirmarPagamento(
+      // Pagamento: dá para já carregar o comprovante. Balcão com Retirada ou
+      // Entrega própria também pode seguir sem o pagamento ("Pagar depois").
+      final permite = PedidoCodigos.podePagarDepois(tipo, row['formaentrega']?.toString());
+      final resposta = await mostrarConfirmarPagamento(
         context,
         pedidoId: id.toInt(),
         empresaId: (row['empresaid'] as num?)?.toInt(),
         titulo: '$acao?',
-        texto: texto,
+        texto: permite
+            ? '$texto\n\nSe o cliente vai pagar depois da entrega, use "Pagar depois": o pedido segue para '
+                '"${PedidoCodigos.statusLabel(proximo)}", fica "A receber" e ainda pode ser editado até ser embalado.'
+            : texto,
         jaCarregados: _comprovantes[id.toInt()] ?? 0,
+        permitePagarDepois: permite,
       );
+      ok = resposta != null;
+      escolheuPagarDepois = resposta == RespostaPagamento.pagarDepois;
     } else {
       ok = await showDialog<bool>(
         context: context,
@@ -261,8 +279,10 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         'status': proximo,
         // Despachado: guarda a data/hora do envio (como na tela do pedido).
         if (proximo == PedidoCodigos.statusDespachado) 'dataenvio': gravarDataHora(DateTime.now()),
+        // Pagamento confirmado agora ou "Pagar depois" (a receber).
+        if (atual == PedidoCodigos.statusAguardandoPagamento) ...{'pagardepois': escolheuPagarDepois, 'datarecebimento': null},
       },
-      'Pedido nº ${id.toInt()}: ${PedidoCodigos.statusLabel(proximo)}.',
+      'Pedido nº ${id.toInt()}: ${PedidoCodigos.statusLabel(proximo)}${escolheuPagarDepois ? ' (a receber)' : ''}.',
     );
     // Status não mudou, mas o comprovante pode já ter subido: mostra na lista.
     if (!gravou && mounted && atual == PedidoCodigos.statusAguardandoPagamento) await _load(silent: true);
@@ -327,7 +347,12 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     if (!pedidoPodeTerCupom(anterior)) {
       if (!await cupomPermiteVoltarPedido(context, id.toInt()) || !mounted) return;
     }
-    final volta = PedidoCodigos.podeEditar(anterior, tipo: tipo);
+    final pagarDepois = row['pagardepois'] == true;
+    final aindaAReceber = pagarDepois && row['datarecebimento'] == null;
+    // Volta para Aguardando pagamento: desfaz o "Pagar depois" (e o recebimento).
+    final desfazPagarDepois = pagarDepois && anterior == PedidoCodigos.statusAguardandoPagamento;
+    final volta = PedidoCodigos.podeEditar(anterior, tipo: tipo, pagarDepois: aindaAReceber && !desfazPagarDepois) &&
+        !PedidoCodigos.podeEditar(atual, tipo: tipo, pagarDepois: aindaAReceber);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -335,7 +360,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         content: Text(
           'O pedido nº ${id.toInt()} volta de "${PedidoCodigos.statusLabel(atual)}" para "${PedidoCodigos.statusLabel(anterior)}".'
           '${volta ? '\n\nO pedido volta a ser editável por inteiro.' : ''}'
-          '${atual == PedidoCodigos.statusDespachado ? '\n\nA data de envio registrada será apagada.' : ''}',
+          '${atual == PedidoCodigos.statusDespachado ? '\n\nA data de envio registrada será apagada.' : ''}'
+          '${desfazPagarDepois ? '\n\nO "Pagar depois" é desfeito${row['datarecebimento'] != null ? ' (e o pagamento recebido registrado também)' : ''}.' : ''}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Não')),
@@ -346,9 +372,60 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     if (ok != true || !mounted) return;
     await _gravarStatus(
       id.toInt(),
-      {'status': anterior, if (atual == PedidoCodigos.statusDespachado) 'dataenvio': null},
+      {
+        'status': anterior,
+        if (atual == PedidoCodigos.statusDespachado) 'dataenvio': null,
+        if (desfazPagarDepois) ...{'pagardepois': false, 'datarecebimento': null},
+      },
       'Pedido nº ${id.toInt()}: ${PedidoCodigos.statusLabel(anterior)}.',
     );
+  }
+
+  /// Pagar depois ainda não recebido (informação à parte do status).
+  static bool _aReceber(Map<String, dynamic> r) =>
+      PedidoCodigos.aReceber(r['pagardepois'], r['datarecebimento'], r['status']?.toString());
+
+  /// Pagar depois: registra que o cliente pagou (com comprovante opcional).
+  Future<void> _registrarRecebimento(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    if (id is! num || !_aReceber(row)) return;
+    final forma = PedidoCodigos.pagamentoLabel(row['formapagamento']?.toString());
+    final resposta = await mostrarConfirmarPagamento(
+      context,
+      pedidoId: id.toInt(),
+      empresaId: (row['empresaid'] as num?)?.toInt(),
+      titulo: 'Registrar pagamento recebido?',
+      texto: 'O pedido nº ${id.toInt()} deixa de ficar "A receber" '
+          '(${formatPtBrCurrency(_totalDoPedido(row))}${forma.isEmpty ? '' : ' em $forma'}).',
+      jaCarregados: _comprovantes[id.toInt()] ?? 0,
+    );
+    if (resposta != RespostaPagamento.pago || !mounted) return;
+    final gravou = await _gravarStatus(
+      id.toInt(),
+      {'datarecebimento': gravarDataHora(DateTime.now())},
+      'Pedido nº ${id.toInt()}: pagamento recebido.',
+    );
+    // Não gravou, mas o comprovante pode já ter subido: mostra na lista.
+    if (!gravou && mounted) await _load(silent: true);
+  }
+
+  /// Desfaz o recebimento registrado por engano: volta a ficar "A receber".
+  Future<void> _desfazerRecebimento(Map<String, dynamic> row) async {
+    final id = row['pedidoid'];
+    if (id is! num || row['pagardepois'] != true || row['datarecebimento'] == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Desfazer pagamento recebido?'),
+        content: Text('O pedido nº ${id.toInt()} volta a ficar "A receber". Os comprovantes carregados continuam no pedido.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Não')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Desfazer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _gravarStatus(id.toInt(), {'datarecebimento': null}, 'Pedido nº ${id.toInt()}: volta a ficar a receber.');
   }
 
   /// Cancela o pedido: motivo sempre; se já pago, valor e data do reembolso.
@@ -366,6 +443,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       tipo: tipo,
       empresaId: (row['empresaid'] as num?)?.toInt(),
       totalPedido: _totalDoPedido(row).toDouble(),
+      aReceber: _aReceber(row),
     );
     if (r == null || !mounted) return;
     // Entrega em andamento no app (Lalamove, Uber Direct): cancela lá primeiro
@@ -394,7 +472,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         'valorreembolso': r.valorReembolso,
         'datareembolso': r.dataReembolso == null ? null : gravarDataHora(r.dataReembolso!),
       },
-      r.valorReembolso == null && PedidoCodigos.cancelaComReembolso(status, tipo: tipo)
+      r.valorReembolso == null && PedidoCodigos.cancelaComReembolso(status, tipo: tipo, aReceber: _aReceber(row))
           ? 'Pedido nº ${id.toInt()} cancelado. Reembolso pendente.'
           : 'Pedido nº ${id.toInt()} cancelado.',
     );
@@ -792,6 +870,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       options: [
         SearchableOption(value: _emAndamento, label: rotulo('Em andamento', null)),
         for (final st in PedidoCodigos.statusFluxo) SearchableOption(value: st, label: rotulo(PedidoCodigos.statusLabel(st), st)),
+        SearchableOption(value: _filtroAReceber, label: rotulo('A receber', _filtroAReceber)),
         SearchableOption(value: _todos, label: rotulo('Todos', _todos)),
       ],
       value: _filtroStatus ?? _emAndamento,
@@ -932,6 +1011,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   onReativar: () => _reativar(row),
                                   onReembolso: () => _registrarReembolso(row),
                                   onDesfazerReembolso: () => _desfazerReembolso(row),
+                                  onRecebimento: () => _registrarRecebimento(row),
+                                  onDesfazerRecebimento: () => _desfazerRecebimento(row),
                                   onChamarEntregador: () => _chamarEntregador(row),
                                   onCancelarEntrega: () => _cancelarEntrega(row),
                                   onAtualizarEntrega: () => _atualizarEntrega(row),
@@ -973,6 +1054,8 @@ class _PedidoCard extends StatelessWidget {
     required this.onReativar,
     required this.onReembolso,
     required this.onDesfazerReembolso,
+    required this.onRecebimento,
+    required this.onDesfazerRecebimento,
     required this.onChamarEntregador,
     required this.onCancelarEntrega,
     required this.onAtualizarEntrega,
@@ -996,6 +1079,8 @@ class _PedidoCard extends StatelessWidget {
   final VoidCallback onReativar;
   final VoidCallback onReembolso;
   final VoidCallback onDesfazerReembolso;
+  final VoidCallback onRecebimento;
+  final VoidCallback onDesfazerRecebimento;
   final VoidCallback onChamarEntregador;
   final VoidCallback onCancelarEntrega;
   final VoidCallback onAtualizarEntrega;
@@ -1033,7 +1118,14 @@ class _PedidoCard extends StatelessWidget {
     final acao = PedidoCodigos.acaoAvancarLabel(status);
     final tipoPedido = row['tipopedido']?.toString();
     // Lápis também no pago e não despachado (edição parcial: data, endereço, observação).
-    final editavel = PedidoCodigos.podeEditar(status, tipo: tipoPedido) || PedidoCodigos.podeEditarParcial(status, tipo: tipoPedido);
+    // Pagar depois: a receber até registrar o pagamento (à parte do status).
+    final pagarDepois = row['pagardepois'] == true;
+    final dataRecebimento = lerDataHora(row['datarecebimento']);
+    final aReceber = PedidoCodigos.aReceber(pagarDepois, row['datarecebimento'], status);
+    // Editável por inteiro até embalar só enquanto a receber (recebido = pago).
+    final pagarDepoisAberto = pagarDepois && dataRecebimento == null;
+    final editavel = PedidoCodigos.podeEditar(status, tipo: tipoPedido, pagarDepois: pagarDepoisAberto) ||
+        PedidoCodigos.podeEditarParcial(status, tipo: tipoPedido, pagarDepois: pagarDepoisAberto);
 
     final totalKits = _totalKits(row);
     final frete = parsePtBrNumber(row['valorfrete']) ?? 0;
@@ -1048,7 +1140,13 @@ class _PedidoCard extends StatelessWidget {
     final dataReembolso = lerDataHora(row['datareembolso']);
     final statusAntes = row['statuscancelamento']?.toString();
     final podeReativar = PedidoCodigos.podeReativar(status, statusAntes, reembolso);
-    final reembolsoPendente = PedidoCodigos.reembolsoPendente(status, statusAntes, reembolso, tipo: tipoPedido);
+    final reembolsoPendente = PedidoCodigos.reembolsoPendente(
+      status,
+      statusAntes,
+      reembolso,
+      tipo: tipoPedido,
+      naoRecebido: pagarDepois && dataRecebimento == null,
+    );
 
     final corStatus = PedidoCodigos.statusColor(context, status);
     final formaTexto = switch (forma) {
@@ -1090,6 +1188,9 @@ class _PedidoCard extends StatelessWidget {
         AppActionIconButton.enviarLink(tooltip: 'Enviar ao cliente o link de acompanhamento (WhatsApp)', onPressed: onEnviarLink),
       if (appEntrega != null && entregaStatus != null && codigo.isNotEmpty)
         AppActionIconButton.atualizar(tooltip: 'Atualizar situação da entrega ${appEntrega.nome}', onPressed: onAtualizarEntrega),
+      if (aReceber) AppActionIconButton.registrarRecebimento(onPressed: onRecebimento),
+      if (pagarDepois && dataRecebimento != null && !cancelado)
+        AppActionIconButton.desfazerReembolso(tooltip: 'Desfazer pagamento recebido (volta a ficar a receber)', onPressed: onDesfazerRecebimento),
       if (reembolsoPendente) AppActionIconButton.reembolso(onPressed: onReembolso),
       if (cancelado && reembolso != null) AppActionIconButton.desfazerReembolso(onPressed: onDesfazerReembolso),
       if (podeReativar)
@@ -1099,7 +1200,9 @@ class _PedidoCard extends StatelessWidget {
         ),
       if (PedidoCodigos.podeCancelar(status))
         AppActionIconButton.cancelar(
-          tooltip: PedidoCodigos.cancelaComReembolso(status, tipo: tipoPedido) ? 'Cancelar pedido com reembolso ao cliente' : 'Cancelar pedido',
+          tooltip: PedidoCodigos.cancelaComReembolso(status, tipo: tipoPedido, aReceber: aReceber)
+              ? 'Cancelar pedido com reembolso ao cliente'
+              : 'Cancelar pedido',
           onPressed: onCancelar,
         ),
     ];
@@ -1118,7 +1221,7 @@ class _PedidoCard extends StatelessWidget {
           ? AppActionIconButton.edit(onPressed: id is num ? () => onOpen(id.toInt()) : null)
           : AppActionIconButton.visualizar(onPressed: id is num ? () => onOpen(id.toInt()) : null),
       // Lixeira só antes do pagamento; depois, cancelar mantém o histórico.
-      if (PedidoCodigos.podeExcluir(status, tipo: tipoPedido)) AppActionIconButton.delete(onPressed: onDelete),
+      if (PedidoCodigos.podeExcluir(status, tipo: tipoPedido, pagarDepois: pagarDepoisAberto)) AppActionIconButton.delete(onPressed: onDelete),
     ];
 
     // Etiquetas: entrega, data prevista, kits e frete; o Total fica à parte.
@@ -1204,6 +1307,19 @@ class _PedidoCard extends StatelessWidget {
           icon: Icons.currency_exchange_rounded,
           texto: 'Reembolso pendente',
           cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
+        ),
+      // Pagar depois: a receber (laranja) até registrar o pagamento.
+      if (aReceber)
+        _Selo(
+          icon: Icons.schedule_rounded,
+          texto: 'A receber',
+          cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
+        ),
+      if (pagarDepois && dataRecebimento != null && !cancelado)
+        _Selo(
+          icon: Icons.price_check_rounded,
+          texto: 'Recebido em ${formatarDataBr(dataRecebimento)}',
+          cor: PedidoCodigos.statusColor(context, PedidoCodigos.statusDespachado),
         ),
       if (seloEntrega != null) seloEntrega,
       // Cupom fiscal: aguardando a SEFAZ (azul) ou autorizado (verde).

@@ -98,6 +98,44 @@ class _PedidoPageState extends State<PedidoPage> {
 
   /// Status gravado no banco: pedido já pago fica só para visualização.
   String? _statusSalvo;
+
+  /// Pagar depois (pedidos de amigos): segue sem o pagamento e fica a receber
+  /// até [_dataRecebimento]. Muda pela lista de pedidos, não por esta tela.
+  bool _pagarDepois = false;
+  DateTime? _dataRecebimento;
+  bool get _aReceber => PedidoCodigos.aReceber(_pagarDepois, _dataRecebimento, _statusSalvo);
+
+  /// Pagar depois ainda não recebido: editável por inteiro até embalar
+  /// (recebido, trava como um pedido pago).
+  bool get _pagarDepoisAberto => _pagarDepois && _dataRecebimento == null;
+
+  /// Mostra a opção "Pagar depois": Balcão com Retirada ou Entrega própria,
+  /// ainda aguardando pagamento (ou já pagar depois, a receber, não embalado).
+  bool get _mostraPagarDepois =>
+      PedidoCodigos.podePagarDepois(_tipo, _formaEntrega) &&
+      (_isNovo ||
+          _statusSalvo == PedidoCodigos.statusAguardandoPagamento ||
+          (_statusSalvo == PedidoCodigos.statusAguardandoEmbalar && _pagarDepoisAberto));
+
+  /// Marca/desmarca "Pagar depois": o pedido segue para Aguardando embalar
+  /// (a receber) ou volta para Aguardando pagamento.
+  void _setPagarDepois(bool v) {
+    _pagarDepois = v;
+    if (!v) _dataRecebimento = null;
+    _status = v ? PedidoCodigos.statusAguardandoEmbalar : PedidoCodigos.statusAguardandoPagamento;
+  }
+
+  /// Mudou o tipo ou a forma de entrega: "Pagar depois" só vale no Balcão com
+  /// Retirada ou Entrega própria; fora disso, desmarca (aguarda o pagamento).
+  void _ajustarPagarDepois() {
+    if (!_pagarDepois || !_pagarDepoisAberto) return;
+    if (PedidoCodigos.podePagarDepois(_tipo, _formaEntrega)) {
+      _status = PedidoCodigos.statusAguardandoEmbalar;
+    } else {
+      _pagarDepois = false;
+      if (_tipo == PedidoCodigos.tipoBalcao) _status = PedidoCodigos.statusAguardandoPagamento;
+    }
+  }
   String? _tipoSalvo;
 
   /// Dados do cancelamento (pedido cancelado), para o aviso no alto.
@@ -186,10 +224,11 @@ class _PedidoPageState extends State<PedidoPage> {
 
   /// Pago e ainda não despachado: edição parcial (data/hora prevista,
   /// endereço, nº da entrega, nome no app e observação).
-  bool get _edicaoParcial => !_isNovo && PedidoCodigos.podeEditarParcial(_statusSalvo, tipo: _tipoSalvo);
+  bool get _edicaoParcial => !_isNovo && PedidoCodigos.podeEditarParcial(_statusSalvo, tipo: _tipoSalvo, pagarDepois: _pagarDepoisAberto);
 
   /// Despachado ou cancelado: só visualização.
-  bool get _somenteLeitura => !_isNovo && !PedidoCodigos.podeEditar(_statusSalvo, tipo: _tipoSalvo) && !_edicaoParcial;
+  bool get _somenteLeitura =>
+      !_isNovo && !PedidoCodigos.podeEditar(_statusSalvo, tipo: _tipoSalvo, pagarDepois: _pagarDepoisAberto) && !_edicaoParcial;
 
   /// Edição parcial: o campo não responde e, ao tocar, explica por quê.
   /// [frase]: "A forma de pagamento não pode ser alterada" (concordância certa).
@@ -379,6 +418,8 @@ class _PedidoPageState extends State<PedidoPage> {
         _tipoSalvo = _tipo;
         _status = pedido['status']?.toString() ?? PedidoCodigos.statusAguardandoPagamento;
         _statusSalvo = _status;
+        _pagarDepois = pedido['pagardepois'] == true;
+        _dataRecebimento = lerDataHora(pedido['datarecebimento']);
         _dataCancelamento = lerDataHora(pedido['datacancelamento']);
         _motivoCancelamento = pedido['motivocancelamento']?.toString().trim() ?? '';
         _valorReembolso = parsePtBrNumber(pedido['valorreembolso']);
@@ -477,7 +518,10 @@ class _PedidoPageState extends State<PedidoPage> {
   /// atual ou uma que o usuário está para escolher).
   num? _precoTabela(int? kitId, {required bool delivery, required String? formaPagamento, required int? empresaDeliveryId}) {
     if (kitId == null) return null;
-    final forma = KitFormaPagamento.fromCodigo(formaPagamento);
+    // Dinheiro usa o preço praticado de PIX (os kits não têm preço em dinheiro).
+    final forma = KitFormaPagamento.fromCodigo(
+      formaPagamento == PedidoCodigos.pagamentoDinheiro ? PedidoCodigos.pagamentoPix : formaPagamento,
+    );
     if (forma == null) return null;
     int? deliveryId;
     if (delivery) {
@@ -638,6 +682,7 @@ class _PedidoPageState extends State<PedidoPage> {
         if (_formaPagamento == PedidoCodigos.pagamentoApp) _formaPagamento = null;
         _empresaDeliveryId = null;
       }
+      _ajustarPagarDepois();
       _reprecificarKits();
     });
     if (_clienteId != null) {
@@ -770,7 +815,7 @@ class _PedidoPageState extends State<PedidoPage> {
   Future<void> _adicionarKit() async {
     // O preço do kit depende da forma de pagamento (e do app, no delivery).
     if (_formaPagamento == null) {
-      setState(() => _erro = 'Escolha PIX ou Cartão antes de adicionar kits.');
+      setState(() => _erro = 'Escolha a forma de pagamento antes de adicionar kits.');
       return;
     }
     if (_isDelivery && _empresaDeliveryId == null) {
@@ -933,6 +978,12 @@ class _PedidoPageState extends State<PedidoPage> {
 
     if (_clienteId == null) return _falhar('Escolha o cliente.');
     if (_formaPagamento == null) return _falhar('Escolha a forma de pagamento.');
+    // Pagar depois só vale no Balcão com Retirada ou Entrega própria.
+    final pagarDepois = _pagarDepois && _status != PedidoCodigos.statusAguardandoPagamento;
+    if (pagarDepois && !PedidoCodigos.podePagarDepois(_tipo, _isDelivery ? PedidoCodigos.entregaDelivery : _formaEntrega)) {
+      return _falhar('Pedido "Pagar depois" só pode ser Balcão/WhatsApp com Retirada ou Entrega própria. '
+          'Para mudar, volte a etapa para "Aguardando pagamento" na lista de pedidos.');
+    }
     if (_usaNomeClienteApp && normalizeCollapsedSpaces(_nomeClienteApp.text).isEmpty) {
       return _falhar('Informe o nome do cliente no app (sai na comanda).');
     }
@@ -979,6 +1030,8 @@ class _PedidoPageState extends State<PedidoPage> {
         'status': _status,
         'formaentrega': _isDelivery ? PedidoCodigos.entregaDelivery : _formaEntrega,
         'formapagamento': _formaPagamento,
+        'pagardepois': pagarDepois,
+        if (!pagarDepois) 'datarecebimento': null,
         'clienteenderecoid': entregaPropria ? _enderecoId : null,
         'valorfrete': entregaPropria && _frete.text.trim().isNotEmpty ? parsePtBrNumber(_frete.text) : null,
         'empresadeliveryid': _isDelivery ? _empresaDeliveryId : null,
@@ -1197,6 +1250,11 @@ class _PedidoPageState extends State<PedidoPage> {
             segments: [
               ButtonSegment(value: PedidoCodigos.pagamentoPix, label: const Text('PIX'), icon: icone(Icons.pix_rounded)),
               ButtonSegment(value: PedidoCodigos.pagamentoCartao, label: const Text('Cartão'), icon: icone(Icons.credit_card_rounded)),
+              ButtonSegment(
+                value: PedidoCodigos.pagamentoDinheiro,
+                label: const Text('Dinheiro'),
+                icon: icone(Icons.payments_rounded),
+              ),
             ],
             selected: {if (_formaPagamento != null) _formaPagamento!},
             emptySelectionAllowed: true,
@@ -1240,6 +1298,19 @@ class _PedidoPageState extends State<PedidoPage> {
         ),
       ),
     );
+    // Pagar depois (pedidos de amigos): segue sem o pagamento e fica a receber.
+    // Material transparente: o ListTile precisa dele para o efeito do toque.
+    final pagarDepois = Material(
+      type: MaterialType.transparency,
+      child: SwitchListTile(
+        value: _pagarDepois,
+        onChanged: _salvando ? null : (v) => setState(() => _setPagarDepois(v)),
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Pagar depois'),
+        subtitle: const Text('O cliente paga depois da entrega: o pedido segue para embalar e fica "A receber".'),
+      ),
+    );
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     return _card(
@@ -1247,15 +1318,36 @@ class _PedidoPageState extends State<PedidoPage> {
       icon: Icons.receipt_long_rounded,
       titulo: 'Pedido',
       children: [
-        Row(
-          children: [
-            Expanded(flex: curto ? 6 : 3, child: _travado(tipo, 'O tipo do pedido não pode ser alterado')),
-            SizedBox(width: curto ? AppSpacing.sm : AppSpacing.md),
-            Expanded(flex: curto ? 5 : 2, child: _travado(pagamento, 'A forma de pagamento não pode ser alterada')),
-          ],
-        ),
+        // Celular: tipo e pagamento um embaixo do outro (com PIX, Cartão e
+        // Dinheiro, lado a lado os rótulos quebravam).
+        if (curto) ...[
+          SizedBox(width: double.infinity, child: _travado(tipo, 'O tipo do pedido não pode ser alterado')),
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(width: double.infinity, child: _travado(pagamento, 'A forma de pagamento não pode ser alterada')),
+        ] else
+          Row(
+            children: [
+              Expanded(flex: 3, child: _travado(tipo, 'O tipo do pedido não pode ser alterado')),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(flex: 2, child: _travado(pagamento, 'A forma de pagamento não pode ser alterada')),
+            ],
+          ),
         const SizedBox(height: AppSpacing.md),
-        _meiaLargura(context, status),
+        if (!_mostraPagarDepois)
+          _meiaLargura(context, status)
+        else if (curto) ...[
+          status,
+          const SizedBox(height: AppSpacing.sm),
+          pagarDepois,
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: status),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: pagarDepois),
+            ],
+          ),
         if (_dataPedido != null || _dataEnvio != null) ...[
           const SizedBox(height: AppSpacing.sm),
           Text(
@@ -1437,6 +1529,7 @@ class _PedidoPageState extends State<PedidoPage> {
           : (s) => setState(() {
                 _formaEntrega = s.first;
                 _erro = null;
+                _ajustarPagarDepois();
                 if (_formaEntrega == PedidoCodigos.entregaApp) {
                   final ativos = _entregas.where((e) => e.ativo).toList();
                   if (_entregaRapidaId == null && ativos.length == 1) _entregaRapidaId = ativos.first.id;
@@ -1752,7 +1845,7 @@ class _PedidoPageState extends State<PedidoPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Text(
-              _formaPagamento == null ? 'Escolha PIX ou Cartão no alto para adicionar kits.' : 'Escolha o aplicativo para adicionar kits.',
+              _formaPagamento == null ? 'Escolha a forma de pagamento no alto para adicionar kits.' : 'Escolha o aplicativo para adicionar kits.',
               style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
@@ -2091,13 +2184,14 @@ class _PedidoPageState extends State<PedidoPage> {
                         'Pedido cancelado${_dataCancelamento == null ? '' : ' em ${formatarDataHoraBr(_dataCancelamento)}'}: somente visualização.',
                         if (_statusCancelamento != null) 'Estava em: ${PedidoCodigos.statusLabel(_statusCancelamento)}',
                         if (_motivoCancelamento.isNotEmpty) 'Motivo: $_motivoCancelamento',
-                        if (PedidoCodigos.reembolsoPendente(_statusSalvo, _statusCancelamento, _valorReembolso, tipo: _tipoSalvo))
+                        if (PedidoCodigos.reembolsoPendente(_statusSalvo, _statusCancelamento, _valorReembolso,
+                            tipo: _tipoSalvo, naoRecebido: _pagarDepois && _dataRecebimento == null))
                           'Reembolso pendente: registre pelo ícone na lista de pedidos.',
                         if (_valorReembolso != null)
                           'Reembolso: ${formatPtBrCurrency(_valorReembolso!)}${_dataReembolso == null ? '' : ' em ${formatarDataBr(_dataReembolso!)}'}',
                       ].join('\n')
                     : _edicaoParcial
-                        ? 'Pagamento confirmado (${PedidoCodigos.statusLabel(_statusSalvo)}): até o despacho, dá para mudar só '
+                        ? '${_aReceber ? 'Pedido a receber' : 'Pagamento confirmado'} (${PedidoCodigos.statusLabel(_statusSalvo)}): até o despacho, dá para mudar só '
                             'a data/hora prevista, o endereço, o nº da entrega e a observação. '
                             'Tipo, pagamento, cliente, kits e valores ficam travados.'
                         : 'Pedido ${PedidoCodigos.statusLabel(_statusSalvo).toLowerCase()}: somente visualização. '
@@ -2153,12 +2247,7 @@ class _PedidoPageState extends State<PedidoPage> {
             ),
             _cardResumo(
               context,
-              icon: switch (_formaPagamento) {
-                null => Icons.help_outline_rounded,
-                PedidoCodigos.pagamentoPix => Icons.pix_rounded,
-                PedidoCodigos.pagamentoApp => Icons.phone_iphone_rounded,
-                _ => Icons.credit_card_rounded,
-              },
+              icon: PedidoCodigos.pagamentoIcon(_formaPagamento),
               rotulo: 'Pagamento',
               valor: semPagamento ? '—' : PedidoCodigos.pagamentoLabel(_formaPagamento),
               fundo: _kCorInfo,

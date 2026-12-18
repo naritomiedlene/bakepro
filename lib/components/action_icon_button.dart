@@ -13,7 +13,7 @@ enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, r
 /// - voltar etapa (desfazer): neutro;
 /// - cancelar (mantém o histórico): âmbar;
 /// - reativar (cancelado volta a ficar ativo): terciária;
-/// - registrar reembolso: verde-jade;
+/// - registrar reembolso e pagamento recebido (pagar depois): verde-jade;
 /// - chamar entregador: terciária; enviar link: verde-jade; atualizar: neutro;
 /// - excluir (lixeira): erro (vermelho);
 /// - ingredientes da receita: terciária (verde-azulado);
@@ -59,6 +59,10 @@ class AppActionIconButton extends StatelessWidget {
   /// Dinheiro voltando: registra o reembolso feito ao cliente.
   const AppActionIconButton.reembolso({required VoidCallback? onPressed, String tooltip = 'Registrar reembolso'})
       : this._(_ActionKind.reembolso, icon: Icons.currency_exchange_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Pagar depois: registra que o cliente pagou (verde-jade, como o reembolso).
+  const AppActionIconButton.registrarRecebimento({required VoidCallback? onPressed, String tooltip = 'Registrar pagamento recebido'})
+      : this._(_ActionKind.reembolso, icon: Icons.price_check_rounded, tooltip: tooltip, onPressed: onPressed);
 
   /// Cifrão cortado: desfaz o reembolso registrado por engano.
   const AppActionIconButton.desfazerReembolso({required VoidCallback? onPressed, String tooltip = 'Desfazer reembolso'})
