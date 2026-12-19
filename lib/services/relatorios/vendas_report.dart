@@ -848,6 +848,52 @@ class VendasReport {
   static pw.Widget _vazio() =>
       pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text('Nenhum pedido pago no período.'));
 
+  /// Despesas do mês e, por categoria de doce, a conta do rateio (o mesmo
+  /// detalhe que a tela abre no lucro líquido).
+  static List<pw.Widget> _rateioPdf(VendasCusto c) {
+    if (c.rateios.isEmpty) return const [];
+    final despesas = c.despesasMensais.toList()
+      ..sort((a, b) => a.variavel != b.variavel ? (a.variavel ? 1 : -1) : b.mensal.compareTo(a.mensal));
+    final rateios = c.rateios.values.toList()..sort((a, b) => a.categoria.toLowerCase().compareTo(b.categoria.toLowerCase()));
+    String soma(bool variavel) =>
+        formatPtBrCurrency(despesas.where((d) => d.variavel == variavel).fold<num>(0, (s, d) => s + d.mensal));
+    String porDoce(VendasRateio r) => formatPtBrCurrency(r.porDoce, decimalDigits: 4);
+    return [
+      RelatorioPdfBase.tituloGrupo('Despesas por mês', info: 'Fixas: ${soma(false)}   |   Variáveis: ${soma(true)}'),
+      RelatorioPdfBase.tabela(
+        headers: const ['Despesa', 'Tipo', 'Valor mensal'],
+        larguras: const {0: pw.FlexColumnWidth(4)},
+        linhasDestaque: {despesas.length},
+        data: [
+          for (final d in despesas) [d.nome, d.variavel ? 'Variável' : 'Fixa', formatPtBrCurrency(d.mensal)],
+          ['Total por mês', '', formatPtBrCurrency(despesas.fold<num>(0, (s, d) => s + d.mensal))],
+        ],
+      ),
+      RelatorioPdfBase.tituloGrupo('Rateio por categoria do produto'),
+      RelatorioPdfBase.tabela(
+        headers: const ['Categoria', 'Rateio', 'Produção mensal', 'Despesa por doce', 'Doces vendidos', 'Despesa rateada'],
+        larguras: const {0: pw.FlexColumnWidth(2)},
+        linhasDestaque: {rateios.length},
+        data: [
+          for (final r in rateios)
+            [r.categoria, taxa(r.percentual), qtd(r.producaoMes), porDoce(r), qtd(r.quantidade), formatPtBrCurrency(r.valor)],
+          ['Total', '', '', '', qtd(rateios.fold<num>(0, (s, r) => s + r.quantidade)), formatPtBrCurrency(c.despesas)],
+        ],
+      ),
+      pw.SizedBox(height: 6),
+      RelatorioPdfBase.quadroFormulas([
+        ('Despesa por doce', 'total de despesas por mês x rateio / produção mensal da categoria', null),
+        ('Despesa rateada', 'despesa por doce x doces vendidos', null),
+        for (final r in rateios)
+          (
+            r.categoria,
+            '(${formatPtBrCurrency(r.despesasMes)} x ${taxa(r.percentual)} / ${qtd(r.producaoMes)}) x ${qtd(r.quantidade)} doces',
+            formatPtBrCurrency(r.valor),
+          ),
+      ]),
+    ];
+  }
+
   static Future<Uint8List> pdfFaturamento({
     required PdfPageFormat format,
     required String empresa,
@@ -980,6 +1026,7 @@ class VendasReport {
           ...secao('Por canal de venda', 'Canal', dados.porCanal),
           ...secao('Por forma de pagamento', 'Forma de pagamento', dados.porPagamento),
           ...secao(dados.porMes ? 'Por mês' : 'Por dia', dados.porMes ? 'Mês' : 'Dia', dados.porData),
+          if (custo != null) ..._rateioPdf(custo),
         ],
         for (final g in [dados.aguardandoPagamento, dados.cancelados])
           if (g.pedidos > 0) _nota('${g.rotulo} (fora do total): ${g.pedidos} pedido(s), ${formatPtBrCurrency(g.total)}.'),
