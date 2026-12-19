@@ -39,6 +39,12 @@ class TotalDespesasService {
       _lerAtivas('despesafixa', empresaId, 'despesafixaid,nome,valormensal'),
       _lerAtivas('despesavariavel', empresaId, 'despesavariavelid,valormensal,item:itemid(nome)'),
     ).wait;
+    return lerDespesas(fixas, variaveis);
+  }
+
+  /// Converte linhas de despesafixa e despesavariavel (do banco ou da foto do
+  /// pedido) na lista usada no rateio.
+  static List<({bool variavel, int id, String nome, num mensal})> lerDespesas(List<Map> fixas, List<Map> variaveis) {
     ({bool variavel, int id, String nome, num mensal}) despesa(bool variavel, Object? id, Object? nome, Object? mensal) {
       final n = (nome ?? '').toString().trim();
       return (variavel: variavel, id: (id as num).toInt(), nome: n.isEmpty ? 'Despesa #$id' : n, mensal: parsePtBrNumber(mensal) ?? 0);

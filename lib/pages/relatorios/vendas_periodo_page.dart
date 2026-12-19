@@ -86,6 +86,36 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     await _carregar(silencioso: true);
   }
 
+  /// Troca os custos gravados no pedido pelos dos cadastros de hoje.
+  Future<void> _recalcularCustos(VendasPedido p) async {
+    final data = p.foto?.data;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Recalcular os custos do pedido nº ${p.id}?'),
+        content: Text(
+          '${data == null ? 'O pedido não tem custos gravados.' : 'Os custos e as taxas gravados em ${formatarDataHoraBr(data)} serão substituídos.'} '
+          'O lucro deste pedido passa a usar os cadastros de hoje. Use para corrigir um cadastro que estava errado; não dá para desfazer.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Recalcular')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await VendasReport.recalcularCustos(p.id);
+    } catch (e) {
+      debugPrint('VendasPeriodoPage: recalcular custos do pedido ${p.id} falhou: $e');
+      messenger.showSnackBar(const SnackBar(content: Text('Não foi possível recalcular os custos. Tente novamente.')));
+      return;
+    }
+    messenger.showSnackBar(SnackBar(content: Text('Custos do pedido nº ${p.id} recalculados.')));
+    await _carregar(silencioso: true);
+  }
+
   /// [silencioso]: mantém o resultado na tela enquanto atualiza.
   Future<void> _carregar({bool silencioso = false}) async {
     if (!mounted) return;
@@ -244,6 +274,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
             expande: true,
             liquido: VendasReport.valorOuTraco(p.liquido),
             custo: () => d.custoDoPedido(p),
+            recalcular: d.comFotos && p.pago ? () => _recalcularCustos(p) : null,
           ),
       ];
 
@@ -410,6 +441,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         if (lucro != null && custo!.semCusto.isNotEmpty)
           _Nota('Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${custo.semCusto.join(', ')}.'),
         if (lucro != null && custo!.semRateio.isNotEmpty) _Nota(VendasReport.avisoSemRateio(custo)),
+        if (VendasReport.avisoSemFoto(d) case final aviso?) _Nota(aviso),
         _Secao('Por canal de venda', [for (final g in d.porCanal) linha(g)], onAbrir: _abrirPedido),
         _Secao('Por forma de pagamento', [for (final g in d.porPagamento) linha(g)], onAbrir: _abrirPedido),
         _Secao(d.porMes ? 'Por mês' : 'Por dia', [for (final g in d.porData) linha(g)], onAbrir: _abrirPedido),
@@ -837,7 +869,7 @@ class _Linha {
 
 /// Pedido dentro de uma linha aberta: [valor] é a parte dele no total.
 class _LinhaPedido {
-  const _LinhaPedido(this.pedido, this.valor, {this.liquido, this.expande = false, this.custo});
+  const _LinhaPedido(this.pedido, this.valor, {this.liquido, this.expande = false, this.custo, this.recalcular});
   final VendasPedido pedido;
   final String valor;
 
@@ -849,6 +881,9 @@ class _LinhaPedido {
 
   /// Busca os custos, para mostrar o lucro.
   final Future<VendasCusto> Function()? custo;
+
+  /// Refaz os custos gravados no pedido (só pedidos pagos).
+  final VoidCallback? recalcular;
 }
 
 /// Cartão com título e linhas "nome / detalhe ... valor"; cada linha abre a
@@ -1092,13 +1127,13 @@ class _DespesasRateioState extends State<_DespesasRateio> {
   bool _despesasAbertas = false;
   bool _rateioAberto = false;
 
-  /// Categorias (categoriaid) com a conta do rateio aberta.
-  final Set<int> _categoriasAbertas = {};
+  /// Categorias com a conta do rateio aberta.
+  final Set<VendasRateioChave> _categoriasAbertas = {};
 
   /// Despesas de um tipo, com o valor mensal de cada uma.
-  List<Widget> _despesas(BuildContext context, String titulo, {required bool variavel}) {
+  List<Widget> _despesas(BuildContext context, VendasDespesasMes mes, String titulo, {required bool variavel}) {
     final itens = [
-      for (final d in widget.custo.despesasMensais)
+      for (final d in mes.itens)
         if (d.variavel == variavel) d,
     ]..sort((a, b) => b.mensal.compareTo(a.mensal));
     if (itens.isEmpty) return const [];
@@ -1109,7 +1144,9 @@ class _DespesasRateioState extends State<_DespesasRateio> {
   }
 
   /// Categoria com o valor rateado; o toque abre a conta, passo a passo.
-  List<Widget> _categoria(BuildContext context, int id, VendasRateio r) {
+  /// [repetida]: as condições mudaram no período e a categoria aparece mais de
+  /// uma vez; a conta embaixo do nome diferencia.
+  List<Widget> _categoria(BuildContext context, VendasRateioChave id, VendasRateio r, {required bool repetida}) {
     final aberta = _categoriasAbertas.contains(id);
     final percentual = VendasReport.taxa(r.percentual);
     final producao = VendasReport.qtd(r.producaoMes);
@@ -1120,6 +1157,7 @@ class _DespesasRateioState extends State<_DespesasRateio> {
         context,
         r.categoria,
         formatPtBrCurrency(r.valor),
+        detalhe: repetida ? '${formatPtBrCurrency(r.despesasMes)} × $percentual ÷ $producao' : null,
         cor: _corKit(context),
         aberta: aberta,
         onTap: () => setState(() => aberta ? _categoriasAbertas.remove(id) : _categoriasAbertas.add(id)),
@@ -1145,9 +1183,8 @@ class _DespesasRateioState extends State<_DespesasRateio> {
     final theme = Theme.of(context);
     final rotulo = '${widget.sinal}Despesas fixas e variáveis (rateio)';
     final valor = '- ${formatPtBrCurrency(widget.custo.despesas)}';
-    final rateios = widget.custo.rateios.entries.toList()
-      ..sort((a, b) => a.value.categoria.toLowerCase().compareTo(b.value.categoria.toLowerCase()));
-    final porMes = widget.custo.despesasMensais.fold<num>(0, (s, d) => s + d.mensal);
+    final rateios = widget.custo.rateiosPorNome;
+    final meses = widget.custo.despesasMes;
     if (widget.custo.rateios.isEmpty) return _conta(context, rotulo, valor);
     // Material próprio: o efeito de toque aparece sobre o fundo.
     return Material(
@@ -1160,14 +1197,18 @@ class _DespesasRateioState extends State<_DespesasRateio> {
             _contaExpansivel(
               context,
               'Total de despesas por mês',
-              formatPtBrCurrency(porMes),
+              // As despesas mudaram no período: cada valor aparece ao abrir.
+              meses.length == 1 ? formatPtBrCurrency(meses.single.total) : '${meses.length} valores',
               aberta: _despesasAbertas,
               onTap: () => setState(() => _despesasAbertas = !_despesasAbertas),
             ),
             if (_despesasAbertas)
               _recuo(context, [
-                ..._despesas(context, 'Despesas fixas', variavel: false),
-                ..._despesas(context, 'Despesas variáveis', variavel: true),
+                for (final m in meses) ...[
+                  if (meses.length > 1) _conta(context, m.periodo, formatPtBrCurrency(m.total), total: true),
+                  ..._despesas(context, m, 'Despesas fixas', variavel: false),
+                  ..._despesas(context, m, 'Despesas variáveis', variavel: true),
+                ],
               ]),
             _contaExpansivel(
               context,
@@ -1182,7 +1223,8 @@ class _DespesasRateioState extends State<_DespesasRateio> {
                   'Despesas do mês × rateio ÷ produção mensal = despesa por doce.',
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
-                for (final r in rateios) ..._categoria(context, r.key, r.value),
+                for (final r in rateios)
+                  ..._categoria(context, r.key, r.value, repetida: rateios.where((x) => x.key.$1 == r.key.$1).length > 1),
               ]),
           ]),
         ],
@@ -1480,7 +1522,16 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     ];
   }
 
+  /// De quando são os custos e as taxas da conta.
+  static String _origemDosCustos(VendasPedido p) {
+    final foto = p.foto;
+    if (foto != null) return 'Custos e taxas gravados em ${formatarDataHoraBr(foto.data)}.';
+    if (p.pago) return 'Sem os custos gravados: conta feita com os cadastros de hoje.';
+    return 'Previsão com os cadastros de hoje. Os custos são gravados quando o pedido é pago.';
+  }
+
   List<Widget> _detalhes(BuildContext context) {
+    final theme = Theme.of(context);
     final lp = widget.linha;
     final p = lp.pedido;
     return [
@@ -1492,13 +1543,26 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
         _conta(context, 'Faturamento Líquido', lp.liquido!, total: true, cor: _corLiquido(context)),
         ..._custosELucro(context),
       ],
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => widget.onAbrir(p.id),
-          icon: const Icon(Icons.open_in_new_rounded, size: 18),
-          label: const Text('Abrir pedido'),
+      if (lp.liquido != null)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xs),
+          child: Text(_origemDosCustos(p), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ),
+      Wrap(
+        spacing: AppSpacing.xs,
+        children: [
+          TextButton.icon(
+            onPressed: () => widget.onAbrir(p.id),
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('Abrir pedido'),
+          ),
+          if (lp.recalcular != null)
+            TextButton.icon(
+              onPressed: lp.recalcular,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Recalcular custos'),
+            ),
+        ],
       ),
     ];
   }

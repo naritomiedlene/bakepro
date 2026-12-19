@@ -7,6 +7,7 @@ import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 /// Data do pedido usada para saber se ele entra no período.
 enum VendasBaseData {
@@ -55,6 +56,13 @@ class VendasPedido {
   /// Taxas descontadas do bruto, em reais. Null = falta cadastro para
   /// calcular (imposto da empresa ou taxa do app).
   List<VendasDesconto>? descontos;
+
+  /// Custos e taxas gravados quando o pedido foi pago. Null = pedido ainda não
+  /// pago ou sem foto: a conta usa os cadastros de hoje.
+  VendasFoto? foto;
+
+  /// Já pago (entra no faturamento).
+  bool get pago => VendasReport._statusPagos.contains(status);
 
   num? get totalDescontos => descontos?.fold<num>(0, (s, d) => s + d.valor);
 
@@ -108,8 +116,47 @@ class VendasCustoItem {
   }
 }
 
+/// Foto dos custos e das taxas de um pedido (tabela `pedidofoto`, gravada pelo
+/// banco quando ele é pago): as mesmas linhas que a consulta dos cadastros traz.
+class VendasFoto {
+  VendasFoto._(Map<String, dynamic> r)
+      : data = lerDataHora(r['datafoto']),
+        _dados = (r['dados'] as Map).cast<String, dynamic>();
+
+  final DateTime? data;
+  final Map<String, dynamic> _dados;
+
+  /// Imposto e taxas da empresa (null = a empresa não tinha cadastro).
+  Map<String, dynamic>? get taxas => (_dados['empresasetup'] as Map?)?.cast<String, dynamic>();
+
+  List<Map<String, dynamic>> _linhas(String tabela) =>
+      [for (final r in (_dados[tabela] as List? ?? const [])) (r as Map).cast<String, dynamic>()];
+}
+
 /// Despesa ativa da empresa, com o valor mensal do cadastro.
 typedef VendasDespesa = ({bool variavel, int id, String nome, num mensal});
+
+/// Despesas mensais que valeram para um ou mais pedidos. Se elas mudam no meio
+/// do período, o relatório tem uma lista para cada versão.
+class VendasDespesasMes {
+  VendasDespesasMes(this.itens, this.de, this.ate);
+  final List<VendasDespesa> itens;
+
+  /// Datas da primeira e da última foto com estas despesas.
+  DateTime de;
+  DateTime ate;
+
+  num get total => itens.fold<num>(0, (s, d) => s + d.mensal);
+
+  String get periodo {
+    final a = formatarDataBr(de), b = formatarDataBr(ate);
+    return a == b ? 'Em $a' : 'De $a a $b';
+  }
+}
+
+/// Condições do rateio de uma categoria: se mudarem no meio do período, cada
+/// uma tem a sua conta.
+typedef VendasRateioChave = (int categoriaId, num despesasMes, num percentual, num producaoMes);
 
 /// Rateio das despesas nos doces vendidos de uma categoria de produto.
 class VendasRateio {
@@ -161,11 +208,23 @@ class VendasCusto {
   /// Rateio das despesas fixas e variáveis ativas da empresa.
   num despesas = 0;
 
-  /// Detalhe de [despesas], por categoriaid.
-  final Map<int, VendasRateio> rateios = {};
+  /// Detalhe de [despesas], por categoria e condições do rateio.
+  final Map<VendasRateioChave, VendasRateio> rateios = {};
 
-  /// Despesas mensais que entraram no rateio.
-  final Set<VendasDespesa> despesasMensais = {};
+  /// Despesas mensais que entraram no rateio, uma entrada por versão.
+  final Map<String, VendasDespesasMes> _despesasMes = {};
+
+  List<VendasDespesasMes> get despesasMes => _despesasMes.values.toList()..sort((a, b) => a.de.compareTo(b.de));
+
+  /// Rateios em ordem de categoria.
+  List<MapEntry<VendasRateioChave, VendasRateio>> get rateiosPorNome => rateios.entries.toList()
+    ..sort((a, b) => a.value.categoria.toLowerCase().compareTo(b.value.categoria.toLowerCase()));
+
+  void _registrarDespesas(String chave, VendasDespesasMes m) {
+    final atual = _despesasMes.putIfAbsent(chave, () => VendasDespesasMes(m.itens, m.de, m.ate));
+    if (m.de.isBefore(atual.de)) atual.de = m.de;
+    if (m.ate.isAfter(atual.ate)) atual.ate = m.ate;
+  }
 
   /// O que está sem custo no cadastro (o lucro sai maior que o real).
   final Set<String> semCusto = {};
@@ -193,7 +252,7 @@ class VendasCusto {
 
     juntar(doces, c.doces);
     juntar(itensEmbalagem, c.itensEmbalagem);
-    despesasMensais.addAll(c.despesasMensais);
+    c._despesasMes.forEach(_registrarDespesas);
     for (final MapEntry(:key, value: r) in c.rateios.entries) {
       rateios
           .putIfAbsent(
@@ -307,21 +366,33 @@ class FaturamentoDados {
   List<VendasGrupo> porCanal = const [];
   List<VendasGrupo> porPagamento = const [];
 
+  /// A tabela das fotos existe no banco (dá para recalcular os custos).
+  bool comFotos = false;
+
+  /// Pedidos pagos sem a foto dos custos: usam os cadastros de hoje.
+  int get semFoto => total.lista.where((e) => e.$1.foto == null).length;
+
   Future<Map<int, VendasCusto>>? _custos;
 
-  /// Custo dos kits do pedido. A primeira chamada consulta os custos de todos
-  /// os kits do relatório; as outras reaproveitam.
+  /// Custo dos kits do pedido: pela foto de quando ele foi pago ou, sem ela,
+  /// pelos cadastros de hoje. A primeira chamada sem foto consulta os custos de
+  /// todos os kits desses pedidos; as outras reaproveitam.
   Future<VendasCusto> custoDoPedido(VendasPedido p) async {
     final Map<int, VendasCusto> porKit;
-    try {
-      porKit = await (_custos ??= VendasReport._custoDosKits({
-        for (final (x, _) in [...total.lista, ...aguardandoPagamento.lista])
-          for (final k in x.kits)
-            if (k.kitId != null && x.empresaId != null) k.kitId!: x.empresaId!,
-      }));
-    } catch (_) {
-      _custos = null; // Deixa tentar de novo.
-      rethrow;
+    if (p.foto != null) {
+      porKit = VendasReport._custosDaFoto(p);
+    } else {
+      try {
+        porKit = await (_custos ??= VendasReport._custoDosKits({
+          for (final (x, _) in [...total.lista, ...aguardandoPagamento.lista])
+            if (x.foto == null)
+              for (final k in x.kits)
+                if (k.kitId != null && x.empresaId != null) k.kitId!: x.empresaId!,
+        }));
+      } catch (_) {
+        _custos = null; // Deixa tentar de novo.
+        rethrow;
+      }
     }
     final c = VendasCusto();
     for (final k in p.kits) {
@@ -415,12 +486,13 @@ class VendasReport {
       'Bruto: kits + frete cobrado do cliente.';
   static const notaFaturamento = '$notaBruto Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
       'taxa de PIX ou cartão e, quando há entrega, o motoboy: o valor cobrado pelo app de entrega ou, sem ele, a taxa motoboy '
-      'sobre os kits. Imposto, PIX, cartão e motoboy usam as taxas cadastradas hoje. Não desconta os custos.';
+      'sobre os kits. Imposto, PIX, cartão e motoboy usam as taxas de quando o pedido foi pago. Não desconta os custos.';
   static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. $_notaCalculoLucro '
       'Em pedidos aguardando pagamento, os valores são previstos.';
   static const _notaCalculoLucro = 'Lucro: líquido menos custo de produção '
-      'dos doces, embalagens e taxa administrativa sobre as embalagens, pelos cadastros de hoje. Lucro líquido: lucro menos '
-      'o rateio das despesas fixas e variáveis ativas, pela categoria de cada doce.';
+      'dos doces, embalagens e taxa administrativa sobre as embalagens. Lucro líquido: lucro menos '
+      'o rateio das despesas fixas e variáveis ativas, pela categoria de cada doce. Custos e despesas são os de quando '
+      'o pedido foi pago: mudar os cadastros depois não altera o lucro dele.';
   static const notaSemLiquido = 'Líquido não calculado: falta cadastrar o imposto da empresa (Imposto e taxas da empresa) '
       'ou a taxa do app de delivery.';
   static const notaDoces = 'Entram os pedidos já pagos. Doces = kits vendidos × produtos de cada kit, '
@@ -484,9 +556,45 @@ class VendasReport {
     return rows;
   }
 
-  /// Custo de uma unidade de cada kit ([empresas]: kit → empresa). Mesmas
-  /// contas da Precificação de produtos (receitas ÷ qtd produzida + rateio das
-  /// despesas ativas) e do total do kit (embalagens + taxa administrativa).
+  /// Fotos dos custos, por pedidoid. Null = a tabela ainda não existe no banco
+  /// (sql/pedido_foto_custos.sql não foi rodado).
+  static Future<Map<int, VendasFoto>?> _fotos(List<int> pedidos) async {
+    try {
+      return {
+        for (final r in await _filhos('pedidofoto', 'pedidoid,datafoto,dados', 'pedidoid', pedidos, 'pedidoid'))
+          (r['pedidoid'] as num).toInt(): VendasFoto._(r),
+      };
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST205' || e.code == '42P01') return null;
+      rethrow;
+    }
+  }
+
+  /// Aviso dos pedidos pagos sem foto, ou null.
+  static String? avisoSemFoto(FaturamentoDados d) => !d.comLucro || d.semFoto == 0
+      ? null
+      : '${d.semFoto == 1 ? '1 pedido pago está sem os custos gravados' : '${d.semFoto} pedidos pagos estão sem os custos gravados'}: '
+          'a conta usa os cadastros de hoje e muda se eles mudarem.';
+
+  /// Refaz a foto do pedido com os cadastros de agora (só administradores).
+  static Future<void> recalcularCustos(int pedidoId) =>
+      SupabaseConfig.client.rpc('app_pedido_recalcular_custos', params: {'p_pedidoid': pedidoId});
+
+  /// Custo de uma unidade de cada kit, pela foto do pedido [p].
+  static Map<int, VendasCusto> _custosDaFoto(VendasPedido p) {
+    final f = p.foto!;
+    return _calcularCustos(
+      kps: f._linhas('kitproduto'),
+      kes: f._linhas('kitembalagem'),
+      prs: f._linhas('produtoreceita'),
+      taxas: (_) => f.taxas,
+      despesas: (_) => TotalDespesasService.lerDespesas(f._linhas('despesafixa'), f._linhas('despesavariavel')),
+      data: f.data ?? p.data ?? DateTime.now(),
+    );
+  }
+
+  /// Custo de uma unidade de cada kit pelos cadastros de hoje ([empresas]:
+  /// kit → empresa).
   static Future<Map<int, VendasCusto>> _custoDosKits(Map<int, int> empresas) async {
     if (empresas.isEmpty) return const {};
     final ids = empresas.keys.toList();
@@ -504,20 +612,41 @@ class VendasReport {
     final despesas = {
       for (final e in empresas.values.toSet()) e: await TotalDespesasService.listarAtivas(e),
     };
-
-    // Custo das receitas de cada produto, para toda a quantidade produzida.
-    final receitas = <int, Map<int, VendasCustoReceita>>{};
     final produtos = {
       for (final kp in kps)
         if (kp['produtoid'] is num) (kp['produtoid'] as num).toInt(),
     };
-    for (final pr in await _filhos(
-      'produtoreceita',
-      'produtoid,receitaid,quantidadereceita,receita:receitaid(nome,custoreceita,qtdreceita,unidade:unidadeid(unidade))',
-      'produtoid',
-      produtos.toList(),
-      'produtoreceitaid',
-    )) {
+    return _calcularCustos(
+      kps: kps,
+      kes: kes,
+      prs: await _filhos(
+        'produtoreceita',
+        'produtoid,receitaid,quantidadereceita,receita:receitaid(nome,custoreceita,qtdreceita,unidade:unidadeid(unidade))',
+        'produtoid',
+        produtos.toList(),
+        'produtoreceitaid',
+      ),
+      taxas: (kitId) => taxas[empresas[kitId]],
+      despesas: (kitId) => despesas[empresas[kitId]]!,
+      data: DateTime.now(),
+    );
+  }
+
+  /// Custo de uma unidade de cada kit, a partir das linhas de kitproduto
+  /// ([kps]), kitembalagem ([kes]) e produtoreceita ([prs]). Mesmas
+  /// contas da Precificação de produtos (receitas ÷ qtd produzida + rateio das
+  /// despesas ativas) e do total do kit (embalagens + taxa administrativa).
+  static Map<int, VendasCusto> _calcularCustos({
+    required List<Map<String, dynamic>> kps,
+    required List<Map<String, dynamic>> kes,
+    required List<Map<String, dynamic>> prs,
+    required Map<String, dynamic>? Function(int kitId) taxas,
+    required List<VendasDespesa> Function(int kitId) despesas,
+    required DateTime data,
+  }) {
+    // Custo das receitas de cada produto, para toda a quantidade produzida.
+    final receitas = <int, Map<int, VendasCustoReceita>>{};
+    for (final pr in prs) {
       final receita = pr['receita'] as Map?;
       final usada = parsePtBrNumber(pr['quantidadereceita']) ?? 0;
       final custo = parsePtBrNumber(receita?['custoreceita']) ?? 0;
@@ -565,16 +694,16 @@ class VendasReport {
       final categoria = produto?['categoria'] as Map?;
       final rateio = parsePtBrNumber(categoria?['percentualrateiodespesa']) ?? 0;
       final porMes = parsePtBrNumber(categoria?['quantidadeproducaomes']) ?? 0;
-      final despesasEmpresa = despesas[empresas[kitId]]!;
+      final despesasEmpresa = despesas(kitId).where((d) => d.mensal > 0).toList();
       final despesasMes = despesasEmpresa.fold<num>(0, (s, d) => s + d.mensal);
       if (rateio > 0 && porMes > 0) {
         final r = c.rateios.putIfAbsent(
-          (categoria!['categoriaid'] as num).toInt(),
+          ((categoria!['categoriaid'] as num).toInt(), despesasMes, rateio, porMes),
           () => VendasRateio(_nome(categoria, 'Sem nome'), despesasMes: despesasMes, percentual: rateio, producaoMes: porMes),
         );
         final parte = r.porDoce * qtd;
         c.despesas += parte;
-        c.despesasMensais.addAll(despesasEmpresa.where((d) => d.mensal > 0));
+        if (despesasEmpresa.isNotEmpty) c._registrarDespesas(despesasEmpresa.join('|'), VendasDespesasMes(despesasEmpresa, data, data));
         r.somar(qtd, parte);
       } else if (despesasMes > 0) {
         c.semRateio.add(nome);
@@ -595,7 +724,7 @@ class VendasReport {
           ..quantidade += qtd
           ..valor += unitario * qtd;
       }
-      final taxaAdm = parsePtBrNumber(taxas[empresas[kitId]]?['taxaadm']) ?? 0;
+      final taxaAdm = parsePtBrNumber(taxas(kitId)?['taxaadm']) ?? 0;
       c.taxaAdm += unitario * qtd * taxaAdm / 100;
       if (taxaAdm > 0) c.percentuaisTaxaAdm.add(taxaAdm);
     }
@@ -658,7 +787,16 @@ class VendasReport {
       'pedidokit(kitid,quantidade,precounitario,kit:kitid(nome,classificacao:classificacaokitid(nome))), '
       'empresadelivery:empresadeliveryid(taxadelivery,delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
     );
-    final d = FaturamentoDados(comLucro: comLucro)..porMes = f.ate.difference(f.de).inDays > 62;
+    // Pedido pago: taxas e custos de quando ele foi pago.
+    final fotos = comLucro
+        ? await _fotos([
+            for (final r in rows)
+              if (r['status'] != PedidoCodigos.statusAguardandoPagamento) (r['pedidoid'] as num).toInt(),
+          ])
+        : null;
+    final d = FaturamentoDados(comLucro: comLucro)
+      ..comFotos = fotos != null
+      ..porMes = f.ate.difference(f.de).inDays > 62;
     final datas = <String, VendasGrupo>{};
     final canais = <String, VendasGrupo>{};
     final pagamentos = <String, VendasGrupo>{};
@@ -676,12 +814,14 @@ class VendasReport {
       ];
       final kits = kitsDoPedido.fold<num>(0, (s, k) => s + k.total);
       final frete = parsePtBrNumber(r['valorfrete']) ?? 0;
+      final foto = fotos?[(r['pedidoid'] as num).toInt()];
       final pedido = VendasPedido._(r, f.base)
+        ..foto = foto
         ..bruto = kits + frete
         ..frete = frete
         ..kits = kitsDoPedido
         ..empresaId = (r['empresaid'] as num?)?.toInt()
-        ..descontos = comLucro ? _descontos(r, taxas[(r['empresaid'] as num?)?.toInt()], kits, kits + frete) : null;
+        ..descontos = comLucro ? _descontos(r, foto == null ? taxas[(r['empresaid'] as num?)?.toInt()] : foto.taxas, kits, kits + frete) : null;
       final status = pedido.status;
       if (status == PedidoCodigos.statusAguardandoPagamento) d.aguardandoPagamento.somar(pedido, kits, frete);
       if (status == PedidoCodigos.statusCancelado) d.cancelados.somar(pedido, kits, frete);
@@ -852,23 +992,34 @@ class VendasReport {
   /// detalhe que a tela abre no lucro líquido).
   static List<pw.Widget> _rateioPdf(VendasCusto c) {
     if (c.rateios.isEmpty) return const [];
-    final despesas = c.despesasMensais.toList()
-      ..sort((a, b) => a.variavel != b.variavel ? (a.variavel ? 1 : -1) : b.mensal.compareTo(a.mensal));
-    final rateios = c.rateios.values.toList()..sort((a, b) => a.categoria.toLowerCase().compareTo(b.categoria.toLowerCase()));
-    String soma(bool variavel) =>
-        formatPtBrCurrency(despesas.where((d) => d.variavel == variavel).fold<num>(0, (s, d) => s + d.mensal));
+    final rateios = [for (final e in c.rateiosPorNome) e.value];
+    final versoes = c.despesasMes;
     String porDoce(VendasRateio r) => formatPtBrCurrency(r.porDoce, decimalDigits: 4);
+    List<pw.Widget> despesasDoMes(VendasDespesasMes m) {
+      final despesas = m.itens.toList()
+        ..sort((a, b) => a.variavel != b.variavel ? (a.variavel ? 1 : -1) : b.mensal.compareTo(a.mensal));
+      String soma(bool variavel) =>
+          formatPtBrCurrency(despesas.where((d) => d.variavel == variavel).fold<num>(0, (s, d) => s + d.mensal));
+      return [
+        RelatorioPdfBase.tituloGrupo(
+          'Despesas por mês',
+          // As despesas mudaram no período: uma tabela para cada versão.
+          info: '${versoes.length > 1 ? '${m.periodo}   |   ' : ''}Fixas: ${soma(false)}   |   Variáveis: ${soma(true)}',
+        ),
+        RelatorioPdfBase.tabela(
+          headers: const ['Despesa', 'Tipo', 'Valor mensal'],
+          larguras: const {0: pw.FlexColumnWidth(4)},
+          linhasDestaque: {despesas.length},
+          data: [
+            for (final d in despesas) [d.nome, d.variavel ? 'Variável' : 'Fixa', formatPtBrCurrency(d.mensal)],
+            ['Total por mês', '', formatPtBrCurrency(m.total)],
+          ],
+        ),
+      ];
+    }
+
     return [
-      RelatorioPdfBase.tituloGrupo('Despesas por mês', info: 'Fixas: ${soma(false)}   |   Variáveis: ${soma(true)}'),
-      RelatorioPdfBase.tabela(
-        headers: const ['Despesa', 'Tipo', 'Valor mensal'],
-        larguras: const {0: pw.FlexColumnWidth(4)},
-        linhasDestaque: {despesas.length},
-        data: [
-          for (final d in despesas) [d.nome, d.variavel ? 'Variável' : 'Fixa', formatPtBrCurrency(d.mensal)],
-          ['Total por mês', '', formatPtBrCurrency(despesas.fold<num>(0, (s, d) => s + d.mensal))],
-        ],
-      ),
+      for (final m in versoes) ...despesasDoMes(m),
       RelatorioPdfBase.tituloGrupo('Rateio por categoria do produto'),
       RelatorioPdfBase.tabela(
         headers: const ['Categoria', 'Rateio', 'Produção mensal', 'Despesa por doce', 'Doces vendidos', 'Despesa rateada'],
@@ -1036,6 +1187,7 @@ class VendasReport {
         if (custo != null && custo.semCusto.isNotEmpty)
           _nota('Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${custo.semCusto.join(', ')}.'),
         if (custo != null && custo.semRateio.isNotEmpty) _nota(avisoSemRateio(custo)),
+        if (avisoSemFoto(dados) case final aviso?) _nota(aviso),
         _nota(comLucro ? notaFaturamento : notaBruto),
         if (custo != null) _nota(_notaCalculoLucro),
       ],
