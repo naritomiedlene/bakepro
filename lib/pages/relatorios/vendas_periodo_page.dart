@@ -292,7 +292,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
             ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
             ('- Custo de produção', aposCusto(custo?.producao, menos)),
             ('- Embalagens', aposCusto(custo?.embalagens, menos)),
-            ('- Taxa administrativa (embalagens)', aposCusto(custo?.taxaAdm, menos)),
+            ('- ${custo?.rotuloTaxaAdm ?? 'Taxa administrativa (embalagens)'}', aposCusto(custo?.taxaAdm, menos)),
           ],
         ),
         _CartaoResumo(
@@ -302,8 +302,9 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           formula: 'Lucro - rateio das despesas fixas e variáveis ativas, pela categoria de cada doce.',
           partes: [
             (_rotuloLucro(lucro), aposCusto(lucro)),
-            ('- Despesas fixas e variáveis (rateio)', aposCusto(custo?.despesas, menos)),
+            if (custo == null) ('- Despesas fixas e variáveis (rateio)', aposCusto(null)),
           ],
+          parteExpansivel: custo == null ? null : _DespesasRateio(custo, sinal: '- '),
         ),
         _CartaoResumo(
           'Taxas descontadas',
@@ -623,7 +624,7 @@ Color _corBorda(BuildContext context) => Theme.of(context).colorScheme.outline.w
 
 /// Número principal do relatório. Com [cor], borda e valor em destaque.
 class _CartaoResumo {
-  const _CartaoResumo(this.rotulo, this.valor, {this.cor, this.formula, this.partes = const []});
+  const _CartaoResumo(this.rotulo, this.valor, {this.cor, this.formula, this.partes = const [], this.parteExpansivel});
   final String rotulo;
   final String valor;
   final Color? cor;
@@ -633,6 +634,9 @@ class _CartaoResumo {
 
   /// Valores que entram na conta, na ordem da fórmula.
   final List<(String, String)> partes;
+
+  /// Última linha da conta, quando ela abre um detalhe.
+  final Widget? parteExpansivel;
 }
 
 /// Cartões com os números principais; o toque abre a fórmula embaixo deles.
@@ -772,6 +776,7 @@ class _ResumoState extends State<_Resumo> {
           ),
           const SizedBox(height: AppSpacing.sm),
           for (final (rotulo, valor) in c.partes) linha(rotulo, valor, theme.textTheme.bodySmall),
+          if (c.parteExpansivel != null) c.parteExpansivel!,
           if (c.partes.isNotEmpty) Divider(height: AppSpacing.sm, color: _corBorda(context)),
           linha('= ${c.rotulo}', c.valor, theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: c.cor)),
         ],
@@ -985,6 +990,207 @@ class _LinhaExpansivelState extends State<_LinhaExpansivel> {
   }
 }
 
+/// Linha "rótulo ... valor" da conta; [total] = subtotal em negrito.
+Widget _conta(BuildContext context, String rotulo, String valor, {String? detalhe, bool total = false, Color? cor}) {
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  final estilo = total
+      ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: cor)
+      : theme.textTheme.bodySmall?.copyWith(color: cor);
+  return Container(
+    padding: EdgeInsets.only(top: total ? 6 : 4, bottom: total ? 6 : 0),
+    margin: EdgeInsets.only(top: total ? 4 : 0),
+    decoration: total ? BoxDecoration(border: Border(top: BorderSide(color: _corBorda(context)))) : null,
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(rotulo, style: estilo),
+              if (detalhe != null) Text(detalhe, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Text(valor, style: estilo),
+      ],
+    ),
+  );
+}
+
+/// Linha da conta que abre um detalhe embaixo.
+Widget _contaExpansivel(
+  BuildContext context,
+  String rotulo,
+  String valor, {
+  String? detalhe,
+  required bool aberta,
+  required VoidCallback onTap,
+  Color? cor,
+}) {
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  return Semantics(
+    button: true,
+    expanded: aberta,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(child: Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cor))),
+                      Icon(aberta ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: cs.onSurfaceVariant),
+                    ],
+                  ),
+                  if (detalhe != null) Text(detalhe, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Text(valor, style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Bloco recuado, com um traço à esquerda, para o detalhe de uma linha.
+Widget _recuo(BuildContext context, List<Widget> filhos) => Container(
+      margin: const EdgeInsets.only(left: AppSpacing.xs, bottom: AppSpacing.xs),
+      padding: const EdgeInsets.only(left: AppSpacing.sm),
+      decoration: BoxDecoration(border: Border(left: BorderSide(color: _corBorda(context)))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: filhos),
+    );
+
+/// Linha do rateio das despesas na conta do lucro líquido. Embaixo, sempre
+/// visíveis, o total de despesas por mês e o rateio por categoria de doce;
+/// cada um abre o seu detalhe, independente do outro.
+class _DespesasRateio extends StatefulWidget {
+  const _DespesasRateio(this.custo, {this.sinal = ''});
+  final VendasCusto custo;
+
+  /// Antes do nome da linha (ex.: "- "), como nas outras linhas da conta.
+  final String sinal;
+
+  @override
+  State<_DespesasRateio> createState() => _DespesasRateioState();
+}
+
+class _DespesasRateioState extends State<_DespesasRateio> {
+  bool _despesasAbertas = false;
+  bool _rateioAberto = false;
+
+  /// Categorias (categoriaid) com a conta do rateio aberta.
+  final Set<int> _categoriasAbertas = {};
+
+  /// Despesas de um tipo, com o valor mensal de cada uma.
+  List<Widget> _despesas(BuildContext context, String titulo, {required bool variavel}) {
+    final itens = [
+      for (final d in widget.custo.despesasMensais)
+        if (d.variavel == variavel) d,
+    ]..sort((a, b) => b.mensal.compareTo(a.mensal));
+    if (itens.isEmpty) return const [];
+    return [
+      _conta(context, titulo, formatPtBrCurrency(itens.fold<num>(0, (s, d) => s + d.mensal)), cor: _corKit(context)),
+      _recuo(context, [for (final d in itens) _conta(context, d.nome, formatPtBrCurrency(d.mensal))]),
+    ];
+  }
+
+  /// Categoria com o valor rateado; o toque abre a conta, passo a passo.
+  List<Widget> _categoria(BuildContext context, int id, VendasRateio r) {
+    final aberta = _categoriasAbertas.contains(id);
+    final percentual = VendasReport.taxa(r.percentual);
+    final producao = VendasReport.qtd(r.producaoMes);
+    final porDoce = formatPtBrCurrency(r.porDoce, decimalDigits: 4);
+    final vendidos = VendasReport.qtd(r.quantidade);
+    return [
+      _contaExpansivel(
+        context,
+        r.categoria,
+        formatPtBrCurrency(r.valor),
+        cor: _corKit(context),
+        aberta: aberta,
+        onTap: () => setState(() => aberta ? _categoriasAbertas.remove(id) : _categoriasAbertas.add(id)),
+      ),
+      if (aberta)
+        _recuo(context, [
+          _conta(context, 'Rateio definido', percentual),
+          _conta(context, 'Produção mensal definida', '$producao doces'),
+          _conta(
+            context,
+            'Despesa por doce',
+            porDoce,
+            detalhe: '${formatPtBrCurrency(r.despesasMes)} × $percentual ÷ $producao',
+          ),
+          _conta(context, 'Doces vendidos', vendidos),
+          _conta(context, 'Despesa rateada', formatPtBrCurrency(r.valor), detalhe: '$porDoce × $vendidos'),
+        ]),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final rotulo = '${widget.sinal}Despesas fixas e variáveis (rateio)';
+    final valor = '- ${formatPtBrCurrency(widget.custo.despesas)}';
+    final rateios = widget.custo.rateios.entries.toList()
+      ..sort((a, b) => a.value.categoria.toLowerCase().compareTo(b.value.categoria.toLowerCase()));
+    final porMes = widget.custo.despesasMensais.fold<num>(0, (s, d) => s + d.mensal);
+    if (widget.custo.rateios.isEmpty) return _conta(context, rotulo, valor);
+    // Material próprio: o efeito de toque aparece sobre o fundo.
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _conta(context, rotulo, valor),
+          _recuo(context, [
+            _contaExpansivel(
+              context,
+              'Total de despesas por mês',
+              formatPtBrCurrency(porMes),
+              aberta: _despesasAbertas,
+              onTap: () => setState(() => _despesasAbertas = !_despesasAbertas),
+            ),
+            if (_despesasAbertas)
+              _recuo(context, [
+                ..._despesas(context, 'Despesas fixas', variavel: false),
+                ..._despesas(context, 'Despesas variáveis', variavel: true),
+              ]),
+            _contaExpansivel(
+              context,
+              'Rateio por categoria do produto',
+              formatPtBrCurrency(widget.custo.despesas),
+              aberta: _rateioAberto,
+              onTap: () => setState(() => _rateioAberto = !_rateioAberto),
+            ),
+            if (_rateioAberto)
+              _recuo(context, [
+                Text(
+                  'Despesas do mês × rateio ÷ produção mensal = despesa por doce.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+                for (final r in rateios) ..._categoria(context, r.key, r.value),
+              ]),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
 /// Pedido na lista de uma linha aberta. No faturamento, o toque abre a conta
 /// do pedido: kits, bruto, descontos, líquido, custos e lucro.
 class _PedidoDaLinha extends StatefulWidget {
@@ -1074,36 +1280,6 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     );
   }
 
-  /// Linha "rótulo ... valor" da conta; [total] = subtotal em negrito.
-  Widget _conta(BuildContext context, String rotulo, String valor, {String? detalhe, bool total = false, Color? cor}) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final estilo = total
-        ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: cor)
-        : theme.textTheme.bodySmall;
-    return Container(
-      padding: EdgeInsets.only(top: total ? 6 : 4, bottom: total ? 6 : 0),
-      margin: EdgeInsets.only(top: total ? 4 : 0),
-      decoration: total ? BoxDecoration(border: Border(top: BorderSide(color: _corBorda(context)))) : null,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(rotulo, style: estilo),
-                if (detalhe != null) Text(detalhe, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Text(valor, style: estilo),
-        ],
-      ),
-    );
-  }
-
   /// Linha do kit na conta: nome em dourado (separa do laranja do pedido e
   /// dos valores) e a classificação num selo ao lado, como na lista de Kits.
   Widget _kit(BuildContext context, VendasKit k) {
@@ -1185,60 +1361,6 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
 
   List<Widget> _descontos(BuildContext context) =>
       [for (final d in widget.linha.pedido.descontos ?? const <VendasDesconto>[]) _conta(context, d.rotulo, _menos(d.valor))];
-
-  /// Linha da conta que abre um detalhe embaixo.
-  Widget _contaExpansivel(
-    BuildContext context,
-    String rotulo,
-    String valor, {
-    String? detalhe,
-    required bool aberta,
-    required VoidCallback onTap,
-    Color? cor,
-  }) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Semantics(
-      button: true,
-      expanded: aberta,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(child: Text(rotulo, style: theme.textTheme.bodySmall?.copyWith(color: cor))),
-                        Icon(aberta ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: cs.onSurfaceVariant),
-                      ],
-                    ),
-                    if (detalhe != null) Text(detalhe, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Text(valor, style: theme.textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Bloco recuado, com um traço à esquerda, para o detalhe de uma linha.
-  Widget _recuo(BuildContext context, List<Widget> filhos) => Container(
-        margin: const EdgeInsets.only(left: AppSpacing.xs, bottom: AppSpacing.xs),
-        padding: const EdgeInsets.only(left: AppSpacing.sm),
-        decoration: BoxDecoration(border: Border(left: BorderSide(color: _corBorda(context)))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: filhos),
-      );
 
   static List<MapEntry<int, VendasCustoItem>> _porNome(Map<int, VendasCustoItem> itens) =>
       itens.entries.toList()..sort((a, b) => a.value.nome.toLowerCase().compareTo(b.value.nome.toLowerCase()));
@@ -1329,7 +1451,7 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     return [
       ..._producao(context, c),
       ..._embalagens(context, c),
-      if (c.taxaAdm > 0) _conta(context, 'Taxa administrativa (embalagens)', _menos(c.taxaAdm)),
+      if (c.taxaAdm > 0) _conta(context, c.rotuloTaxaAdm, _menos(c.taxaAdm)),
       _conta(
         context,
         _rotuloLucro(lucro),
@@ -1339,7 +1461,7 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
         cor: _corLucro(context, lucro),
       ),
       if (lucroLiquido != null) ...[
-        _conta(context, 'Despesas fixas e variáveis (rateio)', _menos(c.despesas)),
+        _DespesasRateio(c),
         _conta(
           context,
           _rotuloLucro(lucroLiquido, liquido: true),

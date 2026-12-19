@@ -7,29 +7,47 @@ import 'package:flutter/foundation.dart';
 /// In some schemas `totaldespesas.empresaid` is not UNIQUE, so PostgREST `upsert(..., onConflict: 'empresaid')`
 /// fails with 42P10. This service performs a safe read-then-update/insert instead.
 class TotalDespesasService {
-  /// Soma `valormensal` de [tabela] (despesafixa ou despesavariavel) da empresa,
-  /// considerando SOMENTE as ativas (status = 'A'). A soma é feita no Dart
-  /// (o backend pode bloquear agregações), em páginas de 1000.
-  static Future<double> _somarAtivas(String tabela, int empresaId) async {
+  /// Despesas de [tabela] (despesafixa ou despesavariavel) da empresa, SOMENTE
+  /// as ativas (status = 'A'), em páginas de 1000.
+  static Future<List<Map<String, dynamic>>> _lerAtivas(String tabela, int empresaId, String select) async {
     const pageSize = 1000;
-    var from = 0;
-    var total = 0.0;
+    final rows = <Map<String, dynamic>>[];
     while (true) {
-      final dynamic page = await SupabaseConfig.client
+      final page = await SupabaseConfig.client
           .from(tabela)
-          .select('valormensal')
+          .select(select)
           .eq('empresaid', empresaId)
           .eq('status', 'A')
-          .range(from, from + pageSize - 1);
-      if (page is! List || page.isEmpty) break;
-      for (final r in page) {
-        if (r is! Map) continue;
-        total += parsePtBrNumber(r['valormensal']) ?? 0.0;
-      }
-      if (page.length < pageSize) break;
-      from += pageSize;
+          .order('${tabela}id', ascending: true)
+          .range(rows.length, rows.length + pageSize - 1);
+      rows.addAll(page);
+      if (page.length < pageSize) return rows;
     }
-    return total;
+  }
+
+  /// Soma `valormensal` das ativas. A soma é feita no Dart (o backend pode
+  /// bloquear agregações).
+  static Future<double> _somarAtivas(String tabela, int empresaId) async {
+    final rows = await _lerAtivas(tabela, empresaId, 'valormensal');
+    return rows.fold<double>(0, (s, r) => s + (parsePtBrNumber(r['valormensal']) ?? 0.0));
+  }
+
+  /// Despesas fixas e variáveis ativas da empresa, com o nome (nas variáveis,
+  /// o do item) e o valor mensal.
+  static Future<List<({bool variavel, int id, String nome, num mensal})>> listarAtivas(int empresaId) async {
+    final (fixas, variaveis) = await (
+      _lerAtivas('despesafixa', empresaId, 'despesafixaid,nome,valormensal'),
+      _lerAtivas('despesavariavel', empresaId, 'despesavariavelid,valormensal,item:itemid(nome)'),
+    ).wait;
+    ({bool variavel, int id, String nome, num mensal}) despesa(bool variavel, Object? id, Object? nome, Object? mensal) {
+      final n = (nome ?? '').toString().trim();
+      return (variavel: variavel, id: (id as num).toInt(), nome: n.isEmpty ? 'Despesa #$id' : n, mensal: parsePtBrNumber(mensal) ?? 0);
+    }
+
+    return [
+      for (final r in fixas) despesa(false, r['despesafixaid'], r['nome'], r['valormensal']),
+      for (final r in variaveis) despesa(true, r['despesavariavelid'], (r['item'] as Map?)?['nome'], r['valormensal']),
+    ];
   }
 
   /// Total das despesas fixas ativas da empresa.

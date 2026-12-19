@@ -108,6 +108,33 @@ class VendasCustoItem {
   }
 }
 
+/// Despesa ativa da empresa, com o valor mensal do cadastro.
+typedef VendasDespesa = ({bool variavel, int id, String nome, num mensal});
+
+/// Rateio das despesas nos doces vendidos de uma categoria de produto.
+class VendasRateio {
+  VendasRateio(this.categoria, {required this.despesasMes, required this.percentual, required this.producaoMes});
+  final String categoria;
+
+  /// Total mensal das despesas ativas da empresa.
+  final num despesasMes;
+
+  /// % das despesas e produção mensal de doces definidos na categoria.
+  final num percentual;
+  final num producaoMes;
+
+  num get porDoce => despesasMes * (percentual / 100) / producaoMes;
+
+  /// Doces vendidos da categoria e a despesa que coube a eles.
+  num quantidade = 0;
+  num valor = 0;
+
+  void somar(num qtd, num despesa) {
+    quantidade += qtd;
+    valor += despesa;
+  }
+}
+
 /// Custo de um kit (ou dos kits de um pedido), pelos cadastros de hoje.
 class VendasCusto {
   /// Doces: custo das receitas ÷ quantidade produzida.
@@ -123,8 +150,22 @@ class VendasCusto {
   /// Taxa administrativa sobre as embalagens.
   num taxaAdm = 0;
 
+  /// Percentuais da taxa administrativa usados (um por empresa).
+  final Set<num> percentuaisTaxaAdm = {};
+
+  /// Nome da taxa com o percentual, quando ele é um só.
+  String get rotuloTaxaAdm => percentuaisTaxaAdm.length == 1
+      ? 'Taxa administrativa ${VendasReport.taxa(percentuaisTaxaAdm.single)} (embalagens)'
+      : 'Taxa administrativa (embalagens)';
+
   /// Rateio das despesas fixas e variáveis ativas da empresa.
   num despesas = 0;
+
+  /// Detalhe de [despesas], por categoriaid.
+  final Map<int, VendasRateio> rateios = {};
+
+  /// Despesas mensais que entraram no rateio.
+  final Set<VendasDespesa> despesasMensais = {};
 
   /// O que está sem custo no cadastro (o lucro sai maior que o real).
   final Set<String> semCusto = {};
@@ -143,6 +184,7 @@ class VendasCusto {
     despesas += c.despesas * qtd;
     semCusto.addAll(c.semCusto);
     semRateio.addAll(c.semRateio);
+    percentuaisTaxaAdm.addAll(c.percentuaisTaxaAdm);
     void juntar(Map<int, VendasCustoItem> destino, Map<int, VendasCustoItem> origem) {
       for (final MapEntry(:key, value: i) in origem.entries) {
         destino.putIfAbsent(key, () => VendasCustoItem(i.nome, i.unitario)).somar(i, qtd);
@@ -151,6 +193,15 @@ class VendasCusto {
 
     juntar(doces, c.doces);
     juntar(itensEmbalagem, c.itensEmbalagem);
+    despesasMensais.addAll(c.despesasMensais);
+    for (final MapEntry(:key, value: r) in c.rateios.entries) {
+      rateios
+          .putIfAbsent(
+            key,
+            () => VendasRateio(r.categoria, despesasMes: r.despesasMes, percentual: r.percentual, producaoMes: r.producaoMes),
+          )
+          .somar(r.quantidade * qtd, r.valor * qtd);
+    }
   }
 
   void arredondar() {
@@ -176,6 +227,11 @@ class VendasCusto {
 
     detalhar(doces.values, producao);
     detalhar(itensEmbalagem.values, embalagens);
+    final lista = rateios.values.toList();
+    final partes = _ratearCentavos([for (final r in lista) r.valor], despesas);
+    for (final (n, r) in lista.indexed) {
+      r.valor = partes[n];
+    }
   }
 
   /// Arredonda [valores] em centavos de modo que somem [total]: os centavos
@@ -437,7 +493,7 @@ class VendasReport {
     final (kps, kes, taxas) = await (
       _filhos(
         'kitproduto',
-        'kitid,produtoid,quantidade,produto:produtoid(nome,qtdproduzida,categoria:categoriaid(percentualrateiodespesa,quantidadeproducaomes))',
+        'kitid,produtoid,quantidade,produto:produtoid(nome,qtdproduzida,categoria:categoriaid(categoriaid,nome,percentualrateiodespesa,quantidadeproducaomes))',
         'kitid',
         ids,
         'kitprodutoid',
@@ -445,11 +501,9 @@ class VendasReport {
       _filhos('kitembalagem', 'kitid,itemid,quantidade,item:itemid(nome,custounitario)', 'kitid', ids, 'kitembalagemid'),
       _taxas(null),
     ).wait;
-    final despesas = <int, num>{};
-    for (final e in empresas.values.toSet()) {
-      final (fixa, variavel) = await (TotalDespesasService.somarDespesaFixaAtiva(e), TotalDespesasService.somarDespesaVariavelAtiva(e)).wait;
-      despesas[e] = fixa + variavel;
-    }
+    final despesas = {
+      for (final e in empresas.values.toSet()) e: await TotalDespesasService.listarAtivas(e),
+    };
 
     // Custo das receitas de cada produto, para toda a quantidade produzida.
     final receitas = <int, Map<int, VendasCustoReceita>>{};
@@ -512,9 +566,17 @@ class VendasReport {
       final rateio = parsePtBrNumber(categoria?['percentualrateiodespesa']) ?? 0;
       final porMes = parsePtBrNumber(categoria?['quantidadeproducaomes']) ?? 0;
       final despesasEmpresa = despesas[empresas[kitId]]!;
+      final despesasMes = despesasEmpresa.fold<num>(0, (s, d) => s + d.mensal);
       if (rateio > 0 && porMes > 0) {
-        c.despesas += despesasEmpresa * (rateio / 100) / porMes * qtd;
-      } else if (despesasEmpresa > 0) {
+        final r = c.rateios.putIfAbsent(
+          (categoria!['categoriaid'] as num).toInt(),
+          () => VendasRateio(_nome(categoria, 'Sem nome'), despesasMes: despesasMes, percentual: rateio, producaoMes: porMes),
+        );
+        final parte = r.porDoce * qtd;
+        c.despesas += parte;
+        c.despesasMensais.addAll(despesasEmpresa.where((d) => d.mensal > 0));
+        r.somar(qtd, parte);
+      } else if (despesasMes > 0) {
         c.semRateio.add(nome);
       }
     }
@@ -533,7 +595,9 @@ class VendasReport {
           ..quantidade += qtd
           ..valor += unitario * qtd;
       }
-      c.taxaAdm += unitario * qtd * (parsePtBrNumber(taxas[empresas[kitId]]?['taxaadm']) ?? 0) / 100;
+      final taxaAdm = parsePtBrNumber(taxas[empresas[kitId]]?['taxaadm']) ?? 0;
+      c.taxaAdm += unitario * qtd * taxaAdm / 100;
+      if (taxaAdm > 0) c.percentuaisTaxaAdm.add(taxaAdm);
     }
     return custos;
   }
@@ -552,7 +616,7 @@ class VendasReport {
     }
 
     void percentualDe(String rotulo, num pct, num base) =>
-        somar('$rotulo ${formatPtBrMoney(pct).replaceFirst(RegExp(r',?0+$'), '')}%', base * pct / 100);
+        somar('$rotulo ${taxa(pct)}', base * pct / 100);
 
     percentualDe('Imposto', imposto, bruto);
     if (r['tipopedido']?.toString() == PedidoCodigos.tipoDelivery) {
@@ -734,6 +798,9 @@ class VendasReport {
 
   /// Quantidade sem casas decimais quando inteira.
   static String qtd(num v) => formatPtBrMoneyThousands(v, decimalDigits: (v - v.round()).abs() < 0.005 ? 0 : 2);
+
+  /// Percentual de uma taxa sem zeros à direita: "5%", "2,5%".
+  static String taxa(num pct) => '${formatPtBrMoney(pct).replaceFirst(RegExp(r',?0+$'), '')}%';
 
   static String avisoSemRateio(VendasCusto c) =>
       'Lucro líquido maior que o real: sem rateio de despesas na categoria de ${c.semRateio.join(', ')}.';
