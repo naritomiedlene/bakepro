@@ -37,6 +37,12 @@ class ComposicaoProdutoTotal {
   /// "Qtde produzida" do cadastro do produto (ex.: 30 macarons).
   num? qtdProduzida;
 
+  /// Itens (por itemid) usados nas receitas do produto, para o [total] a
+  /// produzir; receitas usadas como item já abertas até os itens comprados.
+  final Map<int, ComposicaoItem> itens = {};
+
+  num get custoItens => itens.values.fold<num>(0, (a, i) => a + (i.custo ?? 0));
+
   num get custoNoProduto => receitas.fold<num>(0, (a, r) => a + (r.custoNoProduto ?? 0));
   num get custo => receitas.fold<num>(0, (a, r) => a + (r.custo ?? 0));
 }
@@ -276,27 +282,27 @@ class ComposicaoKitsReport {
     final itensAcc = <String, Map<int, ComposicaoItem>>{};
     final avisos = <String>{};
 
-    void somarItem(String grupo, Map item, num qtd, int usoId, ComposicaoUso Function() novoUso) {
+    // [produto]: produto que usa o item (null nas embalagens do kit).
+    void somarItem(String grupo, Map item, num qtd, int usoId, ComposicaoUso Function() novoUso, ComposicaoProdutoTotal? produto) {
       final id = _int(item['itemid']);
       if (id == null) return;
-      final it = itensAcc.putIfAbsent(grupo, () => {}).putIfAbsent(
-            id,
-            () => ComposicaoItem(
-              nome: _texto(item['nome']) ?? 'Item #$id',
-              produzido: (item['origem'] ?? '').toString().trim().toUpperCase() == 'P',
-              unidadeUso: _rel(item['unidade'], 'unidade'),
-              unidadeConteudo: _rel(item['conteudounidade'], 'unidade'),
-              unidadeCompra: _rel(item['compraunidade'], 'unidade'),
-              conteudoItem: parsePtBrNumber(item['conteudoitem']),
-              fatorConversao: parsePtBrNumber(item['fatorconversao']),
-              custoUnitario: parsePtBrNumber(item['custounitario']),
-            ),
+      ComposicaoItem novoItem() => ComposicaoItem(
+            nome: _texto(item['nome']) ?? 'Item #$id',
+            produzido: (item['origem'] ?? '').toString().trim().toUpperCase() == 'P',
+            unidadeUso: _rel(item['unidade'], 'unidade'),
+            unidadeConteudo: _rel(item['conteudounidade'], 'unidade'),
+            unidadeCompra: _rel(item['compraunidade'], 'unidade'),
+            conteudoItem: parsePtBrNumber(item['conteudoitem']),
+            fatorConversao: parsePtBrNumber(item['fatorconversao']),
+            custoUnitario: parsePtBrNumber(item['custounitario']),
           );
+      final it = itensAcc.putIfAbsent(grupo, () => {}).putIfAbsent(id, novoItem);
       it.quantidade += qtd;
       it.usos.putIfAbsent(usoId, novoUso).quantidade += qtd;
+      if (produto != null) produto.itens.putIfAbsent(id, novoItem).quantidade += qtd;
     }
 
-    void somarReceita(int rid, num qtd, int nivel, int profundidade) {
+    void somarReceita(int rid, num qtd, int nivel, int profundidade, ComposicaoProdutoTotal? produto) {
       final r = receitas[rid];
       if (r == null) {
         avisos.add('Receita #$rid não encontrada.');
@@ -326,9 +332,9 @@ class ComposicaoKitsReport {
         if (q <= 0) return;
         final sub = _int(item['receitaid']);
         if (sub != null) {
-          somarReceita(sub, q, nivel + 1, profundidade + 1);
+          somarReceita(sub, q, nivel + 1, profundidade + 1, produto);
         } else {
-          somarItem(grupo, item, q, rid, () => ComposicaoUso.receita(acc));
+          somarItem(grupo, item, q, rid, () => ComposicaoUso.receita(acc), produto);
         }
       }
 
@@ -367,7 +373,7 @@ class ComposicaoKitsReport {
       totalPorProduto[pid]!
         ..qtdProduzida = produzida
         ..receitas.add(doProduto);
-      somarReceita(rid, doProduto.quantidade, 0, 0);
+      somarReceita(rid, doProduto.quantidade, 0, 0, totalPorProduto[pid]);
     }
     for (final p in totalPorProduto.values) {
       p.receitas.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
@@ -380,7 +386,7 @@ class ComposicaoKitsReport {
       if (kitId == null || item is! Map || q <= 0) continue;
       final sub = _int(item['receitaid']);
       if (sub != null) {
-        somarReceita(sub, q, 1, 0);
+        somarReceita(sub, q, 1, 0, null);
       } else {
         somarItem(
           grupoEmbalagens,
@@ -388,6 +394,7 @@ class ComposicaoKitsReport {
           q,
           kitId,
           () => ComposicaoUso.kit(nome: dados.kits.firstWhere((k) => k.kitId == kitId).nome, kits: kits),
+          null,
         );
       }
     }
@@ -435,7 +442,7 @@ class ComposicaoKitsReport {
     }
 
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
-    // Na seção 6 os valores por receita podem ser menores que um centavo.
+    // Nas seções 6 e 7 os valores por produto/receita podem ser menores que um centavo.
     String money4(num? v) => v == null ? '-' : formatPtBrCurrency(v, decimalDigits: 4);
 
     final totalKits = dados.kits.fold<num>(0, (a, k) => a + k.quantidade);
@@ -464,7 +471,7 @@ class ComposicaoKitsReport {
           child: pw.Text(grupo, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
         );
 
-    // Seção 6 - um quadro por item: uma linha por receita (ou kit) que o usa e
+    // Seção 7 - um quadro por item: uma linha por receita (ou kit) que o usa e
     // o total. Item usado em muitas receitas é dividido em mais de um quadro,
     // para cada um caber em uma página.
     const maxLinhas = 15;
@@ -553,8 +560,59 @@ class ComposicaoKitsReport {
           ],
         );
 
+    // Seção 6 - um quadro por produto com os itens dele, para 1 unidade do
+    // produto e para o total dos kits. Dividido quando tem muitos itens.
+    final custoItensProdutos = dados.produtos.fold<num>(0, (a, p) => a + p.custoItens);
+    List<pw.Widget> quadrosItensProduto(ComposicaoProdutoTotal p) {
+      final itens = p.itens.values.toList()..sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+      return [
+        for (var ini = 0; ini == 0 || ini < itens.length; ini += maxLinhas)
+          () {
+            final parte = itens.skip(ini).take(maxLinhas).toList();
+            final ultima = itens.isNotEmpty && ini + maxLinhas >= itens.length;
+            return pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 8),
+              child: RelatorioPdfBase.tabela(
+                headers: [
+                  ini == 0 ? p.produto : '${p.produto} (continuação)',
+                  'Qtde para 1 produto',
+                  'Custo unitário',
+                  'Custo para 1 produto',
+                  'Qtde a produzir',
+                  'Custo total est.',
+                ],
+                data: [
+                  if (itens.isEmpty) const ['Itens não calculados (veja "Atenção" no final)', '-', '-', '-', '-', '-'],
+                  for (final i in parte)
+                    [
+                      nomeItem(i),
+                      qtde(i.quantidade / p.total, i.unidadeUso),
+                      custoUnitario(i),
+                      money4(i.custo == null ? null : i.custo! / p.total),
+                      inteiro(p.total),
+                      money4(i.custo),
+                    ],
+                  if (ultima) ['Total', '', '', money4(p.custoItens / p.total), inteiro(p.total), money4(p.custoItens)],
+                ],
+                larguras: {0: const pw.FlexColumnWidth(2.6), 4: const pw.FlexColumnWidth(0.85)},
+                linhasDestaque: ultima ? {parte.length} : const {},
+              ),
+            );
+          }(),
+      ];
+    }
+
+    pw.Widget secaoItensPorProduto() => secaoTituloRepetido(
+          RelatorioPdfBase.tituloGrupo('6. Itens por produto', info: 'Custo estimado: ${money(custoItensProdutos)} (sem as embalagens do kit)'),
+          [
+            for (final p in dados.produtos)
+              for (final quadro in quadrosItensProduto(p)) [quadro],
+            [totalDireita('Total dos itens dos produtos: ${money(custoItensProdutos)}')],
+          ],
+        );
+
     pw.Widget secaoItensPorReceita() => secaoTituloRepetido(
-          RelatorioPdfBase.tituloGrupo('6. Itens necessários por receita', info: 'Custo estimado: ${money(custoTotal)}'),
+          RelatorioPdfBase.tituloGrupo('7. Itens necessários por receita', info: 'Custo estimado: ${money(custoTotal)}'),
           [
             for (final e in dados.itens.entries) ...[
               for (final (n, quadro) in e.value.expand((i) => quadrosItem(e.key, i)).indexed)
@@ -564,11 +622,11 @@ class ComposicaoKitsReport {
           ],
         );
 
-    // Seção 7 - uma linha por item, somando todas as receitas e kits.
+    // Seção 8 - uma linha por item, somando todas as receitas e kits.
     List<pw.Widget> secaoConsolidado() => [
           // Título não fica sozinho no fim da página.
           pw.NewPage(freeSpace: 110),
-          RelatorioPdfBase.tituloGrupo('7. Total consolidado dos itens necessários', info: 'Custo estimado: ${money(custoTotal)}'),
+          RelatorioPdfBase.tituloGrupo('8. Total consolidado dos itens necessários', info: 'Custo estimado: ${money(custoTotal)}'),
           for (final (n, e) in dados.itens.entries.indexed) ...[
             if (n > 0) pw.NewPage(freeSpace: 80),
             tituloItens(e.key),
@@ -612,17 +670,26 @@ class ComposicaoKitsReport {
         ),
         ('Nº de receitas (5)', 'qtde necessária / rendimento da receita', null),
       ],
+      if (dados.produtos.any((p) => p.itens.isNotEmpty)) ...[
+        (
+          'Qtde para 1 produto (6)',
+          'soma, nas receitas do produto, de: qtde do item na receita / rendimento da receita x qtde da receita no produto / rendimento do produto',
+          null,
+        ),
+        ('Custo para 1 produto (6)', 'qtde para 1 produto x custo unitário', null),
+        ('Custo total estimado (6)', 'custo para 1 produto x qtde a produzir', null),
+      ],
       if (dados.itens.isNotEmpty) ...[
         if (dados.itens.containsKey(grupoIngredientes) || dados.itens.containsKey(grupoMateriais))
-          ('Qtde necessária do item (6)', 'qtde do item na receita x nº de receitas', null),
+          ('Qtde necessária do item (7)', 'qtde do item na receita x nº de receitas', null),
         if (dados.itens.containsKey(grupoEmbalagens))
-          ('Qtde necessária da embalagem (6)', 'qtde da embalagem por kit x nº de kits', null),
+          ('Qtde necessária da embalagem (7)', 'qtde da embalagem por kit x nº de kits', null),
         if (temContagem)
-          ('Qtde a separar (6)', 'qtde necessária / quanto rende 1 unidade do item, arredondado para cima', null),
-        ('Custo unitário (6 e 7)', 'custo de 1 unidade de uso do item (ex.: 1 g)', null),
-        ('Custo total estimado do item (6 e 7)', 'qtde necessária x custo unitário', null),
+          ('Qtde a separar (7)', 'qtde necessária / quanto rende 1 unidade do item, arredondado para cima', null),
+        ('Custo unitário (6, 7 e 8)', 'custo de 1 unidade de uso do item (ex.: 1 g)', null),
+        ('Custo total estimado do item (7 e 8)', 'qtde necessária x custo unitário', null),
         (
-          'Custo total estimado (7)',
+          'Custo total estimado (8)',
           dados.itens.entries.map((e) => '${e.key} ${money(custoGrupo(e.value))}').join(' + '),
           money(custoTotal),
         ),
@@ -719,9 +786,15 @@ class ComposicaoKitsReport {
               larguras: {0: const pw.FlexColumnWidth(3.2)},
             ),
 
-          // 6. Itens por receita e 7. Total consolidado
+          // 6. Itens por produto
+          if (dados.produtos.isNotEmpty) ...[
+            pw.NewPage(freeSpace: 70 + 20.0 * (math.min(dados.produtos.first.itens.length, maxLinhas) + 2)),
+            secaoItensPorProduto(),
+          ],
+
+          // 7. Itens por receita e 8. Total consolidado
           if (dados.itens.isEmpty) ...[
-            RelatorioPdfBase.tituloGrupo('6. Itens necessários por receita'),
+            RelatorioPdfBase.tituloGrupo('7. Itens necessários por receita'),
             pw.Text('Nenhum item.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
           ] else ...[
             // Só começa nesta página se couberem os títulos e o primeiro quadro.
