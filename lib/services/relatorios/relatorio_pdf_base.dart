@@ -50,14 +50,14 @@ class RelatorioPdfBase {
   /// Tabela padrão dos relatórios (cabeçalho marrom, linhas zebradas).
   /// [colunasEsquerda]: índices das colunas de texto (as demais ficam à direita).
   /// [linhasDestaque]: índices de linhas em negrito (ex.: linha de total).
-  /// [celula]: monta uma célula própria (coluna, linha dos dados); null = texto padrão.
+  /// [celula]: monta uma célula própria (coluna, linha dos dados, texto); null = texto padrão.
   static pw.Widget tabela({
     required List<String> headers,
     required List<List<String>> data,
     Set<int> colunasEsquerda = const {0},
     Map<int, pw.TableColumnWidth>? larguras,
     Set<int> linhasDestaque = const {},
-    pw.Widget? Function(int coluna, int linha)? celula,
+    pw.Widget? Function(int coluna, int linha, String texto)? celula,
     bool cabecalhoClaro = false,
   }) {
     final t = pw.TableHelper.fromTextArray(
@@ -79,7 +79,7 @@ class RelatorioPdfBase {
       columnWidths: {
         for (var i = 0; i < headers.length; i++) i: larguras?[i] ?? const pw.FlexColumnWidth(1),
       },
-      cellBuilder: celula == null ? null : (index, data, rowNum) => celula(index, rowNum - 1),
+      cellBuilder: celula == null ? null : (index, data, rowNum) => celula(index, rowNum - 1, data.toString()),
       textStyleBuilder: linhasDestaque.isEmpty
           ? null
           : (index, data, rowNum) => linhasDestaque.contains(rowNum - 1)

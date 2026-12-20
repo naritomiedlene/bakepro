@@ -1243,7 +1243,7 @@ class VendasReport {
             larguras: const {0: pw.FlexColumnWidth(4), 2: pw.FlexColumnWidth(1.5)},
             linhasDestaque: {dados.kits.length},
             // Nome do kit em dourado e a classificação num selo, como na tela.
-            celula: (coluna, linha) => coluna == 0 && linha >= 0 && linha < dados.kits.length ? _kitPdf(dados.kits[linha]) : null,
+            celula: (coluna, linha, _) => coluna == 0 && linha >= 0 && linha < dados.kits.length ? _kitPdf(dados.kits[linha]) : null,
             data: [
               for (final k in dados.kits) [k.nome, qtd(k.quantidade), formatPtBrCurrency(k.valor)],
               ['Total', qtd(dados.totalKits), formatPtBrCurrency(dados.kits.fold<num>(0, (s, k) => s + k.valor))],
