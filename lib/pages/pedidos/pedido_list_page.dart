@@ -39,7 +39,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   String? _error;
   List<Map<String, dynamic>> _rows = const [];
 
-  /// null = em andamento (tudo menos Despachado e Cancelado).
+  /// null = em andamento (tudo menos Cancelado e Despachado; o despachado
+  /// ainda a receber continua aqui até registrar o pagamento).
   String? _filtroStatus;
   static const _todos = '*';
 
@@ -177,7 +178,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       final s = r['status']?.toString();
       if (f == _todos) return true;
       if (f == _filtroAReceber) return _aReceber(r);
-      if (f == null) return s != PedidoCodigos.statusDespachado && s != PedidoCodigos.statusCancelado;
+      if (f == null) return s != PedidoCodigos.statusCancelado && (s != PedidoCodigos.statusDespachado || _aReceber(r));
       return s == f;
     }
 
@@ -938,6 +939,61 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     );
   }
 
+  /// Faixa laranja com os pedidos a receber (Pagar depois ainda não pagos),
+  /// em qualquer filtro; tocar nela mostra o filtro "A receber".
+  Widget? _avisoAReceber(BuildContext context) {
+    final pendentes = _rows.where(_aReceber).toList();
+    if (pendentes.isEmpty) return null;
+    final valor = pendentes.fold<num>(0, (s, r) => s + _totalDoPedido(r));
+    final n = pendentes.length;
+    final noFiltro = _filtroStatus == _filtroAReceber;
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    final cor = escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight;
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Material(
+        color: cor.withValues(alpha: escuro ? 0.14 : 0.10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          side: BorderSide(color: cor, width: 1.2),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: noFiltro ? null : () => setState(() => _filtroStatus = _filtroAReceber),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+            child: Row(
+              children: [
+                Icon(Icons.schedule_rounded, color: cor, size: 20),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: n == 1 ? '1 pedido a receber' : '$n pedidos a receber',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        TextSpan(text: ' • ${formatPtBrCurrency(valor)}'),
+                      ],
+                    ),
+                    style: t.bodyMedium?.copyWith(color: cor),
+                  ),
+                ),
+                if (!noFiltro) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  Text('Ver', style: t.labelLarge?.copyWith(color: cor, fontWeight: FontWeight.w700)),
+                  Icon(Icons.chevron_right_rounded, color: cor, size: 20),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -966,6 +1022,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
             if (!_loading && _error == null && _rows.isNotEmpty) ...[
               _filtros(context),
               const SizedBox(height: AppSpacing.sm),
+              if (_avisoAReceber(context) case final aviso?) aviso,
             ],
             Expanded(
               child: _loading

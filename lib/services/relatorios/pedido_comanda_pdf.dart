@@ -111,6 +111,24 @@ class PedidoComandaPdf {
               if (codigo.isNotEmpty)
                 pw.Text('${app.isEmpty ? (delivery ? 'App' : 'Entrega') : app} nº $codigo',
                     style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+              // Observação em destaque, logo abaixo do número: caixa de borda
+              // grossa e texto em negrito (a bobina só imprime em preto).
+              if (obs.isNotEmpty) ...[
+                pw.SizedBox(height: 5),
+                pw.Container(
+                  width: double.infinity,
+                  padding: const pw.EdgeInsets.all(5),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.black, width: 2)),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('>> OBSERVAÇÃO <<', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      pw.SizedBox(height: 2),
+                      pw.Text(obs, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ],
               tracejado(),
               rotuloB('Cliente'),
               pw.Text(cliente.isEmpty ? '—' : cliente, style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
@@ -141,11 +159,6 @@ class PedidoComandaPdf {
                   ),
                 ),
               if (kits.isEmpty) pw.Text('Nenhum kit no pedido.', style: const pw.TextStyle(fontSize: 9)),
-              if (obs.isNotEmpty) ...[
-                tracejado(),
-                rotuloB('Observação'),
-                pw.Text(obs, style: const pw.TextStyle(fontSize: 9)),
-              ],
               tracejado(),
               pw.Center(child: pw.Text('Emitida em ${RelatorioPdfBase.dataHoraAgora()}', style: const pw.TextStyle(fontSize: 7))),
               // Sobra para o corte do papel.
@@ -212,6 +225,27 @@ class PedidoComandaPdf {
               ],
             ),
             pw.SizedBox(height: 10),
+            // Observação em destaque, logo abaixo do número: borda grossa,
+            // fundo cinza claro e texto em negrito.
+            if (obs.isNotEmpty)
+              pw.Container(
+                width: double.infinity,
+                margin: const pw.EdgeInsets.only(bottom: 10),
+                padding: const pw.EdgeInsets.all(10),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.grey200,
+                  border: pw.Border.all(color: PdfColors.black, width: 2.2),
+                  borderRadius: pw.BorderRadius.circular(4),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('OBSERVAÇÃO', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, letterSpacing: 0.6)),
+                    pw.SizedBox(height: 4),
+                    pw.Text(obs, style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+                  ],
+                ),
+              ),
             bloco(
               'Cliente',
               pw.Column(
@@ -257,7 +291,6 @@ class PedidoComandaPdf {
                 ],
               ),
             ),
-            if (obs.isNotEmpty) bloco('Observação', pw.Text(obs, style: const pw.TextStyle(fontSize: 12))),
             pw.Spacer(),
             pw.Text('Emitida em ${RelatorioPdfBase.dataHoraAgora()}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
           ],
