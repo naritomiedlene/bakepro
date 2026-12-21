@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-/// Pedido impresso para o cliente: dados do pedido, entrega, kits com preços,
+/// Pedido impresso para o cliente: logo e nome da empresa, dados do pedido, entrega, kits com preços,
 /// frete, total, pagamento e observação. Não mostra taxas, imposto nem valor
 /// líquido (esses ficam no PDF interno, `PedidoPdfReport`).
 ///
@@ -14,7 +14,7 @@ import 'package:pdf/widgets.dart' as pw;
 class PedidoClientePdf {
   PedidoClientePdf._();
 
-  static Future<Uint8List> build(PdfPageFormat format, Map<String, dynamic> p, {String? empresaNome}) async {
+  static Future<Uint8List> build(PdfPageFormat format, Map<String, dynamic> p, {String? empresaNome, pw.ImageProvider? logo}) async {
     final theme = await RelatorioPdfBase.tema();
     final doc = pw.Document(theme: theme, title: 'Pedido ${p['pedidoid']}', author: 'BakePro');
     final bobina = format.width < 100 * PdfPageFormat.mm;
@@ -117,6 +117,14 @@ class PedidoClientePdf {
     );
 
     final conteudo = <pw.Widget>[
+      if (logo != null)
+        pw.Center(
+          child: pw.Container(
+            height: tam(64, 80),
+            margin: pw.EdgeInsets.only(bottom: tam(4, 6)),
+            child: pw.Image(logo, fit: pw.BoxFit.contain),
+          ),
+        ),
       if (texto(empresaNome).isNotEmpty)
         pw.Center(
           child: pw.Text(texto(empresaNome),

@@ -26,11 +26,17 @@ class ConfiguracaoService {
   /// barrado. Padrão: sem controle.
   static const estoqueKitsControlado = 'estoque.kits_controle';
 
-  /// Pedido: formato da comanda de embalagem, [comandaBobina80] (padrão) ou
-  /// [comandaA4]. Configuração de texto.
+  /// Pedido: formato da comanda de embalagem, [papelBobina80] (padrão) ou
+  /// [papelA4]. Configuração de texto.
   static const pedidoComandaFormato = 'pedido.comanda_formato';
-  static const comandaBobina80 = '80mm';
-  static const comandaA4 = 'A4';
+
+  /// Pedido: papel do pedido impresso para o cliente, com as mesmas opções da
+  /// comanda, mas independente dela. Configuração de texto.
+  static const pedidoImpressaoFormato = 'pedido.impressao_formato';
+
+  /// Papéis da comanda e do pedido impresso.
+  static const papelBobina80 = '80mm';
+  static const papelA4 = 'A4';
 
   /// Custo dos itens: período, em dias, do custo médio ponderado (média das
   /// compras do período pesada pela quantidade). Configuração numérica;

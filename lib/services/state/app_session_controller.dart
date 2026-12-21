@@ -27,6 +27,11 @@ class AppSessionController extends ChangeNotifier {
   AppUser? get profile => _profile;
   int? get empresaId => _profile?.empresaId;
   String? get email => _email;
+  Future<void>? _logoCarregado;
+
+  /// Termina quando o logo da empresa acabou de carregar (com ou sem logo).
+  Future<void> get logoCarregado => _logoCarregado ?? Future<void>.value();
+
   String? get empresaNome => _empresaNome;
   String? get empresaLogoUrl => _empresaLogoUrl;
   Uint8List? get empresaLogoBytes => _empresaLogoBytes;
@@ -237,7 +242,7 @@ class AppSessionController extends ChangeNotifier {
       debugPrint('Failed to load empresa name for empresaId=$empresaId: $e');
     }
 
-    unawaited(_carregarLogoEmpresa(empresaId));
+    unawaited(_logoCarregado = _carregarLogoEmpresa(empresaId));
   }
 
   /// Logo da empresa em segundo plano (`logo_base64`, com `logo` como reserva).

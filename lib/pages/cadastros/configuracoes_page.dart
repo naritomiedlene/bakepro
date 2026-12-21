@@ -26,8 +26,10 @@ class ConfiguracoesPage extends StatefulWidget {
 class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   bool _carregando = true;
   final Map<String, bool> _valores = {};
-  String _formatoComanda = ConfiguracaoService.comandaBobina80;
-  bool _salvandoComanda = false;
+
+  /// Papel da comanda e do pedido impresso, por chave de configuração.
+  final Map<String, String> _papeis = {};
+  static const _chavesPapel = [ConfiguracaoService.pedidoComandaFormato, ConfiguracaoService.pedidoImpressaoFormato];
   final Set<String> _salvando = {};
   List<CidadeAtendida> _cidades = const [];
   bool _salvandoCidades = false;
@@ -93,7 +95,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
       valores[chave] = await ConfiguracaoService.lerBool(empresaId, chave, forcar: i == 0);
     }
     final area = await AreaEntrega.carregar(empresaId);
-    final comanda = await ConfiguracaoService.lerTexto(empresaId, ConfiguracaoService.pedidoComandaFormato);
+    final papeis = <String, String>{
+      for (final chave in _chavesPapel)
+        chave: await ConfiguracaoService.lerTexto(empresaId, chave) == ConfiguracaoService.papelA4
+            ? ConfiguracaoService.papelA4
+            : ConfiguracaoService.papelBobina80,
+    };
     final custoMedioDias = await ConfiguracaoService.lerCustoMedioDias(empresaId);
     final atrasoDias = await ConfiguracaoService.lerReceberAtrasoDias(empresaId);
     if (!mounted) return;
@@ -102,7 +109,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
       _atrasoDias.text = '$atrasoDias';
       _custoMedioDiasSalvo = custoMedioDias;
       _custoMedioDias.text = '$custoMedioDias';
-      _formatoComanda = comanda == ConfiguracaoService.comandaA4 ? ConfiguracaoService.comandaA4 : ConfiguracaoService.comandaBobina80;
+      _papeis.addAll(papeis);
       _cidades = area.cidades;
       _raioSalvo = area.raioKm;
       _raio.text = _kmTexto(area.raioKm);
@@ -134,48 +141,49 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     }
   }
 
-  Future<void> _alterarFormatoComanda(String formato) async {
+  Future<void> _alterarPapel(String chave, String formato) async {
     final empresaId = context.read<AppSessionController>().empresaId;
     if (empresaId == null) return;
-    final anterior = _formatoComanda;
+    final anterior = _papeis[chave];
     setState(() {
-      _formatoComanda = formato;
-      _salvandoComanda = true;
+      _papeis[chave] = formato;
+      _salvando.add(chave);
     });
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ConfiguracaoService.gravarTexto(empresaId, ConfiguracaoService.pedidoComandaFormato, formato);
+      await ConfiguracaoService.gravarTexto(empresaId, chave, formato);
       messenger.showSnackBar(const SnackBar(content: Text('Configuração salva.')));
     } catch (e) {
-      debugPrint('ConfiguracoesPage: falha ao gravar formato da comanda: $e');
-      if (mounted) setState(() => _formatoComanda = anterior);
+      debugPrint('ConfiguracoesPage: falha ao gravar $chave=$formato: $e');
+      if (mounted) setState(() => _papeis[chave] = anterior ?? ConfiguracaoService.papelBobina80);
       messenger.showSnackBar(const SnackBar(content: Text('Não foi possível salvar a configuração.')));
     } finally {
-      if (mounted) setState(() => _salvandoComanda = false);
+      if (mounted) setState(() => _salvando.remove(chave));
     }
   }
 
-  /// Formato da comanda de embalagem: bobina de 80 mm (padrão) ou A4.
-  Widget _opcaoComanda(BuildContext context) {
+  /// Papel da comanda ou do pedido impresso: bobina de 80 mm (padrão) ou A4.
+  Widget _opcaoPapel(BuildContext context, {required String chave, required String titulo}) {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final bobina = _formatoComanda == ConfiguracaoService.comandaBobina80;
+    final papel = _papeis[chave] ?? ConfiguracaoService.papelBobina80;
+    final bobina = papel == ConfiguracaoService.papelBobina80;
     Widget seletor(bool estreita) => SegmentedButton<String>(
           segments: [
             ButtonSegment(
-              value: ConfiguracaoService.comandaBobina80,
+              value: ConfiguracaoService.papelBobina80,
               icon: estreita ? null : const Icon(Icons.receipt_long_rounded),
               label: const Text('BOBINA 80 MM', maxLines: 1, softWrap: false),
             ),
             ButtonSegment(
-              value: ConfiguracaoService.comandaA4,
+              value: ConfiguracaoService.papelA4,
               icon: estreita ? null : const Icon(Icons.description_rounded),
               label: const Text('FOLHA A4', maxLines: 1, softWrap: false),
             ),
           ],
-          selected: {_formatoComanda},
+          selected: {papel},
           showSelectedIcon: false,
-          onSelectionChanged: _salvandoComanda ? null : (v) => _alterarFormatoComanda(v.first),
+          onSelectionChanged: _salvando.contains(chave) ? null : (v) => _alterarPapel(chave, v.first),
         );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
@@ -183,7 +191,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
         final texto = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Comanda de embalagem e impressão do pedido', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            Text(titulo, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 2),
             Text(
               bobina
@@ -689,7 +697,11 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           _SecaoConfiguracao(
             icon: Icons.receipt_long_rounded,
             titulo: 'Pedidos',
-            opcoes: [_opcaoComanda(context), _atrasoReceber(context)],
+            opcoes: [
+              _opcaoPapel(context, chave: ConfiguracaoService.pedidoComandaFormato, titulo: 'Comanda de embalagem'),
+              _opcaoPapel(context, chave: ConfiguracaoService.pedidoImpressaoFormato, titulo: 'Impressão do pedido (cliente)'),
+              _atrasoReceber(context),
+            ],
           ),
           const SizedBox(height: AppSpacing.md),
           _SecaoConfiguracao(
