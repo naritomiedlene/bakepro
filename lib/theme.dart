@@ -248,6 +248,11 @@ class AppStatusColors {
   static const observacaoDark = Color(0xFFE6B85C);
   static const observacaoLight = Color(0xFF8A5A00);
 
+  /// Pedido a receber atrasado (lista de pedidos): vermelho forte no selo
+  /// sólido e na borda do card.
+  static const receberAtrasadoDark = Color(0xFFFF5A5A);
+  static const receberAtrasadoLight = Color(0xFFC62828);
+
   /// Lucro atual (Precificação), conforme o estado:
   /// - prejuízo (lucro < 0): bordô;
   /// - atenção (0 ≤ lucro < margem de lucro da categoria): âmbar;

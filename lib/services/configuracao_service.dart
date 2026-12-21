@@ -38,6 +38,12 @@ class ConfiguracaoService {
   static const custoMedioDias = 'item.custo_medio_dias';
   static const custoMedioDiasPadrao = 90;
 
+  /// Pedido a receber atrasado: despachado e ainda não pago há mais destes
+  /// dias, contados do despacho (pedido.dataenvio).
+  /// Configuração numérica; padrão [receberAtrasoDiasPadrao].
+  static const receberAtrasoDias = 'pedido.receber_atraso_dias';
+  static const receberAtrasoDiasPadrao = 7;
+
   static const Map<String, bool> _padroes = {
     fornecedorCnpjObrigatorio: true,
     fornecedorRazaoSocialObrigatoria: true,
@@ -90,6 +96,13 @@ class ConfiguracaoService {
   static Future<int> lerCustoMedioDias(int? empresaId, {bool forcar = false}) async {
     final n = int.tryParse((await lerTexto(empresaId, custoMedioDias, forcar: forcar))?.trim() ?? '');
     return (n == null || n < 1) ? custoMedioDiasPadrao : n;
+  }
+
+  /// Prazo, em dias, para o pedido a receber contar como atrasado (padrão
+  /// [receberAtrasoDiasPadrao] se não gravado ou inválido; 0 = no dia seguinte).
+  static Future<int> lerReceberAtrasoDias(int? empresaId, {bool forcar = false}) async {
+    final n = int.tryParse((await lerTexto(empresaId, receberAtrasoDias, forcar: forcar))?.trim() ?? '');
+    return (n == null || n < 0) ? receberAtrasoDiasPadrao : n;
   }
 
   /// Grava uma configuração de texto da empresa.

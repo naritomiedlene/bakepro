@@ -51,6 +51,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   bool _salvandoCustoMedio = false;
   _Aviso? _avisoCustoMedio;
 
+  // Prazo (dias) para o pedido a receber contar como atrasado.
+  final _atrasoDias = TextEditingController();
+  int _atrasoDiasSalvo = ConfiguracaoService.receberAtrasoDiasPadrao;
+  bool _salvandoAtraso = false;
+  _Aviso? _avisoAtraso;
+
   static const _chaves = [
     ConfiguracaoService.fornecedorCnpjObrigatorio,
     ConfiguracaoService.fornecedorRazaoSocialObrigatoria,
@@ -69,6 +75,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   void dispose() {
     _raio.dispose();
     _custoMedioDias.dispose();
+    _atrasoDias.dispose();
     super.dispose();
   }
 
@@ -88,8 +95,11 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     final area = await AreaEntrega.carregar(empresaId);
     final comanda = await ConfiguracaoService.lerTexto(empresaId, ConfiguracaoService.pedidoComandaFormato);
     final custoMedioDias = await ConfiguracaoService.lerCustoMedioDias(empresaId);
+    final atrasoDias = await ConfiguracaoService.lerReceberAtrasoDias(empresaId);
     if (!mounted) return;
     setState(() {
+      _atrasoDiasSalvo = atrasoDias;
+      _atrasoDias.text = '$atrasoDias';
       _custoMedioDiasSalvo = custoMedioDias;
       _custoMedioDias.text = '$custoMedioDias';
       _formatoComanda = comanda == ConfiguracaoService.comandaA4 ? ConfiguracaoService.comandaA4 : ConfiguracaoService.comandaBobina80;
@@ -277,6 +287,90 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           if (_avisoCustoMedio != null) ...[
             const SizedBox(height: 4),
             _avisoCustoMedio!.build(context),
+          ],
+        ],
+      ),
+    );
+  }
+
+  int? get _atrasoDiasDigitado => int.tryParse(_atrasoDias.text.trim());
+
+  Future<void> _salvarAtrasoDias() async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    final dias = _atrasoDiasDigitado;
+    if (dias == null || dias < 0 || dias > 365) {
+      setState(() => _avisoAtraso = const _Aviso('Informe o prazo em dias, de 0 a 365 (padrão: 7).', erro: true));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _salvandoAtraso = true;
+      _avisoAtraso = null;
+    });
+    try {
+      await ConfiguracaoService.gravarTexto(empresaId, ConfiguracaoService.receberAtrasoDias, '$dias');
+      if (!mounted) return;
+      setState(() {
+        _atrasoDiasSalvo = dias;
+        _atrasoDias.text = '$dias';
+        _avisoAtraso = _Aviso('Prazo salvo: atrasado depois de $dias ${dias == 1 ? 'dia' : 'dias'}.');
+      });
+    } catch (e) {
+      debugPrint('ConfiguracoesPage: falha ao gravar prazo de atraso: $e');
+      if (mounted) setState(() => _avisoAtraso = const _Aviso('Não foi possível salvar o prazo.', erro: true));
+    } finally {
+      if (mounted) setState(() => _salvandoAtraso = false);
+    }
+  }
+
+  /// Prazo (dias) para o pedido despachado e não pago contar como atrasado.
+  Widget _atrasoReceber(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final alterado = _atrasoDiasDigitado != _atrasoDiasSalvo;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Prazo para pedido a receber atrasado', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(
+            'Pedido despachado e ainda não pago fica em vermelho na lista depois destes dias, '
+            'contados da data e hora em que o pedido foi despachado. '
+            'Padrão: ${ConfiguracaoService.receberAtrasoDiasPadrao} dias.',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  controller: _atrasoDias,
+                  enabled: !_salvandoAtraso,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                  onChanged: (_) => setState(() => _avisoAtraso = null),
+                  onSubmitted: (_) => _salvarAtrasoDias(),
+                  decoration: const InputDecoration(labelText: 'Prazo', suffixText: 'dias', hintText: 'ex.: 7'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: FilledButton.tonal(
+                  onPressed: _salvandoAtraso || !alterado ? null : _salvarAtrasoDias,
+                  child: const Text('Salvar prazo'),
+                ),
+              ),
+            ],
+          ),
+          if (_avisoAtraso != null) ...[
+            const SizedBox(height: 4),
+            _avisoAtraso!.build(context),
           ],
         ],
       ),
@@ -595,7 +689,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           _SecaoConfiguracao(
             icon: Icons.receipt_long_rounded,
             titulo: 'Pedidos',
-            opcoes: [_opcaoComanda(context)],
+            opcoes: [_opcaoComanda(context), _atrasoReceber(context)],
           ),
           const SizedBox(height: AppSpacing.md),
           _SecaoConfiguracao(

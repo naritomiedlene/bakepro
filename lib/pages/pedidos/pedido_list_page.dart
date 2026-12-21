@@ -11,6 +11,7 @@ import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/pages/pedidos/pedido_comprovantes.dart';
 import 'package:bakepro/pages/pedidos/pedido_cupom_fiscal.dart';
+import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/services/pedido_comprovante_service.dart';
@@ -60,6 +61,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
 
   /// Cupom fiscal ligado nas Configurações da empresa (mostra o botão).
   bool _nfceAtivo = false;
+
+  /// Prazo (Configurações) para o pedido despachado e não pago contar como atrasado.
+  int _atrasoDias = ConfiguracaoService.receberAtrasoDiasPadrao;
 
   /// Último cupom fiscal de cada pedido (selo de cupom no card).
   Map<int, NotaFiscal> _notas = const {};
@@ -149,6 +153,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       if (empresaId != null && !session.isSuperAdmin) q = q.eq('empresaid', empresaId);
       final rows = await q.order('pedidoid', ascending: false).limit(300);
       final nfce = await NfceService.carregarConfig(empresaId);
+      final atrasoDias = await ConfiguracaoService.lerReceberAtrasoDias(empresaId, forcar: true);
       final ids = [
         for (final r in rows)
           if (r['pedidoid'] is num) (r['pedidoid'] as num).toInt(),
@@ -161,6 +166,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         _comprovantes = comprovantes;
         _notas = notas;
         _nfceAtivo = nfce?.ativo ?? false;
+        _atrasoDias = atrasoDias;
       });
     } catch (e) {
       debugPrint('Pedidos: falha ao carregar: $e');
@@ -189,7 +195,15 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     final lista = _rows.where((r) => statusOk(r) && clienteOk(r)).toList();
     final ids = <Map<String, dynamic>, num>{for (final r in lista) r: (r['pedidoid'] as num?) ?? 0};
     final datas = <Map<String, dynamic>, DateTime?>{for (final r in lista) r: lerDataHora(r['dataentrega'])};
+    final atrasos = <Map<String, dynamic>, int?>{for (final r in lista) r: _diasAtraso(r)};
     lista.sort((a, b) {
+      // A receber atrasados primeiro (o mais atrasado no topo).
+      final xa = atrasos[a], xb = atrasos[b];
+      if (xa != null || xb != null) {
+        if (xa == null) return 1;
+        if (xb == null) return -1;
+        if (xa != xb) return xb.compareTo(xa);
+      }
       final da = datas[a], db = datas[b];
       if (da != null && db != null && da != db) {
         return _entregaRecentePrimeiro ? db.compareTo(da) : da.compareTo(db);
@@ -385,6 +399,18 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
   /// Pagar depois ainda não recebido (informação à parte do status).
   static bool _aReceber(Map<String, dynamic> r) =>
       PedidoCodigos.aReceber(r['pagardepois'], r['datarecebimento'], r['status']?.toString());
+
+  /// Dias desde o despacho quando o pedido despachado e ainda não pago passou
+  /// do prazo de atraso; null = não atrasado. Pedido antigo sem data de
+  /// despacho usa a entrega prevista (ou a data do pedido).
+  int? _diasAtraso(Map<String, dynamic> r) {
+    if (r['status']?.toString() != PedidoCodigos.statusDespachado || !_aReceber(r)) return null;
+    final ref = lerDataHora(r['dataenvio']) ?? lerDataHora(r['dataentrega']) ?? lerDataHora(r['datapedido']);
+    if (ref == null) return null;
+    final hoje = DateUtils.dateOnly(DateTime.now());
+    final dias = hoje.difference(DateUtils.dateOnly(ref)).inDays;
+    return dias > _atrasoDias ? dias : null;
+  }
 
   /// Pagar depois: registra que o cliente pagou (com comprovante opcional).
   Future<void> _registrarRecebimento(Map<String, dynamic> row) async {
@@ -946,6 +972,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     if (pendentes.isEmpty) return null;
     final valor = pendentes.fold<num>(0, (s, r) => s + _totalDoPedido(r));
     final n = pendentes.length;
+    final atrasados = pendentes.where((r) => _diasAtraso(r) != null).length;
     final noFiltro = _filtroStatus == _filtroAReceber;
     final escuro = Theme.of(context).brightness == Brightness.dark;
     final cor = escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight;
@@ -975,7 +1002,15 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                           text: n == 1 ? '1 pedido a receber' : '$n pedidos a receber',
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
-                        TextSpan(text: ' • ${formatPtBrCurrency(valor)}'),
+                        TextSpan(text: ' • ${formatPtBrCurrency(valor).replaceAll(' ', '\u00A0')}'),
+                        if (atrasados > 0)
+                          TextSpan(
+                            text: ' • ${(atrasados == 1 ? '1 atrasado' : '$atrasados atrasados').replaceAll(' ', '\u00A0')}',
+                            style: TextStyle(
+                              color: escuro ? AppStatusColors.receberAtrasadoDark : AppStatusColors.receberAtrasadoLight,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                       ],
                     ),
                     style: t.bodyMedium?.copyWith(color: cor),
@@ -1078,6 +1113,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   comprovantes: _comprovantes[row['pedidoid']] ?? 0,
                                   nfceAtivo: _nfceAtivo,
                                   nota: _notas[row['pedidoid']],
+                                  diasAtraso: _diasAtraso(row),
                                   onCupom: () async {
                                     final id = row['pedidoid'];
                                     if (id is! num) return;
@@ -1121,6 +1157,7 @@ class _PedidoCard extends StatelessWidget {
     this.comprovantes = 0,
     this.nfceAtivo = false,
     this.nota,
+    this.diasAtraso,
     required this.onCupom,
   });
 
@@ -1150,6 +1187,9 @@ class _PedidoCard extends StatelessWidget {
 
   /// Último cupom fiscal do pedido (null: nenhum).
   final NotaFiscal? nota;
+
+  /// A receber atrasado: dias desde o despacho (null = em dia).
+  final int? diasAtraso;
   final VoidCallback onCupom;
 
   @override
@@ -1172,6 +1212,8 @@ class _PedidoCard extends StatelessWidget {
     final entregaValor = parsePtBrNumber(row['entregavalor']);
     final entrega = lerDataHora(row['dataentrega']);
     final dataPedido = lerDataHora(row['datapedido']);
+    // Data e hora do despacho (gravada ao sinalizar Despachado).
+    final dataDespacho = status == PedidoCodigos.statusDespachado ? lerDataHora(row['dataenvio']) : null;
     final acao = PedidoCodigos.acaoAvancarLabel(status);
     final tipoPedido = row['tipopedido']?.toString();
     // Lápis também no pago e não despachado (edição parcial: data, endereço, observação).
@@ -1356,11 +1398,15 @@ class _PedidoCard extends StatelessWidget {
     );
     final seloStatus = _Selo(
       icon: PedidoCodigos.statusIcon(status),
-      texto: PedidoCodigos.statusLabel(status),
+      // Despachado: data e hora do despacho no próprio selo.
+      texto: dataDespacho == null
+          ? PedidoCodigos.statusLabel(status)
+          : '${PedidoCodigos.statusLabel(status)} • ${formatarDataHoraBr(dataDespacho).replaceAll(' ', '\u00A0')}',
       cor: corStatus,
       preenchimento: PedidoCodigos.statusPreenchimento(status),
     );
     final escuro = Theme.of(context).brightness == Brightness.dark;
+    final corAtraso = escuro ? AppStatusColors.receberAtrasadoDark : AppStatusColors.receberAtrasadoLight;
     // Situação da entrega no app integrado, logo abaixo do status do pedido:
     // azul em andamento, verde entregue, vermelho quando não deu certo.
     final Widget? seloEntrega = appEntrega != null && entregaStatus != null && entregaStatus.trim().isNotEmpty
@@ -1396,13 +1442,21 @@ class _PedidoCard extends StatelessWidget {
           texto: 'Reembolso pendente',
           cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
         ),
-      // Pagar depois: a receber (laranja) até registrar o pagamento.
+      // Pagar depois: a receber (laranja) até registrar o pagamento; vermelho
+      // quando passou do prazo de atraso das Configurações.
       if (aReceber)
-        _Selo(
-          icon: Icons.schedule_rounded,
-          texto: 'A receber',
-          cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
-        ),
+        diasAtraso != null
+            ? _Selo(
+                icon: Icons.warning_amber_rounded,
+                texto: 'A receber • atrasado há $diasAtraso ${diasAtraso == 1 ? 'dia' : 'dias'}',
+                cor: corAtraso,
+                preenchimento: 1,
+              )
+            : _Selo(
+                icon: Icons.schedule_rounded,
+                texto: 'A receber',
+                cor: escuro ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight,
+              ),
       if (pagarDepois && dataRecebimento != null && !cancelado)
         _Selo(
           icon: Icons.price_check_rounded,
@@ -1446,7 +1500,9 @@ class _PedidoCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadius.xl),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 400),
-        decoration: registroCardDecoration(context, destaque: destaque),
+        decoration: diasAtraso != null && !destaque
+            ? registroCardDecoration(context).copyWith(border: Border.all(color: corAtraso, width: 2))
+            : registroCardDecoration(context, destaque: destaque),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
           child: Column(
