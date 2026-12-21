@@ -82,7 +82,7 @@ Future<void> _abrir(
       final bytes = session.empresaLogoBytes;
       final url = session.empresaLogoUrl;
       final ImageProvider? origem = bytes != null ? MemoryImage(bytes) : (url != null ? NetworkImage(url) : null);
-      if (origem != null) logo = await logoParaPdf(origem, pretoEBranco: formato != PdfPageFormat.a4);
+      if (origem != null) logo = await logoParaPdf(origem);
     }
   } catch (e) {
     debugPrint('Impressão do pedido: falha ao carregar pedido $pedidoId: $e');

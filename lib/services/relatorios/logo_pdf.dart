@@ -8,11 +8,11 @@ import 'package:pdf/widgets.dart' as pw;
 /// Prepara o logo da empresa ([origem]) para o PDF: reduz a imagem (o cadastro
 /// aceita arquivos de alguns MB) e troca a transparência por branco.
 ///
-/// Com [pretoEBranco] (bobina térmica), sai em tons de cinza com o contraste
-/// esticado, para continuar legível: fundo branco e desenho preto (logo de
-/// fundo escuro é invertido).
+/// Sai em preto e branco (na bobina e no A4), com o contraste esticado para
+/// continuar legível: fundo branco e desenho preto (logo de fundo escuro é
+/// invertido).
 /// Devolve null se a imagem não abrir (o documento sai sem logo).
-Future<pw.ImageProvider?> logoParaPdf(ImageProvider origem, {bool pretoEBranco = false}) async {
+Future<pw.ImageProvider?> logoParaPdf(ImageProvider origem) async {
   try {
     final imagem = await _abrir(ResizeImage(origem, width: 480)).timeout(const Duration(seconds: 8));
     final w = imagem.width, h = imagem.height;
@@ -29,7 +29,7 @@ Future<pw.ImageProvider?> logoParaPdf(ImageProvider origem, {bool pretoEBranco =
       }
       px[i + 3] = 255;
     }
-    if (pretoEBranco) _cinzaComContraste(px, w, h);
+    _cinzaComContraste(px, w, h);
     return pw.RawImage(bytes: px, width: w, height: h);
   } catch (e) {
     debugPrint('logoParaPdf: não foi possível preparar o logo: $e');
