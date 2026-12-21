@@ -69,15 +69,11 @@ class PedidoClientePdf {
       _ => PedidoCodigos.entregaLabel(forma),
     };
 
-    // Pagar depois: o status anda sem o pagamento; vale a data do recebimento.
-    final pago = p['pagardepois'] == true ? p['datarecebimento'] != null : PedidoCodigos.foiPago(status, null);
-    final formaPagamento = PedidoCodigos.pagamentoLabel(p['formapagamento']?.toString());
-    final pagamento = delivery
-        ? 'Pago no app'
-        : [
-            if (formaPagamento.isNotEmpty) formaPagamento,
-            if (!cancelado) pago ? 'Pago' : 'A pagar',
-          ].join(' • ');
+    // Só a forma: se já foi pago ou não, não aparece para o cliente.
+    final formaPagamento = p['formapagamento']?.toString();
+    final pagamento = delivery || formaPagamento == PedidoCodigos.pagamentoApp
+        ? 'Pelo app'
+        : PedidoCodigos.pagamentoLabel(formaPagamento);
 
     // Tamanhos de letra: bobina / A4.
     double tam(double b, double a4) => bobina ? b : a4;
