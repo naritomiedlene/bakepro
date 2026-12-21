@@ -1,7 +1,9 @@
 import 'package:bakepro/nav.dart';
+import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 /// Menu de Relatórios (dentro do AppShell; sem Scaffold próprio).
 class RelatoriosPage extends StatelessWidget {
@@ -11,6 +13,8 @@ class RelatoriosPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    // Faturamento e Lucro mostra custos e taxas: só administradores.
+    final admin = context.watch<AppSessionController>().isAdminEmpresa;
     return SafeArea(
       child: Padding(
         padding: AppSpacing.paddingLg,
@@ -48,6 +52,13 @@ class RelatoriosPage extends StatelessWidget {
                     icon: Icons.payments_rounded,
                     onTap: () => context.push(AppRoutes.relatorioFaturamento),
                   ),
+                  if (admin)
+                    _RelatorioCard(
+                      title: 'Faturamento e Lucro',
+                      subtitle: 'Pedidos do período com status, valor e lucro, do faturamento ao lucro líquido',
+                      icon: Icons.trending_up_rounded,
+                      onTap: () => context.push(AppRoutes.relatorioFaturamentoLucro),
+                    ),
                   _RelatorioCard(
                     title: 'Doces vendidos',
                     subtitle: 'Quantidade de cada doce e de cada kit vendidos no período',

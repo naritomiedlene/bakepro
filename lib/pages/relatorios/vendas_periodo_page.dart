@@ -1,5 +1,6 @@
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/pedido_service.dart';
+import 'package:bakepro/services/relatorios/faturamento_lucro_report.dart';
 import 'package:bakepro/services/relatorios/vendas_report.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
@@ -8,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-enum VendasRelatorio { faturamento, doces }
+enum VendasRelatorio { faturamento, doces, lucro }
 enum _Periodo {
   hoje('Hoje'),
   seteDias('Últimos 7 dias'),
@@ -41,6 +42,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   String? _erro;
   FaturamentoDados? _faturamento;
   DocesVendidosDados? _doces;
+  FaturamentoLucroDados? _lucro;
 
   /// Custos do período, para o lucro; null = carregando ou falhou.
   VendasCusto? _custoPeriodo;
@@ -50,7 +52,12 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   int _consulta = 0;
 
   bool get _ehFaturamento => widget.relatorio == VendasRelatorio.faturamento;
-  String get _titulo => _ehFaturamento ? 'Faturamento' : 'Doces vendidos';
+  bool get _ehLucro => widget.relatorio == VendasRelatorio.lucro;
+  String get _titulo => switch (widget.relatorio) {
+        VendasRelatorio.faturamento => 'Faturamento',
+        VendasRelatorio.doces => 'Doces vendidos',
+        VendasRelatorio.lucro => FaturamentoLucroReport.titulo,
+      };
   VendasFiltro get _filtro => VendasFiltro(de: _de, ate: _ate, base: _base);
 
   @override
@@ -130,10 +137,20 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       _erro = null;
     });
     try {
+      // Faturamento e Lucro: só administradores (custos e taxas).
+      if (_ehLucro && !comLucro) {
+        setState(() {
+          _erro = 'Este relatório é só para administradores.';
+          _carregando = false;
+        });
+        return;
+      }
+      final l = _ehLucro ? await FaturamentoLucroDados.carregar(filtro, empresaId) : null;
       final f = _ehFaturamento ? await VendasReport.carregarFaturamento(filtro, empresaId, comLucro: comLucro) : null;
-      final d = _ehFaturamento ? null : await VendasReport.carregarDoces(filtro, empresaId);
+      final d = widget.relatorio == VendasRelatorio.doces ? await VendasReport.carregarDoces(filtro, empresaId) : null;
       if (!mounted || consulta != _consulta) return;
       setState(() {
+        _lucro = l;
         _faturamento = f;
         _doces = d;
         _carregando = false;
@@ -198,17 +215,27 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     final filtro = _filtro;
     final f = _faturamento;
     final d = _doces;
+    final l = _lucro;
     await showPdfPreviewDialog(
       context,
       titulo: _titulo,
-      arquivo: _ehFaturamento ? 'faturamento' : 'doces_vendidos',
-      build: (format) => f != null
-          ? VendasReport.pdfFaturamento(format: format, empresa: empresa, filtro: filtro, dados: f)
-          : VendasReport.pdfDoces(format: format, empresa: empresa, filtro: filtro, dados: d!),
+      arquivo: switch (widget.relatorio) {
+        VendasRelatorio.faturamento => 'faturamento',
+        VendasRelatorio.doces => 'doces_vendidos',
+        VendasRelatorio.lucro => 'faturamento_e_lucro',
+      },
+      build: (format) => l != null
+          ? FaturamentoLucroReport.pdf(format: format, empresa: empresa, filtro: filtro, dados: l)
+          : f != null
+              ? VendasReport.pdfFaturamento(format: format, empresa: empresa, filtro: filtro, dados: f)
+              : VendasReport.pdfDoces(format: format, empresa: empresa, filtro: filtro, dados: d!),
     );
   }
 
-  bool get _temDados => !_carregando && _erro == null && ((_faturamento?.total.pedidos ?? 0) > 0 || (_doces?.pedidos ?? 0) > 0);
+  bool get _temDados =>
+      !_carregando &&
+      _erro == null &&
+      ((_faturamento?.total.pedidos ?? 0) > 0 || (_doces?.pedidos ?? 0) > 0 || (_lucro?.pedidos.isNotEmpty ?? false));
 
   List<Widget> _filtros(BuildContext context) {
     final theme = Theme.of(context);
@@ -473,6 +500,164 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     ];
   }
 
+  /// Faturamento e Lucro: total do período (do faturamento ao lucro) e a
+  /// lista de pedidos com o status, o total e o lucro de cada um.
+  List<Widget> _corpoLucro(FaturamentoLucroDados d) {
+    final theme = Theme.of(context);
+    if (d.pedidos.isEmpty) {
+      return const [Padding(padding: AppSpacing.paddingLg, child: Center(child: Text('Nenhum pedido no período.')))];
+    }
+    final lucro = d.lucro;
+    final lucroLiquido = d.lucroLiquido;
+    final corAdm = _corKit(context);
+    String menos(num? v) => v == null ? '-' : '- ${formatPtBrCurrency(v)}';
+    final taxas = d.taxasPorNome;
+    return [
+      _Resumo([
+        _CartaoResumo('Faturamento Bruto', formatPtBrCurrency(d.bruto), cor: _corBruto(context)),
+        _CartaoResumo(_rotuloLucro(lucro), VendasReport.valorOuTraco(lucro), cor: _corLucro(context, lucro)),
+        _CartaoResumo(_rotuloLucro(lucroLiquido, liquido: true), VendasReport.valorOuTraco(lucroLiquido),
+            cor: _corLucro(context, lucroLiquido)),
+        _CartaoResumo('Taxa adm. no lucro', VendasReport.valorOuTraco(d.taxaAdm), cor: corAdm),
+      ]),
+      const SizedBox(height: AppSpacing.sm),
+      // Total do período, conta por conta.
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
+        decoration: BoxDecoration(
+          border: Border.all(color: _corBorda(context)),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Total do período (${_pedidos(d.pagos.length)} pago${d.pagos.length == 1 ? '' : 's'})',
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            _conta(context, 'Kits', formatPtBrCurrency(d.kits)),
+            _conta(context, '+ Frete cobrado do cliente', formatPtBrCurrency(d.frete)),
+            _conta(context, 'Faturamento Bruto', formatPtBrCurrency(d.bruto), total: true, cor: _corBruto(context)),
+            if (taxas != null)
+              for (final e in taxas.entries) _conta(context, '- ${e.key}', menos(e.value))
+            else
+              _conta(context, '- Taxas', menos(d.taxas)),
+            _conta(context, 'Faturamento Líquido', VendasReport.valorOuTraco(d.liquido), total: true, cor: _corLiquido(context)),
+            _conta(context, '- Custo de produção dos doces', menos(d.producao)),
+            _conta(context, '- Custo das embalagens', menos(d.embalagens), detalhe: 'Sem a taxa administrativa.'),
+            _conta(context, _rotuloLucro(lucro), VendasReport.valorOuTraco(lucro), total: true, cor: _corLucro(context, lucro)),
+            Container(
+              margin: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
+              decoration: BoxDecoration(
+                color: corAdm.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                border: Border.all(color: corAdm.withValues(alpha: 0.6)),
+              ),
+              child: _conta(
+                context,
+                'Inclui ${d.rotuloTaxaAdm.replaceFirst('Taxa', 'taxa')}',
+                VendasReport.valorOuTraco(d.taxaAdm),
+                detalhe: 'Não é descontada: fica no lucro.',
+                cor: corAdm,
+              ),
+            ),
+            _conta(context, '- Rateio das despesas fixas e variáveis', menos(d.despesas)),
+            _conta(context, _rotuloLucro(lucroLiquido, liquido: true), VendasReport.valorOuTraco(lucroLiquido),
+                total: true, cor: _corLucro(context, lucroLiquido)),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+        child: Text('Pedidos do período', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+      ),
+      for (final p in d.pedidos) _pedidoLucro(context, p, corAdm),
+      const SizedBox(height: AppSpacing.sm),
+      if (d.custoFalhou) const _Nota('Não foi possível carregar os custos de algum pedido: o lucro dele não foi calculado.'),
+      if (d.liquido == null && !d.custoFalhou) const _Nota(VendasReport.notaSemLiquido),
+      if (d.semCusto.isNotEmpty) _Nota('Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${d.semCusto.join(', ')}.'),
+      if (d.semRateio.isNotEmpty) _Nota('Lucro líquido maior que o real: sem rateio de despesas na categoria de ${d.semRateio.join(', ')}.'),
+      if (VendasReport.avisoSemFoto(d.faturamento) case final aviso?) _Nota(aviso),
+      const _Nota(FaturamentoLucroReport.notaTaxaAdm),
+      const _Nota(FaturamentoLucroReport.notaForaDoTotal),
+      _Nota(FaturamentoLucroReport.notaCalculo),
+    ];
+  }
+
+  /// Linha de um pedido: nº, cliente, data e status; à direita o total e o lucro.
+  Widget _pedidoLucro(BuildContext context, LucroPedido p, Color corAdm) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final fora = !p.noTotal;
+    final status = PedidoCodigos.statusLabel(p.pedido.status);
+    final data = p.pedido.data == null ? '' : '${formatarDataBr(p.pedido.data!)} • ';
+    final sufixo = p.cancelado ? ' (fora do total)' : (fora ? ' (previsto, fora do total)' : '');
+    final lucro = p.lucro;
+    final cinza = cs.onSurfaceVariant;
+    return InkWell(
+      onTap: () => _abrirPedido(p.pedido.id),
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs + 2),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: _corBorda(context)))),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Nº ${p.pedido.id}${p.pedido.cliente.isEmpty ? '' : ' • ${p.pedido.cliente}'}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: fora ? cinza : AppDestaque.cor(context),
+                    ),
+                  ),
+                  Text(
+                    '$data$status$sufixo',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: fora ? cinza : PedidoCodigos.statusColor(context, p.pedido.status),
+                      fontStyle: fora ? FontStyle.italic : FontStyle.normal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  formatPtBrCurrency(p.bruto),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: fora ? cinza : _corBruto(context),
+                    decoration: p.cancelado ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+                if (!p.cancelado) ...[
+                  Text(
+                    '${_rotuloLucro(lucro)} ${VendasReport.valorOuTraco(lucro)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: fora ? cinza : _corLucro(context, lucro),
+                    ),
+                  ),
+                  if ((p.custo?.taxaAdm ?? 0) > 0)
+                    Text(
+                      'inclui adm. ${formatPtBrCurrency(p.custo!.taxaAdm)}',
+                      style: theme.textTheme.labelSmall?.copyWith(color: fora ? cinza : corAdm),
+                    ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   List<Widget> _corpoDoces(DocesVendidosDados d) {
     return [
       if (d.pedidos == 0)
@@ -525,6 +710,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     final theme = Theme.of(context);
     final f = _faturamento;
     final d = _doces;
+    final l = _lucro;
     return SafeArea(
       child: Padding(
         padding: AppSpacing.paddingLg,
@@ -565,6 +751,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
                         ],
                       ),
                     )
+                  else if (l != null)
+                    ..._corpoLucro(l)
                   else if (f != null)
                     ..._corpoFaturamento(f)
                   else if (d != null)

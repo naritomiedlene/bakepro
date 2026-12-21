@@ -292,6 +292,12 @@ class AppRouter {
                     const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('faturamento'), relatorio: VendasRelatorio.faturamento)),
               ),
               GoRoute(
+                path: 'faturamento-lucro',
+                name: 'relatorio_faturamento_lucro',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('lucro'), relatorio: VendasRelatorio.lucro)),
+              ),
+              GoRoute(
                 path: 'doces-vendidos',
                 name: 'relatorio_doces_vendidos',
                 pageBuilder: (context, state) =>
@@ -389,6 +395,7 @@ class AppRoutes {
   static const String relatorioComposicaoKits = '/relatorios/composicao-kits';
   static const String relatorioFaturamento = '/relatorios/faturamento';
   static const String relatorioDocesVendidos = '/relatorios/doces-vendidos';
+  static const String relatorioFaturamentoLucro = '/relatorios/faturamento-lucro';
   static const String listas = '/listas';
   static const String listasItens = '/listas/itens';
   static const String listasPrecificacaoProdutos = '/listas/precificacao-produtos';
