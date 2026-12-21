@@ -2141,8 +2141,30 @@ class _PedidoPageState extends State<PedidoPage> {
       children: [
         linha('Kits', formatPtBrCurrency(_totalKits)),
         if (!_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega)) linha('Frete', formatPtBrCurrency(_valorFrete)),
-        const Divider(),
-        linha('Total do pedido', formatPtBrCurrency(_total), forte: true),
+        const SizedBox(height: AppSpacing.sm),
+        // Total do pedido em destaque: faixa colorida e fonte maior.
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2),
+          decoration: BoxDecoration(
+            color: AppStatusColors.calculatedValueBackground,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppStatusColors.totalCalculadoBorder, width: AppStatusColors.totalCalculadoBorderWidth),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Total do pedido',
+                  style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: AppStatusColors.onCalculatedValue),
+                ),
+              ),
+              Text(
+                formatPtBrCurrency(_total),
+                style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: AppStatusColors.onCalculatedValue),
+              ),
+            ],
+          ),
+        ),
         if (descontos.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           for (final d in descontos) linha(d.rotulo, '- ${formatPtBrCurrency(d.valor)}', cor: cs.error),

@@ -1269,6 +1269,30 @@ class _PedidoCard extends StatelessWidget {
           )
         : null;
 
+    // Observação do pedido (recado no cartão, instruções de entrega), quando houver.
+    final obs = row['observacao']?.toString().trim() ?? '';
+    final corObs = Theme.of(context).brightness == Brightness.dark ? AppStatusColors.observacaoDark : AppStatusColors.observacaoLight;
+    final Widget? observacao = obs.isEmpty
+        ? null
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(Icons.notes_rounded, size: 16, color: corObs),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  'Observação: $obs',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.bodySmall?.copyWith(color: corObs, fontStyle: FontStyle.italic),
+                ),
+              ),
+            ],
+          );
+
     final nome = Text(
       'Nº ${id is num ? id.toInt() : ''}${cliente.isEmpty ? '' : ' • $cliente'}',
       style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700),
@@ -1437,6 +1461,7 @@ class _PedidoCard extends StatelessWidget {
                             children: [...etiquetas, chipTotal],
                           ),
                           if (cancelamento != null) ...[const SizedBox(height: AppSpacing.xs), cancelamento],
+                          if (observacao != null) ...[const SizedBox(height: AppSpacing.xs), observacao],
                         ],
                       ],
                     ),
@@ -1483,6 +1508,7 @@ class _PedidoCard extends StatelessWidget {
                   ],
                 ),
                 if (cancelamento != null) ...[const SizedBox(height: AppSpacing.xs), cancelamento],
+                if (observacao != null) ...[const SizedBox(height: AppSpacing.xs), observacao],
               ],
             ],
           ),

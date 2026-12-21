@@ -243,6 +243,11 @@ class AppStatusColors {
   static const totalCalculadoBorder = Color(0xFFE6B85C);
   static const double totalCalculadoBorderWidth = 2;
 
+  /// Observação do pedido na lista: dourado-mel (o tom da borda dos totais)
+  /// no escuro; âmbar fechado no claro, para o texto continuar legível.
+  static const observacaoDark = Color(0xFFE6B85C);
+  static const observacaoLight = Color(0xFF8A5A00);
+
   /// Lucro atual (Precificação), conforme o estado:
   /// - prejuízo (lucro < 0): bordô;
   /// - atenção (0 ≤ lucro < margem de lucro da categoria): âmbar;
