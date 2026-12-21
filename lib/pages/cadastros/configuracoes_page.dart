@@ -183,7 +183,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
         final texto = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Comanda de embalagem', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            Text('Comanda de embalagem e impressão do pedido', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 2),
             Text(
               bobina

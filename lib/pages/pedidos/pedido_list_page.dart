@@ -1309,6 +1309,8 @@ class _PedidoCard extends StatelessWidget {
       // Comprovante: pedido pago (ou que já tem algum carregado).
       if (PedidoCodigos.foiPago(status, statusAntes) || comprovantes > 0)
         AppActionIconButton.comprovante(quantidade: comprovantes, onPressed: onComprovantes),
+      // Pedido para o cliente (kits com preços, sem taxas).
+      if (id is num) AppActionIconButton.imprimir(tooltip: 'Imprimir pedido', onPressed: () => abrirImpressaoPedido(context, id.toInt())),
       // Comanda de embalagem (menos no cancelado).
       if (status != PedidoCodigos.statusCancelado && id is num)
         AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, id.toInt())),

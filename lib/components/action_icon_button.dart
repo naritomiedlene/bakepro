@@ -105,6 +105,10 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.comanda({required VoidCallback? onPressed, String tooltip = 'Comanda de embalagem'})
       : this._(_ActionKind.pdf, icon: Icons.receipt_long_rounded, tooltip: tooltip, onPressed: onPressed);
 
+  /// Impressora: imprime o registro (ex.: pedido para o cliente).
+  const AppActionIconButton.imprimir({required VoidCallback? onPressed, String tooltip = 'Imprimir'})
+      : this._(_ActionKind.pdf, icon: Icons.print_rounded, tooltip: tooltip, onPressed: onPressed);
+
   /// Cupom fiscal (NFC-e) do pedido: emitir, imprimir, cancelar.
   const AppActionIconButton.cupomFiscal({required VoidCallback? onPressed, String tooltip = 'Cupom fiscal'})
       : this._(_ActionKind.pdf, icon: Icons.receipt_rounded, tooltip: tooltip, onPressed: onPressed);

@@ -17,13 +17,14 @@ class PedidoComandaPdf {
   /// Bobina de impressora térmica de 80 mm: altura do tamanho do conteúdo.
   static const bobina80 = PdfPageFormat(80 * PdfPageFormat.mm, double.infinity, marginAll: 3 * PdfPageFormat.mm);
 
-  /// Lê o pedido com tudo o que a comanda mostra.
+  /// Lê o pedido com tudo o que a comanda e o pedido impresso
+  /// (`PedidoClientePdf`) mostram.
   static Future<Map<String, dynamic>> carregar(int pedidoId) async {
     final row = await SupabaseConfig.client
         .from('pedido')
         .select(
           '*, cliente:clienteid(nome,dddcel,cel), '
-          'pedidokit(pedidokitid,quantidade,kit:kitid(nome)), '
+          'pedidokit(pedidokitid,quantidade,precounitario,kit:kitid(nome)), '
           'empresadelivery:empresadeliveryid(delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome), '
           'endereco:clienteenderecoid(logradouro,numero,complemento,bairro,cidade,nomecontato,uf:ufid(sigla))',
         )
