@@ -13,7 +13,7 @@ class RelatoriosPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    // Faturamento e Lucro mostra custos e taxas: só administradores.
+    // Relatórios com custos e lucro: só administradores.
     final admin = context.watch<AppSessionController>().isAdminEmpresa;
     return SafeArea(
       child: Padding(
@@ -58,6 +58,13 @@ class RelatoriosPage extends StatelessWidget {
                       subtitle: 'Pedidos do período com status, valor e lucro, do faturamento ao lucro líquido',
                       icon: Icons.trending_up_rounded,
                       onTap: () => context.push(AppRoutes.relatorioFaturamentoLucro),
+                    ),
+                  if (admin)
+                    _RelatorioCard(
+                      title: 'Custo, preço e lucro por produto',
+                      subtitle: 'Custo de produção, preço calculado e definido, margem da categoria e lucro atual',
+                      icon: Icons.price_check_rounded,
+                      onTap: () => context.push(AppRoutes.relatorioCustoPrecoProdutos),
                     ),
                   _RelatorioCard(
                     title: 'Doces vendidos',

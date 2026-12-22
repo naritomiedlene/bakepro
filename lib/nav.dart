@@ -6,6 +6,7 @@ import 'package:bakepro/pages/auth/force_password_change_page.dart';
 import 'package:bakepro/pages/shell/app_shell.dart';
 import 'package:bakepro/pages/placeholder/placeholder_page.dart';
 import 'package:bakepro/pages/relatorios/composicao_kits_page.dart';
+import 'package:bakepro/pages/relatorios/custo_preco_produto_page.dart';
 import 'package:bakepro/pages/relatorios/relatorios_page.dart';
 import 'package:bakepro/pages/relatorios/vendas_periodo_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_router_page.dart';
@@ -298,6 +299,11 @@ class AppRouter {
                     const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('lucro'), relatorio: VendasRelatorio.lucro)),
               ),
               GoRoute(
+                path: 'custo-preco-produtos',
+                name: 'relatorio_custo_preco_produtos',
+                pageBuilder: (context, state) => const NoTransitionPage(child: CustoPrecoProdutoPage()),
+              ),
+              GoRoute(
                 path: 'doces-vendidos',
                 name: 'relatorio_doces_vendidos',
                 pageBuilder: (context, state) =>
@@ -396,6 +402,7 @@ class AppRoutes {
   static const String relatorioFaturamento = '/relatorios/faturamento';
   static const String relatorioDocesVendidos = '/relatorios/doces-vendidos';
   static const String relatorioFaturamentoLucro = '/relatorios/faturamento-lucro';
+  static const String relatorioCustoPrecoProdutos = '/relatorios/custo-preco-produtos';
   static const String listas = '/listas';
   static const String listasItens = '/listas/itens';
   static const String listasPrecificacaoProdutos = '/listas/precificacao-produtos';
