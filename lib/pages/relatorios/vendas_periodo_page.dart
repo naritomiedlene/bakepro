@@ -1761,75 +1761,84 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     final cs = theme.colorScheme;
     final lp = widget.linha;
     final p = lp.pedido;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          button: true,
-          expanded: lp.expande ? _aberto : null,
-          child: InkWell(
-            onTap: _tocar,
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', style: AppDestaque.nomeRegistro(context, theme.textTheme.bodyMedium)),
-                            Text(
-                              [if (p.data != null) formatarDataHoraBr(p.data), PedidoCodigos.statusLabel(p.status)].join(' • '),
-                              style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                            ),
-                          ],
+    // Borda em cada pedido, para ver onde começa e termina; aberto, em destaque.
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+      decoration: BoxDecoration(
+        border: Border.all(color: _aberto ? cs.primary : _corBorda(context), width: _aberto ? 1.5 : 1),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            button: true,
+            expanded: lp.expande ? _aberto : null,
+            child: InkWell(
+              onTap: _tocar,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', style: AppDestaque.nomeRegistro(context, theme.textTheme.bodyMedium)),
+                              Text(
+                                [if (p.data != null) formatarDataHoraBr(p.data), PedidoCodigos.statusLabel(p.status)].join(' • '),
+                                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      if (lp.liquido == null) Text(lp.valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500, color: cs.secondary)),
-                      Icon(
-                        !lp.expande
-                            ? Icons.chevron_right_rounded
-                            : _aberto
-                                ? Icons.expand_less_rounded
-                                : Icons.expand_more_rounded,
-                        size: 20,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                  // Aberto, estes valores estão na conta do pedido.
-                  if (lp.liquido != null && !_aberto)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.xs),
-                      child: LayoutBuilder(
-                        builder: (context, c) => Wrap(
-                          spacing: AppSpacing.xs,
-                          runSpacing: AppSpacing.xs,
-                          children: [
-                            // No celular, duas colunas iguais.
-                            for (final w in _cartoes(context))
-                              c.maxWidth < 560 ? SizedBox(width: ((c.maxWidth - AppSpacing.xs) / 2).floorToDouble(), child: w) : w,
-                          ],
+                        const SizedBox(width: AppSpacing.sm),
+                        if (lp.liquido == null) Text(lp.valor, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500, color: cs.secondary)),
+                        Icon(
+                          !lp.expande
+                              ? Icons.chevron_right_rounded
+                              : _aberto
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                          size: 20,
+                          color: cs.onSurfaceVariant,
                         ),
-                      ),
+                      ],
                     ),
-                ],
+                    // Aberto, estes valores estão na conta do pedido.
+                    if (lp.liquido != null && !_aberto)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: LayoutBuilder(
+                          builder: (context, c) => Wrap(
+                            spacing: AppSpacing.xs,
+                            runSpacing: AppSpacing.xs,
+                            children: [
+                              // No celular, duas colunas iguais.
+                              for (final w in _cartoes(context))
+                                c.maxWidth < 560 ? SizedBox(width: ((c.maxWidth - AppSpacing.xs) / 2).floorToDouble(), child: w) : w,
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        if (_aberto)
-          Container(
-            constraints: const BoxConstraints(maxWidth: 560),
-            padding: const EdgeInsets.fromLTRB(AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.sm),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _detalhes(context)),
-          ),
-      ],
+          if (_aberto)
+            Container(
+              constraints: const BoxConstraints(maxWidth: 560),
+              padding: const EdgeInsets.fromLTRB(AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.sm),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _detalhes(context)),
+            ),
+        ],
+      ),
     );
   }
 }
