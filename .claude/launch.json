@@ -28,6 +28,13 @@
       "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8097", "--web-hostname", "localhost"],
       "port": 8097,
       "autoPort": false
+    },
+    {
+      "name": "bakepro-publicacao",
+      "runtimeExecutable": "py",
+      "runtimeArgs": ["-m", "http.server", "8099", "--bind", "127.0.0.1", "--directory", "build/web"],
+      "port": 8099,
+      "autoPort": false
     }
   ]
 }

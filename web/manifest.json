@@ -1,11 +1,11 @@
 {
-    "name": "bakepro",
-    "short_name": "bakepro",
+    "name": "BakePro",
+    "short_name": "BakePro",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "BakePro: gestão para confeitarias e padarias",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
