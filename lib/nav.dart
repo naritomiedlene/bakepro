@@ -299,6 +299,12 @@ class AppRouter {
                     const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('lucro'), relatorio: VendasRelatorio.lucro)),
               ),
               GoRoute(
+                path: 'variacao-frete',
+                name: 'relatorio_variacao_frete',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('frete'), relatorio: VendasRelatorio.frete)),
+              ),
+              GoRoute(
                 path: 'custo-preco-produtos',
                 name: 'relatorio_custo_preco_produtos',
                 pageBuilder: (context, state) => const NoTransitionPage(child: CustoPrecoProdutoPage()),
@@ -402,6 +408,7 @@ class AppRoutes {
   static const String relatorioFaturamento = '/relatorios/faturamento';
   static const String relatorioDocesVendidos = '/relatorios/doces-vendidos';
   static const String relatorioFaturamentoLucro = '/relatorios/faturamento-lucro';
+  static const String relatorioVariacaoFrete = '/relatorios/variacao-frete';
   static const String relatorioCustoPrecoProdutos = '/relatorios/custo-preco-produtos';
   static const String listas = '/listas';
   static const String listasItens = '/listas/itens';

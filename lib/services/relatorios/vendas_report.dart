@@ -566,7 +566,7 @@ class VendasReport {
   ];
 
   /// O Supabase devolve no máximo 1000 linhas por consulta: lê em páginas.
-  static Future<List<Map<String, dynamic>>> _pedidos(VendasFiltro f, int? empresaId, String select, {bool soPagos = false}) async {
+  static Future<List<Map<String, dynamic>>> pedidosDoPeriodo(VendasFiltro f, int? empresaId, String select, {bool soPagos = false}) async {
     final fim = DateTime(f.ate.year, f.ate.month, f.ate.day + 1);
     final rows = <Map<String, dynamic>>[];
     while (true) {
@@ -838,7 +838,7 @@ class VendasReport {
   /// [comLucro]: calcula também o líquido e permite ver custos e lucro.
   static Future<FaturamentoDados> carregarFaturamento(VendasFiltro f, int? empresaId, {required bool comLucro}) async {
     final taxas = comLucro ? await _taxas(empresaId) : const <int, Map<String, dynamic>>{};
-    final rows = await _pedidos(
+    final rows = await pedidosDoPeriodo(
       f,
       empresaId,
       'pedidoid,empresaid,status,tipopedido,formapagamento,formaentrega,valorfrete,taxadelivery,entregavalor,entregastatus,'
@@ -917,7 +917,7 @@ class VendasReport {
   }
 
   static Future<DocesVendidosDados> carregarDoces(VendasFiltro f, int? empresaId) async {
-    final rows = await _pedidos(
+    final rows = await pedidosDoPeriodo(
       f,
       empresaId,
       'pedidoid,status,${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), '

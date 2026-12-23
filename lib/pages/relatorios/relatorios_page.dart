@@ -72,6 +72,13 @@ class RelatoriosPage extends StatelessWidget {
                     icon: Icons.cookie_rounded,
                     onTap: () => context.push(AppRoutes.relatorioDocesVendidos),
                   ),
+                  if (admin)
+                    _RelatorioCard(
+                      title: 'Variação do frete',
+                      subtitle: 'Frete cotado e cobrado pela Lalamove ou Uber em cada entrega, com a variação média',
+                      icon: Icons.two_wheeler_rounded,
+                      onTap: () => context.push(AppRoutes.relatorioVariacaoFrete),
+                    ),
                 ],
               ),
             ),

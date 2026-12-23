@@ -1,6 +1,7 @@
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/relatorios/faturamento_lucro_report.dart';
+import 'package:bakepro/services/relatorios/variacao_frete_report.dart';
 import 'package:bakepro/services/relatorios/vendas_report.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
@@ -9,7 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-enum VendasRelatorio { faturamento, doces, lucro }
+enum VendasRelatorio { faturamento, doces, lucro, frete }
+
 enum _Periodo {
   hoje('Hoje'),
   seteDias('Últimos 7 dias'),
@@ -20,7 +22,7 @@ enum _Periodo {
   final String rotulo;
 }
 
-/// Relatórios de vendas por período (Faturamento e Doces vendidos): mesmo
+/// Relatórios por período (Faturamento, Lucro, Doces e Variação do frete): mesmo
 /// filtro de datas, resultado na tela e PDF.
 class VendasPeriodoPage extends StatefulWidget {
   const VendasPeriodoPage({super.key, required this.relatorio});
@@ -36,7 +38,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   _Periodo? _periodo;
   VendasBaseData _base = VendasBaseData.pedido;
 
-  /// Pedidos que entram no total (Doces vendidos não tem o filtro).
+  /// Pedidos que entram no total (só nos relatórios de faturamento).
   VendasPagamento _pagamento = VendasPagamento.pagos;
   late DateTime _de;
   late DateTime _ate;
@@ -46,6 +48,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   FaturamentoDados? _faturamento;
   DocesVendidosDados? _doces;
   FaturamentoLucroDados? _lucro;
+  VariacaoFreteDados? _frete;
 
   /// Custos do período, para o lucro; null = carregando ou falhou.
   VendasCusto? _custoPeriodo;
@@ -55,12 +58,14 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   int _consulta = 0;
 
   bool get _ehFaturamento => widget.relatorio == VendasRelatorio.faturamento;
-  bool get _comPagamento => widget.relatorio != VendasRelatorio.doces;
+  bool get _comPagamento => _ehFaturamento || _ehLucro;
   bool get _ehLucro => widget.relatorio == VendasRelatorio.lucro;
+  bool get _ehFrete => widget.relatorio == VendasRelatorio.frete;
   String get _titulo => switch (widget.relatorio) {
         VendasRelatorio.faturamento => 'Faturamento',
         VendasRelatorio.doces => 'Doces vendidos',
         VendasRelatorio.lucro => FaturamentoLucroReport.titulo,
+        VendasRelatorio.frete => VariacaoFreteReport.titulo,
       };
   VendasFiltro get _filtro => VendasFiltro(de: _de, ate: _ate, base: _base, pagamento: _comPagamento ? _pagamento : null);
 
@@ -141,8 +146,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       _erro = null;
     });
     try {
-      // Faturamento e Lucro: só administradores (custos e taxas).
-      if (_ehLucro && !comLucro) {
+      // Faturamento e Lucro e Variação do frete: só administradores (custos).
+      if ((_ehLucro || _ehFrete) && !comLucro) {
         setState(() {
           _erro = 'Este relatório é só para administradores.';
           _carregando = false;
@@ -152,9 +157,11 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       final l = _ehLucro ? await FaturamentoLucroDados.carregar(filtro, empresaId) : null;
       final f = _ehFaturamento ? await VendasReport.carregarFaturamento(filtro, empresaId, comLucro: comLucro) : null;
       final d = widget.relatorio == VendasRelatorio.doces ? await VendasReport.carregarDoces(filtro, empresaId) : null;
+      final v = _ehFrete ? await VariacaoFreteDados.carregar(filtro, empresaId) : null;
       if (!mounted || consulta != _consulta) return;
       setState(() {
         _lucro = l;
+        _frete = v;
         _faturamento = f;
         _doces = d;
         _carregando = false;
@@ -220,6 +227,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     final f = _faturamento;
     final d = _doces;
     final l = _lucro;
+    final v = _frete;
     await showPdfPreviewDialog(
       context,
       titulo: _titulo,
@@ -227,8 +235,11 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         VendasRelatorio.faturamento => 'faturamento',
         VendasRelatorio.doces => 'doces_vendidos',
         VendasRelatorio.lucro => 'faturamento_e_lucro',
+        VendasRelatorio.frete => 'variacao_do_frete',
       },
-      build: (format) => l != null
+      build: (format) => v != null
+          ? VariacaoFreteReport.pdf(format: format, empresa: empresa, filtro: filtro, dados: v)
+          : l != null
           ? FaturamentoLucroReport.pdf(format: format, empresa: empresa, filtro: filtro, dados: l)
           : f != null
               ? VendasReport.pdfFaturamento(format: format, empresa: empresa, filtro: filtro, dados: f)
@@ -239,7 +250,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   bool get _temDados =>
       !_carregando &&
       _erro == null &&
-      ((_faturamento?.total.pedidos ?? 0) > 0 || (_doces?.pedidos ?? 0) > 0 || (_lucro?.pedidos.isNotEmpty ?? false));
+      ((_faturamento?.total.pedidos ?? 0) > 0 || (_doces?.pedidos ?? 0) > 0 || (_lucro?.pedidos.isNotEmpty ?? false) || (_frete?.entregas.isNotEmpty ?? false));
 
   List<Widget> _filtros(BuildContext context) {
     final theme = Theme.of(context);
@@ -694,6 +705,124 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     );
   }
 
+  /// Alta em vermelho e queda em verde: aqui subir é ruim para a confeitaria.
+  Color _corVariacao(num v) => v.abs() < 0.05
+      ? Theme.of(context).colorScheme.onSurfaceVariant
+      : v > 0
+          ? Theme.of(context).colorScheme.error
+          : _corLiquido(context);
+
+  List<Widget> _corpoFrete(VariacaoFreteDados d) {
+    final n = d.entregas.length;
+    final media = d.variacaoMedia;
+    return [
+      if (media == null)
+        const _Vazio(VariacaoFreteReport.vazio)
+      else ...[
+        _Resumo([
+          _CartaoResumo(
+            'Variação média',
+            VariacaoFreteReport.pct(media),
+            cor: _corVariacao(media),
+            formula: 'Soma das variações de cada entrega ÷ entregas.',
+            partes: [
+              ('Soma das variações', VariacaoFreteReport.pct(media * n)),
+              ('÷ Entregas', '$n'),
+            ],
+          ),
+          _CartaoResumo('Entregas', '$n'),
+          _CartaoResumo('Maior variação', VariacaoFreteReport.pct(d.maior)),
+          _CartaoResumo('Menor variação', VariacaoFreteReport.pct(d.menor)),
+          _CartaoResumo('Total cotado', formatPtBrCurrency(d.cotado)),
+          _CartaoResumo('Total cobrado', formatPtBrCurrency(d.cobrado)),
+          _CartaoResumo(
+            'Margem cobriu',
+            '${d.cobertas} de $n',
+            formula: 'Entregas em que o frete cotado + a margem de segurança do pedido pagou o valor cobrado pelo app.',
+            partes: [('Cobertas', '${d.cobertas}'), ('Não cobertas', '${n - d.cobertas}')],
+          ),
+        ]),
+        Card(
+          margin: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: Padding(
+            padding: AppSpacing.paddingMd,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Entregas do período',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                for (final e in d.entregas) ...[
+                  Divider(height: 1, color: _corBorda(context)),
+                  _entregaVariacao(e),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+      if (d.semCotacao > 0) _Nota(VariacaoFreteReport.notaSemCotacao(d.semCotacao)),
+      const _Nota(VariacaoFreteReport.nota),
+    ];
+  }
+
+  /// Uma entrega; o toque abre o pedido.
+  Widget _entregaVariacao(EntregaVariacao e) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: () => _abrirPedido(e.pedidoId),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Nº ${e.pedidoId}${e.cliente.isEmpty ? '' : ' • ${e.cliente}'}',
+                    style: theme.textTheme.bodyMedium?.merge(_estiloPedido(context)),
+                  ),
+                  Text(
+                    '${e.data == null ? '' : '${formatarDataHoraBr(e.data)} • '}${e.appLabel}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  Text(
+                    'Cotado ${formatPtBrCurrency(e.cotado)} • Cobrado ${formatPtBrCurrency(e.cobrado)}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  Text(
+                    'Margem ${VendasReport.taxa(e.margemPct)}: ${e.margemCobriu ? 'cobriu' : 'não cobriu'}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: e.margemCobriu ? _corLiquido(context) : theme.colorScheme.error,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  VariacaoFreteReport.pct(e.variacaoPct),
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: _corVariacao(e.variacaoPct)),
+                ),
+                Text(VariacaoFreteReport.diferenca(e.diferenca), style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   List<Widget> _corpoDoces(DocesVendidosDados d) {
     return [
       if (d.pedidos == 0)
@@ -747,6 +876,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     final f = _faturamento;
     final d = _doces;
     final l = _lucro;
+    final v = _frete;
     return SafeArea(
       child: Padding(
         padding: AppSpacing.paddingLg,
@@ -787,6 +917,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
                         ],
                       ),
                     )
+                  else if (v != null)
+                    ..._corpoFrete(v)
                   else if (l != null)
                     ..._corpoLucro(l)
                   else if (f != null)
