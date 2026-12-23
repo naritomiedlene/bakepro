@@ -286,6 +286,11 @@ class AppStatusColors {
   /// o pedido dos valores em laranja e dos kits em dourado.
   static const pedidoRelatorioLight = Color(0xFF0B57D0);
   static const pedidoRelatorioDark = Color(0xFF4DA3FF);
+
+  /// Roxo dos custos (produção, embalagens e despesas) na conta do pedido. No
+  /// escuro, um tom mais claro: o roxo fechado some no fundo preto.
+  static const custoRelatorioLight = Color(0xFF6A1B9A);
+  static const custoRelatorioDark = Color(0xFFC58AF9);
 }
 
 /// Font size constants
