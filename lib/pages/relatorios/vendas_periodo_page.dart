@@ -243,11 +243,13 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
 
   List<Widget> _filtros(BuildContext context) {
     final theme = Theme.of(context);
-    return [
+    final linhas = [
       Wrap(
         spacing: AppSpacing.sm,
         runSpacing: AppSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          Text('Período:', style: theme.textTheme.bodySmall),
           for (final p in _Periodo.values)
             ChoiceChip(
               label: Text(p.rotulo),
@@ -304,7 +306,19 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           padding: const EdgeInsets.only(top: AppSpacing.xs),
           child: Text('Pedidos sem data de entrega não aparecem.', style: theme.textTheme.bodySmall),
         ),
-      const SizedBox(height: AppSpacing.md),
+    ];
+    return [
+      // Quadro com borda, como os outros da tela.
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
+        decoration: BoxDecoration(
+          border: Border.all(color: _corBorda(context)),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: linhas),
+      ),
     ];
   }
 
