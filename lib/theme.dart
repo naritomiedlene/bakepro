@@ -264,6 +264,11 @@ class AppStatusColors {
   /// produtos do kit, para destacá-lo dos cards calculados. Texto branco.
   static const precoVendaBackground = Color(0xFF1F5E57);
 
+  /// Verde do card "Valor líquido" no total do pedido (o líquido é verde também
+  /// no Faturamento). Mesmo tom nos dois temas; texto branco.
+  static const valorLiquidoBackground = Color(0xFF1B5E20);
+  static const valorLiquidoBorder = Color(0xFF66BB6A);
+
   /// Azul-ardósia dos cards de Categoria (produto) e Classificação (kit).
   /// Mesmo tom nos dois temas; texto em [onCategoria].
   static const categoriaBackground = Color(0xFF3C4F7A);

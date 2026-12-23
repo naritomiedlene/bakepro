@@ -1,4 +1,5 @@
 import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 
 /// Configurações de comportamento das funcionalidades, por empresa.
@@ -49,6 +50,11 @@ class ConfiguracaoService {
   /// Configuração numérica; padrão [receberAtrasoDiasPadrao].
   static const receberAtrasoDias = 'pedido.receber_atraso_dias';
   static const receberAtrasoDiasPadrao = 7;
+
+  /// Margem de segurança (%) somada ao frete cotado no app de entrega, para
+  /// cobrir aumento do valor na hora de chamar o entregador.
+  /// Configuração numérica; padrão 0 (sem margem).
+  static const freteMargemPct = 'pedido.frete_margem_pct';
 
   static const Map<String, bool> _padroes = {
     fornecedorCnpjObrigatorio: true,
@@ -109,6 +115,12 @@ class ConfiguracaoService {
   static Future<int> lerReceberAtrasoDias(int? empresaId, {bool forcar = false}) async {
     final n = int.tryParse((await lerTexto(empresaId, receberAtrasoDias, forcar: forcar))?.trim() ?? '');
     return (n == null || n < 0) ? receberAtrasoDiasPadrao : n;
+  }
+
+  /// Margem de segurança (%) do frete cotado (0 se não gravada ou inválida).
+  static Future<num> lerFreteMargemPct(int? empresaId, {bool forcar = false}) async {
+    final n = parsePtBrNumber(await lerTexto(empresaId, freteMargemPct, forcar: forcar));
+    return (n == null || n < 0 || n > 100) ? 0 : n;
   }
 
   /// Grava uma configuração de texto da empresa.

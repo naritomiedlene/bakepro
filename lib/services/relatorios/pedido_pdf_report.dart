@@ -154,7 +154,7 @@ class PedidoPdfReport {
         pw.SizedBox(height: 6),
         pw.Text(
           'Taxas e imposto: estimativa com os percentuais do cadastro da empresa, os mesmos da tabela de preços dos kits. '
-          'Imposto e taxa motoboy sobre os kits; taxa do PIX, do cartão e do app sobre o total do pedido.',
+          'Taxa motoboy sobre os kits; imposto e taxa do PIX, do cartão e do app sobre o total do pedido (kits + frete).',
           style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
         ),
       ],

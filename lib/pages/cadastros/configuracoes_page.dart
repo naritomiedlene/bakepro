@@ -6,6 +6,7 @@ import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/item_custo_service.dart';
 import 'package:flutter/services.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:bakepro/utils/number_parsing.dart';
 import 'package:bakepro/utils/text_normalization.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
@@ -59,6 +60,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   bool _salvandoAtraso = false;
   _Aviso? _avisoAtraso;
 
+  // Margem de segurança (%) do frete cotado no app de entrega.
+  final _margemFrete = TextEditingController();
+  num _margemFreteSalva = 0;
+  bool _salvandoMargem = false;
+  _Aviso? _avisoMargem;
+
   static const _chaves = [
     ConfiguracaoService.fornecedorCnpjObrigatorio,
     ConfiguracaoService.fornecedorRazaoSocialObrigatoria,
@@ -78,6 +85,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     _raio.dispose();
     _custoMedioDias.dispose();
     _atrasoDias.dispose();
+    _margemFrete.dispose();
     super.dispose();
   }
 
@@ -103,8 +111,11 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     };
     final custoMedioDias = await ConfiguracaoService.lerCustoMedioDias(empresaId);
     final atrasoDias = await ConfiguracaoService.lerReceberAtrasoDias(empresaId);
+    final margemFrete = await ConfiguracaoService.lerFreteMargemPct(empresaId);
     if (!mounted) return;
     setState(() {
+      _margemFreteSalva = margemFrete;
+      _margemFrete.text = _kmTexto(margemFrete.toDouble());
       _atrasoDiasSalvo = atrasoDias;
       _atrasoDias.text = '$atrasoDias';
       _custoMedioDiasSalvo = custoMedioDias;
@@ -379,6 +390,87 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           if (_avisoAtraso != null) ...[
             const SizedBox(height: 4),
             _avisoAtraso!.build(context),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _salvarMargemFrete() async {
+    final empresaId = context.read<AppSessionController>().empresaId;
+    if (empresaId == null) return;
+    final pct = parsePtBrNumber(_margemFrete.text);
+    if (pct == null || pct < 0 || pct > 100) {
+      setState(() => _avisoMargem = const _Aviso('Informe a margem em %, de 0 a 100 (0 = sem margem).', erro: true));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _salvandoMargem = true;
+      _avisoMargem = null;
+    });
+    try {
+      await ConfiguracaoService.gravarTexto(empresaId, ConfiguracaoService.freteMargemPct, '$pct');
+      if (!mounted) return;
+      setState(() {
+        _margemFreteSalva = pct;
+        _margemFrete.text = _kmTexto(pct.toDouble());
+        _avisoMargem = _Aviso('Margem salva: ${_margemFrete.text}%.');
+      });
+    } catch (e) {
+      debugPrint('ConfiguracoesPage: falha ao gravar margem do frete: $e');
+      if (mounted) setState(() => _avisoMargem = const _Aviso('Não foi possível salvar a margem.', erro: true));
+    } finally {
+      if (mounted) setState(() => _salvandoMargem = false);
+    }
+  }
+
+  /// Margem (%) somada ao frete cotado na Lalamove/Uber Direct.
+  Widget _margemDoFrete(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final alterado = parsePtBrNumber(_margemFrete.text) != _margemFreteSalva;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Margem de segurança do frete', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(
+            'Somada ao frete cotado na Lalamove ou Uber Direct, para cobrir aumento do valor ao chamar o entregador. '
+            'Já vem preenchida no pedido novo e pode ser mudada em cada pedido. Padrão: 0% (sem margem).',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  controller: _margemFrete,
+                  enabled: !_salvandoMargem,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')), LengthLimitingTextInputFormatter(5)],
+                  onChanged: (_) => setState(() => _avisoMargem = null),
+                  onSubmitted: (_) => _salvarMargemFrete(),
+                  decoration: const InputDecoration(labelText: 'Margem', suffixText: '%', hintText: 'ex.: 10'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: FilledButton.tonal(
+                  onPressed: _salvandoMargem || !alterado ? null : _salvarMargemFrete,
+                  child: const Text('Salvar'),
+                ),
+              ),
+            ],
+          ),
+          if (_avisoMargem != null) ...[
+            const SizedBox(height: 4),
+            _avisoMargem!.build(context),
           ],
         ],
       ),
@@ -701,6 +793,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
               _opcaoPapel(context, chave: ConfiguracaoService.pedidoComandaFormato, titulo: 'Comanda de embalagem'),
               _opcaoPapel(context, chave: ConfiguracaoService.pedidoImpressaoFormato, titulo: 'Impressão do pedido (cliente)'),
               _atrasoReceber(context),
+              _margemDoFrete(context),
             ],
           ),
           const SizedBox(height: AppSpacing.md),

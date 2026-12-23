@@ -8,6 +8,7 @@ import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/cep_service.dart';
+import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/services/kit_service.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
@@ -182,6 +183,14 @@ class _PedidoPageState extends State<PedidoPage> {
   DateTime? _dataPedido;
   DateTime? _dataEnvio;
   final _frete = TextEditingController();
+
+  /// Margem de segurança (%) somada ao frete cotado no app de entrega.
+  final _freteMargem = TextEditingController();
+
+  /// Valor cotado no app (null = sem cotação nesta tela) e o texto que o
+  /// cálculo pôs em [_frete]: se for diferente, o frete foi digitado à mão.
+  num? _freteCotado;
+  String? _freteCalculado;
   final _codigoExterno = TextEditingController();
 
   /// Nome do cliente como aparece no app (pedido Delivery com o cliente genérico).
@@ -280,6 +289,7 @@ class _PedidoPageState extends State<PedidoPage> {
     for (final c in [_frete, _codigoExterno, _nomeClienteApp, _observacao]) {
       c.dispose();
     }
+    _freteMargem.dispose();
     for (final i in _itens) {
       i.dispose();
     }
@@ -357,6 +367,7 @@ class _PedidoPageState extends State<PedidoPage> {
         debugPrint('Pedido: load empresasetup failed: $e');
       }
       final area = await AreaEntrega.carregar(empresaId, forcar: true);
+      final margemFrete = await ConfiguracaoService.lerFreteMargemPct(empresaId, forcar: true);
 
       final kits = List<Map<String, dynamic>>.from(results[1] as List);
       final apps = <_AppDelivery>[];
@@ -415,6 +426,9 @@ class _PedidoPageState extends State<PedidoPage> {
       _apps = apps;
       _entregas = entregas;
       _area = area;
+      _freteMargem.text = _numeroCurto(margemFrete);
+      _freteCotado = null;
+      _freteCalculado = null;
 
       if (pedido != null) {
         _tipo = pedido['tipopedido']?.toString() ?? PedidoCodigos.tipoBalcao;
@@ -501,7 +515,10 @@ class _PedidoPageState extends State<PedidoPage> {
   }
 
   /// Percentual sem casas decimais desnecessárias (35% / 12,5%).
-  static String _pct(num v) => '${formatPtBrMoney(v).replaceFirst(RegExp(r',?0+$'), '')}%';
+  static String _pct(num v) => '${_numeroCurto(v)}%';
+
+  /// Número sem zeros à toa: 5 -> "5", 2.5 -> "2,5".
+  static String _numeroCurto(num v) => formatPtBrMoney(v).replaceFirst(RegExp(r',?0+$'), '');
 
   static String _formatarQtd(num v) => v == v.roundToDouble() ? v.toInt().toString() : formatPtBrMoney(v);
 
@@ -755,6 +772,8 @@ class _PedidoPageState extends State<PedidoPage> {
       _enderecoId = id;
       if (limpar) {
         _frete.clear();
+        _freteCotado = null;
+        _freteCalculado = null;
         _entregaServico = null;
         _entregaRapidaId = null;
       }
@@ -943,6 +962,51 @@ class _PedidoPageState extends State<PedidoPage> {
   num get _totalKits => _itens.fold<num>(0, (s, i) => s + i.subtotal);
   num get _qtdKits => _itens.where((i) => i.kitId != null).fold<num>(0, (s, i) => s + i.qtd);
   num get _valorFrete => !_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega) ? (parsePtBrNumber(_frete.text) ?? 0) : 0;
+
+  /// Conta do frete cotado no app: cotação + margem de segurança, com o
+  /// imposto e a taxa do PIX/cartão embutidos "por dentro" (dividindo), porque
+  /// eles incidem também sobre o acréscimo. Descontados, sobra cotação + margem.
+  /// Null sem cotação nesta tela.
+  ({num cotado, num margemPct, num margem, num taxasPct, num taxas, num total})? get _contaFrete {
+    final cotado = _freteCotado;
+    if (cotado == null || _appEntrega == null) return null;
+    num centavos(num v) => (v * 100).round() / 100;
+    final margemPct = (parsePtBrNumber(_freteMargem.text) ?? 0).clamp(0, 100);
+    final margem = centavos(cotado * margemPct / 100);
+    final taxaPagamento = switch (KitFormaPagamento.fromCodigo(_formaPagamento)) {
+      KitFormaPagamento.pix => _taxaPixPct ?? 0,
+      KitFormaPagamento.cartao => _taxaCartaoPct ?? 0,
+      _ => 0,
+    };
+    final soma = (_impostoPct ?? 0) + taxaPagamento;
+    final taxasPct = soma > 0 && soma < 100 ? soma : 0;
+    final base = centavos(cotado + margem);
+    final total = centavos(base / (1 - taxasPct / 100));
+    return (cotado: cotado, margemPct: margemPct, margem: margem, taxasPct: taxasPct, taxas: centavos(total - base), total: total);
+  }
+
+  /// O "Frete cobrado" é o calculado pela cotação (não foi alterado à mão).
+  bool get _freteEhCalculado => _contaFrete != null && _freteCalculado != null && _frete.text == _freteCalculado;
+
+  /// Põe no "Frete cobrado" o valor calculado pela cotação.
+  void _aplicarFreteCalculado() {
+    final conta = _contaFrete;
+    if (conta == null) return;
+    _freteCalculado = formatPtBrMoney(conta.total);
+    _frete.text = _freteCalculado!;
+  }
+
+  /// Composição do frete: "Lalamove R$ 32,64 + margem 10% R$ 3,26 + ...".
+  String? get _freteDetalhe {
+    final c = _contaFrete;
+    if (c == null || !_freteEhCalculado) return null;
+    final temTaxaPagamento = c.taxasPct > (_impostoPct ?? 0);
+    return [
+      '${_appEntrega!.nome} ${formatPtBrCurrency(c.cotado)}',
+      if (c.margem > 0) 'margem ${_pct(c.margemPct)} ${formatPtBrCurrency(c.margem)}',
+      if (c.taxas > 0) '${temTaxaPagamento ? 'imposto e taxa de pagamento' : 'imposto'} ${_pct(c.taxasPct)} ${formatPtBrCurrency(c.taxas)}',
+    ].join(' + ');
+  }
 
   /// Pedido do balcão com entregador de aplicativo.
   bool get _entregadorApp => !_isDelivery && _formaEntrega == PedidoCodigos.entregaApp;
@@ -1273,7 +1337,11 @@ class _PedidoPageState extends State<PedidoPage> {
                     );
                     if (!ok) return;
                     setState(() {
+                      // A taxa do PIX/cartão entra no frete cotado: recalcula
+                      // (menos se o frete foi alterado à mão).
+                      final recalcular = _freteEhCalculado;
                       _formaPagamento = s.first;
+                      if (recalcular) _aplicarFreteCalculado();
                       _erro = null;
                       _reprecificarKits();
                     });
@@ -1589,6 +1657,12 @@ class _PedidoPageState extends State<PedidoPage> {
                   onChanged: _salvando
                       ? null
                       : (v) => setState(() {
+                            // A cotação era da outra empresa: precisa cotar de novo.
+                            if (v != _entregaRapidaId) {
+                              if (_freteEhCalculado) _frete.clear();
+                              _freteCotado = null;
+                              _freteCalculado = null;
+                            }
                             _entregaRapidaId = v;
                             _erro = null;
                           }),
@@ -1631,39 +1705,38 @@ class _PedidoPageState extends State<PedidoPage> {
           ),
         ]);
       } else {
+        // Pago: o endereço ainda muda (o frete não), salvo se o entregador
+        // de app já foi chamado para o endereço atual.
+        final campoEndereco = (_entregaJaChamada ? _travado : (Widget w, String _) => w)(
+          SearchableSelectField<int>(
+            options: [
+              for (final e in ativos) SearchableOption(value: (e['clienteenderecoid'] as num).toInt(), label: _rotuloEndereco(e)),
+            ],
+            value: _enderecoId,
+            onChanged: _salvando
+                ? null
+                : _trocarEndereco,
+            decoration: const InputDecoration(labelText: 'Endereço de entrega *'),
+            hint: 'Selecione o endereço',
+            createLabel: 'Cadastrar endereço',
+            onCreate: (_) => _novoEndereco(),
+          ),
+          'O endereço não pode ser alterado (o entregador já foi chamado para ele)',
+        );
+        final campoFrete = _travado(
+          TextField(
+            controller: _frete,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+            decoration: const InputDecoration(labelText: 'Frete cobrado (R\$)', hintText: '0,00'),
+          ),
+          'O frete não pode ser alterado',
+        );
         children.addAll([
-          _linha(context, [
-            // Pago: o endereço ainda muda (o frete não), salvo se o entregador
-            // de app já foi chamado para o endereço atual.
-            (_entregaJaChamada ? _travado : (Widget w, String _) => w)(
-              SearchableSelectField<int>(
-                options: [
-                  for (final e in ativos) SearchableOption(value: (e['clienteenderecoid'] as num).toInt(), label: _rotuloEndereco(e)),
-                ],
-                value: _enderecoId,
-                onChanged: _salvando
-                    ? null
-                    : _trocarEndereco,
-                decoration: const InputDecoration(labelText: 'Endereço de entrega *'),
-                hint: 'Selecione o endereço',
-                createLabel: 'Cadastrar endereço',
-                onCreate: (_) => _novoEndereco(),
-              ),
-              'O endereço não pode ser alterado (o entregador já foi chamado para ele)',
-            ),
-            _travado(
-              TextField(
-                controller: _frete,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                decoration: const InputDecoration(labelText: 'Frete cobrado (R\$)', hintText: '0,00'),
-              ),
-              'O frete não pode ser alterado',
-            ),
-          ], flex: const [
-            3,
-            1
-          ]),
+          if (_appEntrega == null)
+            _linha(context, [campoEndereco, campoFrete], flex: const [3, 1])
+          else
+            campoEndereco,
           if (endereco != null) ...[
             const SizedBox(height: AppSpacing.sm),
             _detalheEndereco(context, endereco),
@@ -1676,6 +1749,32 @@ class _PedidoPageState extends State<PedidoPage> {
           if (_appEntrega != null) ...[
             const SizedBox(height: AppSpacing.sm),
             _travado(_cotacaoApp(context, _appEntrega!), 'O frete não pode ser alterado'),
+            const SizedBox(height: AppSpacing.md),
+            // Na ordem da conta: cotado + margem (+ imposto) = cobrado.
+            _linha(context, [
+              InputDecorator(
+                decoration: InputDecoration(labelText: 'Frete cotado (${_appEntrega!.nome})'),
+                child: Text(
+                  // O valor cotado não fica gravado no pedido: ao reabrir, só cotando de novo.
+                  _freteCotado != null
+                      ? formatPtBrCurrency(_freteCotado!)
+                      : (_entregaServico != null ? 'Cote de novo para ver' : 'Não cotado'),
+                  style: t.bodyLarge?.copyWith(color: _freteCotado == null ? cs.onSurfaceVariant : null),
+                ),
+              ),
+              _travado(
+                TextField(
+                  controller: _freteMargem,
+                  enabled: !_salvando,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')), LengthLimitingTextInputFormatter(5)],
+                  onChanged: (_) => setState(_aplicarFreteCalculado),
+                  decoration: const InputDecoration(labelText: 'Margem de segurança (%)', hintText: '0'),
+                ),
+                'A margem do frete não pode ser alterada',
+              ),
+              campoFrete,
+            ]),
           ],
         ]);
       }
@@ -1701,7 +1800,7 @@ class _PedidoPageState extends State<PedidoPage> {
         ),
         Text(
           !cotado
-              ? 'Estimativa do frete para informar ao cliente.'
+              ? 'Estimativa do frete para informar ao cliente. A margem e o imposto entram no frete cobrado.'
               : 'Frete cotado (${app.servicoLabel(_entregaServico)}). O valor final é cotado de novo ao chamar o entregador.',
           style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
@@ -1725,7 +1824,8 @@ class _PedidoPageState extends State<PedidoPage> {
     );
     if (escolha == null || escolha.total == null || !mounted) return;
     setState(() {
-      _frete.text = formatPtBrMoney(escolha.total!);
+      _freteCotado = escolha.total;
+      _aplicarFreteCalculado();
       _entregaServico = escolha.servico;
       _erro = null;
     });
@@ -2040,8 +2140,9 @@ class _PedidoPageState extends State<PedidoPage> {
 
   /// Taxas e imposto descontados do pedido (mesma regra da tabela de
   /// preços): Balcão = imposto + taxa motoboy + taxa do PIX/cartão;
-  /// Delivery = taxa total do app + imposto. Imposto e motoboy sobre os kits;
-  /// taxa de pagamento e do app sobre o total cobrado. Usado na tela e no PDF.
+  /// Delivery = taxa total do app + imposto. Motoboy sobre os kits; imposto,
+  /// taxa de pagamento e do app sobre o total cobrado (com o frete), como no
+  /// relatório Faturamento. Usado na tela e no PDF.
   List<PedidoPdfDesconto> get _descontosDoPedido {
     final descontos = <PedidoPdfDesconto>[];
     void desconto(String nome, num? pct, {required bool sobreTotal}) {
@@ -2059,7 +2160,7 @@ class _PedidoPageState extends State<PedidoPage> {
       if (forma == KitFormaPagamento.cartao) desconto('Taxa do cartão', _taxaCartaoPct, sobreTotal: true);
       desconto('Taxa motoboy', _taxaMotoboyPct, sobreTotal: false);
     }
-    desconto('Imposto', _impostoPct, sobreTotal: false);
+    desconto('Imposto', _impostoPct, sobreTotal: true);
     return descontos;
   }
 
@@ -2118,7 +2219,7 @@ class _PedidoPageState extends State<PedidoPage> {
     final t = Theme.of(context).textTheme;
     // Descontos considerados no preço dos kits (mesma regra da tabela de
     // preços): Balcão = imposto + taxa motoboy + taxa do PIX/cartão;
-    // Delivery = taxa total do app + imposto. Imposto e motoboy sobre os kits;
+    // Delivery = taxa total do app + imposto. Motoboy sobre os kits; imposto,
     // taxa de pagamento e do app sobre o total cobrado.
     final descontos = [
       for (final d in _descontosDoPedido) (rotulo: '${d.nome} (${_pct(d.pct)})', valor: d.valor),
@@ -2134,6 +2235,31 @@ class _PedidoPageState extends State<PedidoPage> {
           ),
         );
 
+    // Valor em destaque: faixa colorida, texto branco e fonte maior.
+    Widget faixa(String label, num valor, {required Color fundo, required Color borda}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2),
+          decoration: BoxDecoration(
+            color: fundo,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: borda, width: AppStatusColors.totalCalculadoBorderWidth),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: AppStatusColors.onCalculatedValue),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                formatPtBrCurrency(valor),
+                style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: AppStatusColors.onCalculatedValue),
+              ),
+            ],
+          ),
+        );
+
     return _card(
       context,
       icon: Icons.calculate_rounded,
@@ -2141,40 +2267,25 @@ class _PedidoPageState extends State<PedidoPage> {
       children: [
         linha('Kits', formatPtBrCurrency(_totalKits)),
         if (!_isDelivery && PedidoCodigos.usaEndereco(_formaEntrega)) linha('Frete', formatPtBrCurrency(_valorFrete)),
+        if (_freteDetalhe != null) Text(_freteDetalhe!, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
         const SizedBox(height: AppSpacing.sm),
         // Total do pedido em destaque: faixa colorida e fonte maior.
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2),
-          decoration: BoxDecoration(
-            color: AppStatusColors.calculatedValueBackground,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: AppStatusColors.totalCalculadoBorder, width: AppStatusColors.totalCalculadoBorderWidth),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Total do pedido',
-                  style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: AppStatusColors.onCalculatedValue),
-                ),
-              ),
-              Text(
-                formatPtBrCurrency(_total),
-                style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: AppStatusColors.onCalculatedValue),
-              ),
-            ],
-          ),
-        ),
+        faixa('Total do pedido', _total, fundo: AppStatusColors.calculatedValueBackground, borda: AppStatusColors.totalCalculadoBorder),
         if (descontos.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           for (final d in descontos) linha(d.rotulo, '- ${formatPtBrCurrency(d.valor)}', cor: cs.error),
           Divider(height: AppSpacing.sm, thickness: 0.5, color: cs.error.withValues(alpha: 0.35)),
           linha('Total de taxas e imposto', '- ${formatPtBrCurrency(totalDescontos)}', forte: true, cor: cs.error),
-          const Divider(),
-          linha('Valor líquido para preço praticado no catálogo', formatPtBrCurrency(_total - totalDescontos), forte: true),
+          const SizedBox(height: AppSpacing.xs),
+          faixa(
+            'Valor líquido para preço praticado no catálogo',
+            _total - totalDescontos,
+            fundo: AppStatusColors.valorLiquidoBackground,
+            borda: AppStatusColors.valorLiquidoBorder,
+          ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Estimativa com os percentuais do cadastro da empresa, os mesmos usados na tabela de preços dos kits.',
+            'Estimativa com os percentuais do cadastro da empresa, os mesmos usados na tabela de preços dos kits. O imposto incide sobre kits + frete.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
         ],
