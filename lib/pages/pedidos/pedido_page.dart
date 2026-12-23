@@ -187,7 +187,7 @@ class _PedidoPageState extends State<PedidoPage> {
   /// Margem de segurança (%) somada ao frete cotado no app de entrega.
   final _freteMargem = TextEditingController();
 
-  /// Valor cotado no app (null = sem cotação nesta tela) e o texto que o
+  /// Valor cotado no app (`fretecotado`; null = sem cotação) e o texto que o
   /// cálculo pôs em [_frete]: se for diferente, o frete foi digitado à mão.
   num? _freteCotado;
   String? _freteCalculado;
@@ -312,6 +312,8 @@ class _PedidoPageState extends State<PedidoPage> {
         _entregaRapidaId,
         _dataEntrega?.toIso8601String(),
         _frete.text,
+        _freteCotado,
+        _freteMargem.text,
         _codigoExterno.text,
         _nomeClienteApp.text,
         _observacao.text,
@@ -457,6 +459,13 @@ class _PedidoPageState extends State<PedidoPage> {
         _dataEnvio = lerDataHora(pedido['dataenvio']);
         final frete = parsePtBrNumber(pedido['valorfrete']);
         _frete.text = frete == null ? '' : formatPtBrMoney(frete);
+        _freteCotado = parsePtBrNumber(pedido['fretecotado']);
+        final margemGravada = parsePtBrNumber(pedido['fretemargem']);
+        if (margemGravada != null) _freteMargem.text = _numeroCurto(margemGravada);
+        // Só mostra a composição se a conta ainda dá o frete gravado: ele pode
+        // ter sido digitado à mão, ou o imposto da empresa ter mudado depois.
+        final conta = _contaFrete;
+        if (conta != null && formatPtBrMoney(conta.total) == _frete.text) _freteCalculado = _frete.text;
         _codigoExterno.text = pedido['codigoexterno']?.toString() ?? '';
         _codigoExternoSalvo = _codigoExterno.text.trim();
         _nomeClienteApp.text = pedido['nomeclienteapp']?.toString() ?? '';
@@ -966,7 +975,7 @@ class _PedidoPageState extends State<PedidoPage> {
   /// Conta do frete cotado no app: cotação + margem de segurança, com o
   /// imposto e a taxa do PIX/cartão embutidos "por dentro" (dividindo), porque
   /// eles incidem também sobre o acréscimo. Descontados, sobra cotação + margem.
-  /// Null sem cotação nesta tela.
+  /// Null sem cotação.
   ({num cotado, num margemPct, num margem, num taxasPct, num taxas, num total})? get _contaFrete {
     final cotado = _freteCotado;
     if (cotado == null || _appEntrega == null) return null;
@@ -1101,6 +1110,8 @@ class _PedidoPageState extends State<PedidoPage> {
         if (!pagarDepois) 'datarecebimento': null,
         'clienteenderecoid': entregaPropria ? _enderecoId : null,
         'valorfrete': entregaPropria && _frete.text.trim().isNotEmpty ? parsePtBrNumber(_frete.text) : null,
+        'fretecotado': _contaFrete?.cotado,
+        'fretemargem': _contaFrete?.margemPct,
         'empresadeliveryid': _isDelivery ? _empresaDeliveryId : null,
         'entregarapidaid': _entregadorApp ? _entregaRapidaId : null,
         'codigoexterno': comApp && codigo.isNotEmpty ? codigo : null,
@@ -1755,10 +1766,10 @@ class _PedidoPageState extends State<PedidoPage> {
               InputDecorator(
                 decoration: InputDecoration(labelText: 'Frete cotado (${_appEntrega!.nome})'),
                 child: Text(
-                  // O valor cotado não fica gravado no pedido: ao reabrir, só cotando de novo.
+                  // Pedidos de antes de 23/12/2026 não têm o valor cotado gravado.
                   _freteCotado != null
                       ? formatPtBrCurrency(_freteCotado!)
-                      : (_entregaServico != null ? 'Cote de novo para ver' : 'Não cotado'),
+                      : (_entregaServico != null ? 'Não gravado' : 'Não cotado'),
                   style: t.bodyLarge?.copyWith(color: _freteCotado == null ? cs.onSurfaceVariant : null),
                 ),
               ),
