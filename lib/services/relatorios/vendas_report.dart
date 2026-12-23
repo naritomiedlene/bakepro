@@ -19,9 +19,45 @@ enum VendasBaseData {
   final String rotulo;
 }
 
+/// Pedidos que entram no Faturamento, pela situação do pagamento.
+enum VendasPagamento {
+  pagos('Pagos', 'pedidos pagos', 'Não pagos', 'Entram só os pedidos com o pagamento recebido.'),
+  naoPagos('Não pagos', 'pedidos não pagos', 'Pagos',
+      'Entram só os pedidos ainda não pagos: a receber (pagar depois) e aguardando pagamento.'),
+  todos('Todos', 'pedidos pagos e não pagos', 'Fora do filtro',
+      'Entram os pedidos pagos e os não pagos (a receber e aguardando pagamento).');
+
+  const VendasPagamento(this.rotulo, this.descricao, this.rotuloFora, this.nota);
+  final String rotulo;
+  final String descricao;
+
+  /// Nome do grupo com os pedidos que o filtro deixa de fora.
+  final String rotuloFora;
+  final String nota;
+
+  /// "1 pedido pago", "4 pedidos não pagos"...
+  String contar(int n) => n != 1
+      ? '$n $descricao'
+      : switch (this) {
+          pagos => '1 pedido pago',
+          naoPagos => '1 pedido não pago',
+          todos => '1 pedido',
+        };
+
+  bool inclui(VendasPedido p) => switch (this) {
+        pagos => p.quitado,
+        naoPagos => !p.quitado,
+        todos => true,
+      };
+}
+
 /// Período (dias inteiros, inclusive o último) e a data que conta.
 class VendasFiltro {
-  const VendasFiltro({required this.de, required this.ate, required this.base});
+  const VendasFiltro({required this.de, required this.ate, required this.base, this.pagamento});
+
+  /// Null (Doces vendidos): entram os confirmados ([VendasPedido.pago]),
+  /// mesmo os a receber.
+  final VendasPagamento? pagamento;
   final DateTime de;
   final DateTime ate;
   final VendasBaseData base;
@@ -47,6 +83,14 @@ class VendasPedido {
   /// Data usada no filtro (do pedido ou da entrega).
   final DateTime? data;
 
+  /// Data do pedido e data prevista da entrega ou retirada, qualquer que seja
+  /// o filtro (só no relatório de faturamento).
+  DateTime? dataPedido;
+  DateTime? dataEntrega;
+
+  /// O cliente retira na loja.
+  bool retirada = false;
+
   /// Kits + frete cobrado do cliente (só no relatório de faturamento).
   num bruto = 0;
   num frete = 0;
@@ -61,8 +105,19 @@ class VendasPedido {
   /// pago ou sem foto: a conta usa os cadastros de hoje.
   VendasFoto? foto;
 
-  /// Já pago (entra no faturamento).
+  /// Passou de "Aguardando pagamento" (os custos são gravados nessa hora).
+  /// Inclui o pagar depois ainda a receber: ver [quitado].
   bool get pago => VendasReport._statusPagos.contains(status);
+
+  /// Pagar depois, com o pagamento ainda não recebido (só no Faturamento).
+  bool aReceber = false;
+
+  /// Pagamento recebido.
+  bool get quitado => pago && !aReceber;
+
+  /// "Pago" ou "Não pago". Null quando o status já diz (aguardando pagamento
+  /// e cancelado).
+  String? get situacaoPagamento => !pago ? null : (aReceber ? 'Não pago' : 'Pago');
 
   num? get totalDescontos => descontos?.fold<num>(0, (s, d) => s + d.valor);
 
@@ -194,16 +249,17 @@ class VendasCusto {
   /// Detalhe de [embalagens], por itemid.
   final Map<int, VendasCustoItem> itensEmbalagem = {};
 
-  /// Taxa administrativa sobre as embalagens.
+  /// Taxa administrativa sobre as embalagens. Não é custo: já está no preço do
+  /// kit e fica para a empresa, então faz parte do lucro.
   num taxaAdm = 0;
 
   /// Percentuais da taxa administrativa usados (um por empresa).
   final Set<num> percentuaisTaxaAdm = {};
 
-  /// Nome da taxa com o percentual, quando ele é um só.
+  /// "Inclui taxa administrativa", com o percentual quando ele é um só.
   String get rotuloTaxaAdm => percentuaisTaxaAdm.length == 1
-      ? 'Taxa administrativa ${VendasReport.taxa(percentuaisTaxaAdm.single)} (embalagens)'
-      : 'Taxa administrativa (embalagens)';
+      ? 'Inclui taxa administrativa ${VendasReport.taxa(percentuaisTaxaAdm.single)} das embalagens'
+      : 'Inclui taxa administrativa das embalagens';
 
   /// Rateio das despesas fixas e variáveis ativas da empresa.
   num despesas = 0;
@@ -233,8 +289,8 @@ class VendasCusto {
   final Set<String> semRateio = {};
 
   /// O que sai do faturamento líquido para chegar ao lucro. O rateio das
-  /// despesas só entra no lucro líquido.
-  num get total => producao + embalagens + taxaAdm;
+  /// despesas só entra no lucro líquido, e a [taxaAdm] fica no lucro.
+  num get total => producao + embalagens;
 
   void somar(VendasCusto c, num qtd) {
     producao += c.producao * qtd;
@@ -347,18 +403,21 @@ class VendasGrupo {
   }
 }
 
-/// Faturamento do período. Entram os pedidos pagos (aguardando embalar,
-/// aguardando despachar e despachados); os demais são só informados à parte.
+/// Faturamento do período. Entram os pedidos do filtro de pagamento ou, sem
+/// ele, os confirmados; os demais são só informados à parte.
 class FaturamentoDados {
-  FaturamentoDados({required this.comLucro});
+  FaturamentoDados({required this.comLucro, this.pagamento});
+
+  final VendasPagamento? pagamento;
 
   /// Com líquido, custos e lucro (só para administradores). Sem isto, as taxas
   /// nem são consultadas, e a tela e o PDF mostram só o bruto.
   final bool comLucro;
 
   final VendasGrupo total = VendasGrupo('Total');
-  final VendasGrupo aguardandoPagamento = VendasGrupo('Aguardando pagamento');
-  final VendasGrupo cancelados = VendasGrupo('Cancelados');
+
+  /// Os que não entram no total. Cancelados nem aparecem.
+  late final VendasGrupo foraDoTotal = VendasGrupo(pagamento?.rotuloFora ?? 'Aguardando pagamento');
 
   /// Por dia ou, em períodos longos, por mês (em ordem de data).
   List<VendasGrupo> porData = const [];
@@ -370,7 +429,7 @@ class FaturamentoDados {
   bool comFotos = false;
 
   /// Pedidos pagos sem a foto dos custos: usam os cadastros de hoje.
-  int get semFoto => total.lista.where((e) => e.$1.foto == null).length;
+  int get semFoto => total.lista.where((e) => e.$1.pago && e.$1.foto == null).length;
 
   Future<Map<int, VendasCusto>>? _custos;
 
@@ -384,7 +443,7 @@ class FaturamentoDados {
     } else {
       try {
         porKit = await (_custos ??= VendasReport._custoDosKits({
-          for (final (x, _) in [...total.lista, ...aguardandoPagamento.lista])
+          for (final (x, _) in [...total.lista, ...foraDoTotal.lista])
             if (x.foto == null)
               for (final k in x.kits)
                 if (k.kitId != null && x.empresaId != null) k.kitId!: x.empresaId!,
@@ -482,15 +541,15 @@ class DocesVendidosDados {
 
 /// Relatórios de vendas por período: "Faturamento" e "Doces vendidos".
 class VendasReport {
-  static const notaBruto = 'Entram os pedidos já pagos (aguardando embalar, aguardando despachar e despachados). '
-      'Bruto: kits + frete cobrado do cliente.';
+  static const notaBruto = 'Bruto: kits + frete cobrado do cliente. Cancelados não entram.';
   static const notaFaturamento = '$notaBruto Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
       'taxa de PIX ou cartão e, quando há entrega, o motoboy: o valor cobrado pelo app de entrega ou, sem ele, a taxa motoboy '
       'sobre os kits. Imposto, PIX, cartão e motoboy usam as taxas de quando o pedido foi pago. Não desconta os custos.';
   static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. $_notaCalculoLucro '
       'Em pedidos aguardando pagamento, os valores são previstos.';
   static const _notaCalculoLucro = 'Lucro: líquido menos custo de produção '
-      'dos doces, embalagens e taxa administrativa sobre as embalagens. Lucro líquido: lucro menos '
+      'dos doces e das embalagens. A taxa administrativa das embalagens já está no preço do kit e fica para a empresa: '
+      'não é descontada e faz parte do lucro. Lucro líquido: lucro menos '
       'o rateio das despesas fixas e variáveis ativas, pela categoria de cada doce. Custos e despesas são os de quando '
       'o pedido foi pago: mudar os cadastros depois não altera o lucro dele.';
   static const notaSemLiquido = 'Líquido não calculado: falta cadastrar o imposto da empresa (Imposto e taxas da empresa) '
@@ -783,7 +842,7 @@ class VendasReport {
       f,
       empresaId,
       'pedidoid,empresaid,status,tipopedido,formapagamento,formaentrega,valorfrete,taxadelivery,entregavalor,entregastatus,'
-      '${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), '
+      'pagardepois,datarecebimento,datapedido,dataentrega,nomeclienteapp, cliente:clienteid(nome), '
       'pedidokit(kitid,quantidade,precounitario,kit:kitid(nome,classificacao:classificacaokitid(nome))), '
       'empresadelivery:empresadeliveryid(taxadelivery,delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
     );
@@ -794,7 +853,7 @@ class VendasReport {
               if (r['status'] != PedidoCodigos.statusAguardandoPagamento) (r['pedidoid'] as num).toInt(),
           ])
         : null;
-    final d = FaturamentoDados(comLucro: comLucro)
+    final d = FaturamentoDados(comLucro: comLucro, pagamento: f.pagamento)
       ..comFotos = fotos != null
       ..porMes = f.ate.difference(f.de).inDays > 62;
     final datas = <String, VendasGrupo>{};
@@ -817,15 +876,22 @@ class VendasReport {
       final foto = fotos?[(r['pedidoid'] as num).toInt()];
       final pedido = VendasPedido._(r, f.base)
         ..foto = foto
+        ..dataPedido = lerDataHora(r['datapedido'])
+        ..dataEntrega = lerDataHora(r['dataentrega'])
+        ..aReceber = PedidoCodigos.aReceber(r['pagardepois'], r['datarecebimento'], r['status']?.toString())
+        ..retirada = r['formaentrega'] == PedidoCodigos.entregaRetirada
         ..bruto = kits + frete
         ..frete = frete
         ..kits = kitsDoPedido
         ..empresaId = (r['empresaid'] as num?)?.toInt()
         ..descontos = comLucro ? _descontos(r, foto == null ? taxas[(r['empresaid'] as num?)?.toInt()] : foto.taxas, kits, kits + frete) : null;
       final status = pedido.status;
-      if (status == PedidoCodigos.statusAguardandoPagamento) d.aguardandoPagamento.somar(pedido, kits, frete);
-      if (status == PedidoCodigos.statusCancelado) d.cancelados.somar(pedido, kits, frete);
-      if (!_statusPagos.contains(status)) continue;
+      // Cancelado não aparece no relatório.
+      if (!pedido.pago && status != PedidoCodigos.statusAguardandoPagamento) continue;
+      if (!(f.pagamento?.inclui(pedido) ?? pedido.pago)) {
+        d.foraDoTotal.somar(pedido, kits, frete);
+        continue;
+      }
 
       d.total.somar(pedido, kits, frete);
       final data = pedido.data;
@@ -953,7 +1019,8 @@ class VendasReport {
 
   static List<String> _info(VendasFiltro f, String empresa) => [
         'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
-        'Período: ${f.periodoLabel}   |   Pela ${f.base.rotulo.toLowerCase()}',
+        'Período: ${f.periodoLabel}   |   Pela ${f.base.rotulo.toLowerCase()}'
+            '${f.pagamento == null ? '' : '   |   Entram: ${f.pagamento!.descricao}'}',
       ];
 
   static pw.Widget _nota(String s) => pw.Padding(
@@ -985,8 +1052,15 @@ class VendasReport {
     );
   }
 
-  static pw.Widget _vazio() =>
-      pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text('Nenhum pedido pago no período.'));
+  /// Aviso de relatório vazio, conforme o filtro de pagamento.
+  static String textoVazio(VendasPagamento? p) => switch (p) {
+        VendasPagamento.naoPagos => 'Nenhum pedido a receber no período.',
+        VendasPagamento.todos => 'Nenhum pedido no período.',
+        _ => 'Nenhum pedido pago no período.',
+      };
+
+  static pw.Widget _vazio([VendasPagamento? p]) =>
+      pw.Padding(padding: const pw.EdgeInsets.only(top: 24), child: pw.Text(textoVazio(p)));
 
   /// Despesas do mês e, por categoria de doce, a conta do rateio (o mesmo
   /// detalhe que a tela abre no lucro líquido).
@@ -1091,7 +1165,7 @@ class VendasReport {
     final taxasOk = comLucro && dados.taxasPorNome != null;
     final somaTaxas = todasTaxas.values.fold<num>(0, (a, b) => a + b);
     final formulas = <(String, String, String?)>[
-      ('Kits', 'soma de (quantidade x preço) dos kits dos pedidos pagos', formatPtBrCurrency(total.kits)),
+      ('Kits', 'soma de (quantidade x preço) dos kits dos ${dados.pagamento?.descricao ?? 'pedidos'}', formatPtBrCurrency(total.kits)),
       (
         'Bruto',
         'kits + frete cobrado do cliente = ${formatPtBrCurrency(total.kits)} + ${formatPtBrCurrency(total.frete)}',
@@ -1128,8 +1202,7 @@ class VendasReport {
         if (custo != null) ...[
           (
             'Custos',
-            'custo de produção + embalagens + taxa adm. das embalagens = ${formatPtBrCurrency(custo.producao)} + '
-                '${formatPtBrCurrency(custo.embalagens)} + ${formatPtBrCurrency(custo.taxaAdm)}',
+            'custo de produção + embalagens = ${formatPtBrCurrency(custo.producao)} + ${formatPtBrCurrency(custo.embalagens)}',
             formatPtBrCurrency(custo.total),
           ),
           (
@@ -1137,6 +1210,7 @@ class VendasReport {
             'líquido - custos = ${formatPtBrCurrency(liquido!)} - ${formatPtBrCurrency(custo.total)}',
             formatPtBrCurrency(lucro),
           ),
+          if (custo.taxaAdm > 0) (custo.rotuloTaxaAdm, 'não descontada: fica no lucro', formatPtBrCurrency(custo.taxaAdm)),
           (
             rotuloLucro(lucroLiquido!, ' líquido'),
             'lucro - rateio das despesas fixas e variáveis = ${formatPtBrCurrency(lucro)} - ${formatPtBrCurrency(custo.despesas)}',
@@ -1152,7 +1226,7 @@ class VendasReport {
       infoLinhas: _info(filtro, empresa),
       conteudo: [
         if (total.pedidos == 0)
-          _vazio()
+          _vazio(dados.pagamento)
         else ...[
           pw.Text(
             'Bruto: ${formatPtBrCurrency(total.total)}${comLucro ? '   |   Líquido: ${valorOuTraco(total.liquido)}' : ''}',
@@ -1179,8 +1253,8 @@ class VendasReport {
           ...secao(dados.porMes ? 'Por mês' : 'Por dia', dados.porMes ? 'Mês' : 'Dia', dados.porData),
           if (custo != null) ..._rateioPdf(custo),
         ],
-        for (final g in [dados.aguardandoPagamento, dados.cancelados])
-          if (g.pedidos > 0) _nota('${g.rotulo} (fora do total): ${g.pedidos} pedido(s), ${formatPtBrCurrency(g.total)}.'),
+        if (dados.foraDoTotal case final g when g.pedidos > 0)
+          _nota('${g.rotulo} (fora do total): ${g.pedidos} pedido(s), ${formatPtBrCurrency(g.total)}.'),
         if (comLucro && total.liquido == null) _nota(notaSemLiquido),
         if (comLucro && liquido != null && total.pedidos > 0 && custo == null)
           _nota('Não foi possível carregar os custos: o lucro não foi calculado.'),
@@ -1188,6 +1262,7 @@ class VendasReport {
           _nota('Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${custo.semCusto.join(', ')}.'),
         if (custo != null && custo.semRateio.isNotEmpty) _nota(avisoSemRateio(custo)),
         if (avisoSemFoto(dados) case final aviso?) _nota(aviso),
+        if (dados.pagamento case final p?) _nota(p.nota),
         _nota(comLucro ? notaFaturamento : notaBruto),
         if (custo != null) _nota(_notaCalculoLucro),
       ],

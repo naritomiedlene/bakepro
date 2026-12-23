@@ -281,6 +281,11 @@ class AppStatusColors {
 
   /// Verde-jade do botão "Preço de venda" do produto (tom claro no tema escuro).
   static const precoVendaActionDark = Color(0xFF6CC2B4);
+
+  /// Azul do número e cliente do pedido nos relatórios de faturamento: separa
+  /// o pedido dos valores em laranja e dos kits em dourado.
+  static const pedidoRelatorioLight = Color(0xFF0B57D0);
+  static const pedidoRelatorioDark = Color(0xFF4DA3FF);
 }
 
 /// Font size constants

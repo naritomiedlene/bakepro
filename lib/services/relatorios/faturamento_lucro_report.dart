@@ -8,20 +8,19 @@ import 'package:pdf/widgets.dart' as pw;
 
 /// Lucro de um pedido no relatório Faturamento e Lucro.
 ///
-/// Diferente do Faturamento: a taxa administrativa das embalagens NÃO é
+/// Como no Faturamento, a taxa administrativa das embalagens NÃO é
 /// descontada. Ela já está no preço do kit e fica para a empresa, então faz
 /// parte do lucro ([taxaAdm] mostra quanto do lucro veio dela).
 class LucroPedido {
-  LucroPedido(this.pedido, this.custo);
+  LucroPedido(this.pedido, this.custo, {required this.noTotal});
 
   final VendasPedido pedido;
 
-  /// Custos dos kits do pedido. Null: cancelado ou não foi possível calcular.
+  /// Custos dos kits do pedido. Null: não foi possível calcular.
   final VendasCusto? custo;
 
-  /// Entra no total do período: só os pedidos já pagos.
-  bool get noTotal => pedido.pago;
-  bool get cancelado => pedido.status == PedidoCodigos.statusCancelado;
+  /// Entra no total do período, conforme o filtro de pagamento.
+  final bool noTotal;
 
   num get bruto => pedido.bruto;
   num? get taxas => pedido.totalDescontos;
@@ -41,32 +40,37 @@ class LucroPedido {
   }
 }
 
-/// Pedidos do período com o lucro de cada um e o total dos pedidos pagos.
+/// Pedidos do período com o lucro de cada um e o total dos que o filtro
+/// de pagamento inclui.
 class FaturamentoLucroDados {
   FaturamentoLucroDados._(this.faturamento, this.pedidos);
 
   final FaturamentoDados faturamento;
 
-  /// Todos os pedidos do período (pagos, aguardando pagamento e cancelados),
+  /// Todos os pedidos do período (sem os cancelados),
   /// pela data e, no mesmo dia, pelo número.
   final List<LucroPedido> pedidos;
 
   /// Os custos de algum pedido não carregaram.
   bool custoFalhou = false;
 
-  List<LucroPedido> get pagos => [for (final p in pedidos) if (p.noTotal) p];
+  /// Filtro de pagamento usado.
+  VendasPagamento get pagamento => faturamento.pagamento ?? VendasPagamento.todos;
+
+  /// Pedidos que entram no total.
+  List<LucroPedido> get somados => [for (final p in pedidos) if (p.noTotal) p];
 
   num get bruto => faturamento.total.total;
   num get kits => faturamento.total.kits;
   num get frete => faturamento.total.frete;
 
   /// Taxas somadas pelo nome ("Imposto", "Taxa do PIX"...). Null se algum
-  /// pedido pago não pôde ser calculado.
+  /// pedido do total não pôde ser calculado.
   Map<String, num>? get taxasPorNome => faturamento.taxasPorNome;
 
   num? _soma(num? Function(LucroPedido p) valor) {
     num s = 0;
-    for (final p in pagos) {
+    for (final p in somados) {
       final v = valor(p);
       if (v == null) return null;
       s += v;
@@ -83,26 +87,27 @@ class FaturamentoLucroDados {
   num? get lucro => _soma((p) => p.lucro);
   num? get lucroLiquido => _soma((p) => p.lucroLiquido);
 
-  /// Percentuais da taxa administrativa usados nos pedidos pagos.
-  Set<num> get percentuaisTaxaAdm => {for (final p in pagos) ...?p.custo?.percentuaisTaxaAdm};
+  /// Percentuais da taxa administrativa usados nos pedidos do total.
+  Set<num> get percentuaisTaxaAdm => {for (final p in somados) ...?p.custo?.percentuaisTaxaAdm};
 
   String get rotuloTaxaAdm {
     final pcts = percentuaisTaxaAdm;
     return pcts.length == 1 ? 'Taxa administrativa ${VendasReport.taxa(pcts.single)} das embalagens' : 'Taxa administrativa das embalagens';
   }
 
-  /// Kits sem custo no cadastro (pedidos pagos).
-  Set<String> get semCusto => {for (final p in pagos) ...?p.custo?.semCusto};
+  /// Kits sem custo no cadastro (pedidos do total).
+  Set<String> get semCusto => {for (final p in somados) ...?p.custo?.semCusto};
 
-  /// Categorias de doce sem rateio de despesas (pedidos pagos).
-  Set<String> get semRateio => {for (final p in pagos) ...?p.custo?.semRateio};
+  /// Categorias de doce sem rateio de despesas (pedidos do total).
+  Set<String> get semRateio => {for (final p in somados) ...?p.custo?.semRateio};
 
   /// Carrega o faturamento do período (com taxas) e os custos de cada pedido.
   /// Só para administradores.
   static Future<FaturamentoLucroDados> carregar(VendasFiltro filtro, int? empresaId) async {
+    final pagamento = filtro.pagamento ?? VendasPagamento.todos;
     final f = await VendasReport.carregarFaturamento(filtro, empresaId, comLucro: true);
     final todos = [
-      for (final g in [f.total, f.aguardandoPagamento, f.cancelados])
+      for (final g in [f.total, f.foraDoTotal])
         for (final (p, _) in g.lista) p,
     ]..sort((a, b) {
         final da = a.data, db = b.data;
@@ -115,15 +120,13 @@ class FaturamentoLucroDados {
     final linhas = <LucroPedido>[];
     for (final p in todos) {
       VendasCusto? custo;
-      if (p.status != PedidoCodigos.statusCancelado) {
-        try {
-          custo = await f.custoDoPedido(p);
-        } catch (e) {
-          debugPrint('FaturamentoLucro: custos do pedido ${p.id} falharam: $e');
-          falhou = true;
-        }
+      try {
+        custo = await f.custoDoPedido(p);
+      } catch (e) {
+        debugPrint('FaturamentoLucro: custos do pedido ${p.id} falharam: $e');
+        falhou = true;
       }
-      linhas.add(LucroPedido(p, custo));
+      linhas.add(LucroPedido(p, custo, noTotal: pagamento.inclui(p)));
     }
     return FaturamentoLucroDados._(f, linhas)..custoFalhou = falhou;
   }
@@ -136,15 +139,17 @@ class FaturamentoLucroReport {
 
   static const notaTaxaAdm = 'A taxa administrativa das embalagens já está no preço do kit e fica para a empresa: '
       'ela não é descontada e faz parte do lucro. Em cada pedido aparece quanto do lucro veio dela.';
-  static const notaForaDoTotal = 'Entram no total só os pedidos pagos (aguardando embalar, aguardando despachar e despachados). '
-      'Fora do total (em cinza, com *): aguardando pagamento, com valores previstos, e cancelados.';
+  static String notaForaDoTotal(VendasPagamento p) => '${p.nota} '
+      '${p == VendasPagamento.todos ? '' : 'Os demais aparecem em cinza, fora do total. '}Cancelados não aparecem. '
+      'Em pedidos aguardando pagamento, os valores são previstos.';
   static const notaCalculo = 'Taxas: imposto, taxa do app de delivery, taxa do PIX ou do cartão e motoboy (ou o valor cobrado '
       'pelo app de entrega). Lucro: faturamento líquido - custo dos doces - custo das embalagens. Lucro líquido: lucro - '
       'rateio das despesas fixas e variáveis ativas, pela categoria de cada doce. Pedido pago usa os custos e as taxas de '
       'quando foi pago; os demais, os cadastros de hoje.';
 
   /// Status no PDF; fora do total marcado com * (a linha sai em cinza).
-  static String _status(LucroPedido p) => '${PedidoCodigos.statusLabel(p.pedido.status)}${p.noTotal ? '' : ' *'}';
+  static String _status(LucroPedido p) => 
+      '${PedidoCodigos.statusLabel(p.pedido.status)}${p.pedido.situacaoPagamento == null ? '' : ' - ${p.pedido.situacaoPagamento}'}${p.noTotal ? '' : ' *'}';
 
   static String _menos(num? v) => v == null ? '-' : (v == 0 ? formatPtBrCurrency(0) : '- ${formatPtBrCurrency(v)}');
 
@@ -161,7 +166,7 @@ class FaturamentoLucroReport {
     required FaturamentoLucroDados dados,
   }) {
     final pedidos = dados.pedidos;
-    final pagos = dados.pagos;
+    final somados = dados.somados;
     final lucro = dados.lucro;
     final lucroLiquido = dados.lucroLiquido;
     final bruto = dados.bruto;
@@ -191,18 +196,18 @@ class FaturamentoLucroReport {
           p.pedido.cliente.isEmpty ? '-' : p.pedido.cliente,
           _status(p),
           formatPtBrCurrency(p.bruto),
-          p.cancelado ? '-' : _menos(p.taxas),
-          p.cancelado ? '-' : _menos(p.custo?.producao),
-          p.cancelado ? '-' : _menos(p.custo?.embalagens),
-          p.cancelado ? '-' : VendasReport.valorOuTraco(p.lucro),
-          p.cancelado ? '-' : VendasReport.valorOuTraco(p.custo?.taxaAdm),
-          p.cancelado ? '-' : _menos(p.custo?.despesas),
-          p.cancelado ? '-' : VendasReport.valorOuTraco(p.lucroLiquido),
+          _menos(p.taxas),
+          _menos(p.custo?.producao),
+          _menos(p.custo?.embalagens),
+          VendasReport.valorOuTraco(p.lucro),
+          VendasReport.valorOuTraco(p.custo?.taxaAdm),
+          _menos(p.custo?.despesas),
+          VendasReport.valorOuTraco(p.lucroLiquido),
         ],
       [
         '',
         '',
-        pagos.length == 1 ? 'Total: 1 pedido pago' : 'Total: ${pagos.length} pedidos pagos',
+        'Total: ${dados.pagamento.contar(somados.length)}',
         '',
         formatPtBrCurrency(bruto),
         _menos(dados.taxas),
@@ -289,7 +294,7 @@ class FaturamentoLucroReport {
 
     final notas = <String>[
       notaTaxaAdm,
-      notaForaDoTotal,
+      '${notaForaDoTotal(dados.pagamento)}${somados.length == pedidos.length ? '' : ' * = fora do total.'}',
       if (dados.custoFalhou) 'Não foi possível carregar os custos de algum pedido: o lucro dele não foi calculado ("-").',
       if (dados.liquido == null && !dados.custoFalhou) VendasReport.notaSemLiquido,
       if (dados.semCusto.isNotEmpty) 'Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${dados.semCusto.join(', ')}.',
@@ -305,7 +310,8 @@ class FaturamentoLucroReport {
       paisagem: true,
       infoLinhas: [
         'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
-        'Período: ${filtro.periodoLabel}   |   Pela ${filtro.base.rotulo.toLowerCase()}',
+        'Período: ${filtro.periodoLabel}   |   Pela ${filtro.base.rotulo.toLowerCase()}'
+            '   |   Entram: ${dados.pagamento.descricao}',
       ],
       conteudo: [
         if (pedidos.isEmpty)
@@ -324,7 +330,7 @@ class FaturamentoLucroReport {
           ),
           RelatorioPdfBase.tituloGrupo(
             'Pedidos do período',
-            info: '${pedidos.length} pedido(s), ${pagos.length} pago(s) no total',
+            info: '${pedidos.length} pedido(s), ${somados.length} no total',
           ),
           RelatorioPdfBase.tabela(
             headers: headers,
@@ -346,7 +352,7 @@ class FaturamentoLucroReport {
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                RelatorioPdfBase.tituloGrupo('Total do período', info: 'Do faturamento ao lucro (pedidos pagos)'),
+                RelatorioPdfBase.tituloGrupo('Total do período', info: 'Do faturamento ao lucro (${dados.pagamento.descricao})'),
                 pw.SizedBox(
                   width: 520,
                   child: RelatorioPdfBase.tabela(

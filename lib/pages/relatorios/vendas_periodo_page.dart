@@ -35,6 +35,9 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   /// Atalho escolhido; null = datas escolhidas nos botões De/Até.
   _Periodo? _periodo;
   VendasBaseData _base = VendasBaseData.pedido;
+
+  /// Pedidos que entram no total (Doces vendidos não tem o filtro).
+  VendasPagamento _pagamento = VendasPagamento.pagos;
   late DateTime _de;
   late DateTime _ate;
 
@@ -52,13 +55,14 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
   int _consulta = 0;
 
   bool get _ehFaturamento => widget.relatorio == VendasRelatorio.faturamento;
+  bool get _comPagamento => widget.relatorio != VendasRelatorio.doces;
   bool get _ehLucro => widget.relatorio == VendasRelatorio.lucro;
   String get _titulo => switch (widget.relatorio) {
         VendasRelatorio.faturamento => 'Faturamento',
         VendasRelatorio.doces => 'Doces vendidos',
         VendasRelatorio.lucro => FaturamentoLucroReport.titulo,
       };
-  VendasFiltro get _filtro => VendasFiltro(de: _de, ate: _ate, base: _base);
+  VendasFiltro get _filtro => VendasFiltro(de: _de, ate: _ate, base: _base, pagamento: _comPagamento ? _pagamento : null);
 
   @override
   void initState() {
@@ -278,6 +282,23 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           ),
         ],
       ),
+      if (_comPagamento) ...[
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Pagamento:', style: theme.textTheme.bodySmall),
+            for (final p in VendasPagamento.values)
+              ChoiceChip(
+                label: Text(p.rotulo),
+                selected: _pagamento == p,
+                onSelected: (_) => _mudar(() => _pagamento = p),
+              ),
+          ],
+        ),
+      ],
       if (_base == VendasBaseData.entrega)
         Padding(
           padding: const EdgeInsets.only(top: AppSpacing.xs),
@@ -330,7 +351,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         bruto.$1,
         bruto.$2,
         cor: _corBruto(context),
-        formula: 'Kits + frete cobrado do cliente, nos pedidos já pagos.',
+        formula: 'Kits + frete cobrado do cliente, nos ${_pagamento.descricao}.',
         partes: [('Kits', formatPtBrCurrency(total.kits)), ('+ Frete', formatPtBrCurrency(total.frete))],
       ),
       if (d.comLucro) ...[
@@ -345,12 +366,12 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           _rotuloLucro(lucro),
           aposCusto(lucro),
           cor: _corLucro(context, lucro),
-          formula: 'Faturamento líquido - custos dos kits vendidos, pelos cadastros de hoje.',
+          formula: 'Faturamento líquido - custos dos kits vendidos.'
+              '${(custo?.taxaAdm ?? 0) > 0 ? ' ${custo!.rotuloTaxaAdm} (${formatPtBrCurrency(custo.taxaAdm)}), que não é descontada.' : ''}',
           partes: [
             ('Faturamento Líquido', VendasReport.valorOuTraco(liquido)),
             ('- Custo de produção', aposCusto(custo?.producao, menos)),
             ('- Embalagens', aposCusto(custo?.embalagens, menos)),
-            ('- ${custo?.rotuloTaxaAdm ?? 'Taxa administrativa (embalagens)'}', aposCusto(custo?.taxaAdm, menos)),
           ],
         ),
         _CartaoResumo(
@@ -378,10 +399,10 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       _CartaoResumo(
         'Pedidos',
         '${total.pedidos}',
-        formula: 'Quantidade de pedidos já pagos no período: aguardando embalar, aguardando despachar e despachados.',
+        formula: '${_pagamento.nota} Cancelados não entram.',
         partes: [
           for (final (i, e) in _pedidosPorStatus(total).entries.indexed)
-            ('${i == 0 ? '' : '+ '}${PedidoCodigos.statusLabel(e.key)}', '${e.value}'),
+            ('${i == 0 ? '' : '+ '}${e.key}', '${e.value}'),
         ],
       ),
       _CartaoResumo(
@@ -435,10 +456,11 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     ];
   }
 
-  static Map<String?, int> _pedidosPorStatus(VendasGrupo g) {
-    final m = <String?, int>{};
+  static Map<String, int> _pedidosPorStatus(VendasGrupo g) {
+    final m = <String, int>{};
     for (final (p, _) in g.lista) {
-      m[p.status] = (m[p.status] ?? 0) + 1;
+      final rotulo = '${PedidoCodigos.statusLabel(p.status)}${p.aReceber ? ' (não pago)' : ''}';
+      m[rotulo] = (m[rotulo] ?? 0) + 1;
     }
     return m;
   }
@@ -455,12 +477,12 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           faturamento: true,
         );
     final liquido = total.liquido;
-    final aguardando = d.aguardandoPagamento;
+    final aguardando = d.foraDoTotal;
     final custo = _custoPeriodo;
     final lucro = liquido == null || custo == null ? null : liquido - custo.total;
     return [
       if (total.pedidos == 0)
-        const _Vazio()
+        _Vazio(VendasReport.textoVazio(d.pagamento))
       else ...[
         _Resumo(_cartoesFaturamento(d)),
         if (comLucro && liquido == null) const _Nota(VendasReport.notaSemLiquido),
@@ -473,28 +495,20 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         _Secao('Por forma de pagamento', [for (final g in d.porPagamento) linha(g)], onAbrir: _abrirPedido),
         _Secao(d.porMes ? 'Por mês' : 'Por dia', [for (final g in d.porData) linha(g)], onAbrir: _abrirPedido),
       ],
-      if (aguardando.pedidos + d.cancelados.pedidos > 0)
+      if (aguardando.pedidos > 0)
         _Secao('Fora do faturamento', [
-          if (aguardando.pedidos > 0)
-            _Linha(
-              aguardando.rotulo,
-              _pedidos(aguardando.pedidos),
-              formatPtBrCurrency(aguardando.total),
-              comLucro ? _pedidosComLiquido(d, aguardando) : _pedidosDoGrupo(aguardando),
-              liquido: comLucro ? VendasReport.valorOuTraco(aguardando.liquido) : null,
-              faturamento: true,
-            ),
-          if (d.cancelados.pedidos > 0)
-            _Linha(
-              d.cancelados.rotulo,
-              _pedidos(d.cancelados.pedidos),
-              formatPtBrCurrency(d.cancelados.total),
-              _pedidosDoGrupo(d.cancelados),
-              faturamento: true,
-            ),
+          _Linha(
+            aguardando.rotulo,
+            _pedidos(aguardando.pedidos),
+            formatPtBrCurrency(aguardando.total),
+            comLucro ? _pedidosComLiquido(d, aguardando) : _pedidosDoGrupo(aguardando),
+            liquido: comLucro ? VendasReport.valorOuTraco(aguardando.liquido) : null,
+            faturamento: true,
+          ),
         ], onAbrir: _abrirPedido),
       // Nos pagos, o aviso já aparece no alto.
       if (comLucro && liquido != null && aguardando.liquido == null) const _Nota(VendasReport.notaSemLiquido),
+      if (d.pagamento case final p?) _Nota(p.nota),
       _Nota(comLucro ? VendasReport.notaFaturamento : VendasReport.notaBruto),
       if (comLucro && total.pedidos + aguardando.pedidos > 0) const _Nota(VendasReport.notaLucro),
     ];
@@ -532,7 +546,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Total do período (${_pedidos(d.pagos.length)} pago${d.pagos.length == 1 ? '' : 's'})',
+            Text('Total do período (${d.pagamento.contar(d.somados.length)})',
                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
             _conta(context, 'Kits', formatPtBrCurrency(d.kits)),
             _conta(context, '+ Frete cobrado do cliente', formatPtBrCurrency(d.frete)),
@@ -579,7 +593,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       if (d.semRateio.isNotEmpty) _Nota('Lucro líquido maior que o real: sem rateio de despesas na categoria de ${d.semRateio.join(', ')}.'),
       if (VendasReport.avisoSemFoto(d.faturamento) case final aviso?) _Nota(aviso),
       const _Nota(FaturamentoLucroReport.notaTaxaAdm),
-      const _Nota(FaturamentoLucroReport.notaForaDoTotal),
+      _Nota(FaturamentoLucroReport.notaForaDoTotal(d.pagamento)),
       _Nota(FaturamentoLucroReport.notaCalculo),
     ];
   }
@@ -591,7 +605,9 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     final fora = !p.noTotal;
     final status = PedidoCodigos.statusLabel(p.pedido.status);
     final data = p.pedido.data == null ? '' : '${formatarDataBr(p.pedido.data!)} • ';
-    final sufixo = p.cancelado ? ' (fora do total)' : (fora ? ' (previsto, fora do total)' : '');
+    final sufixo = p.pedido.pago
+            ? (fora ? ' (fora do total)' : '')
+            : (fora ? ' (previsto, fora do total)' : ' (previsto)');
     final lucro = p.lucro;
     final cinza = cs.onSurfaceVariant;
     return InkWell(
@@ -609,13 +625,22 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
                 children: [
                   Text(
                     'Nº ${p.pedido.id}${p.pedido.cliente.isEmpty ? '' : ' • ${p.pedido.cliente}'}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: fora ? cinza : AppDestaque.cor(context),
-                    ),
+                    style: theme.textTheme.bodyMedium?.merge(_estiloPedido(context)).copyWith(color: fora ? cinza : null),
                   ),
-                  Text(
-                    '$data$status$sufixo',
+                  Text.rich(
+                    TextSpan(
+                      text: '$data$status',
+                      children: [
+                        if (p.pedido.situacaoPagamento case final situacao?) ...[
+                          const TextSpan(text: ' • '),
+                          TextSpan(
+                            text: situacao,
+                            style: fora ? null : _estiloPagamento(context, p.pedido),
+                          ),
+                        ],
+                        TextSpan(text: sufixo),
+                      ],
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: fora ? cinza : PedidoCodigos.statusColor(context, p.pedido.status),
                       fontStyle: fora ? FontStyle.italic : FontStyle.normal,
@@ -633,23 +658,20 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: fora ? cinza : _corBruto(context),
-                    decoration: p.cancelado ? TextDecoration.lineThrough : null,
                   ),
                 ),
-                if (!p.cancelado) ...[
-                  Text(
-                    '${_rotuloLucro(lucro)} ${VendasReport.valorOuTraco(lucro)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: fora ? cinza : _corLucro(context, lucro),
-                    ),
+                Text(
+                  '${_rotuloLucro(lucro)} ${VendasReport.valorOuTraco(lucro)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: fora ? cinza : _corLucro(context, lucro),
                   ),
-                  if ((p.custo?.taxaAdm ?? 0) > 0)
-                    Text(
-                      'inclui adm. ${formatPtBrCurrency(p.custo!.taxaAdm)}',
-                      style: theme.textTheme.labelSmall?.copyWith(color: fora ? cinza : corAdm),
-                    ),
-                ],
+                ),
+                if ((p.custo?.taxaAdm ?? 0) > 0)
+                  Text(
+                    'inclui adm. ${formatPtBrCurrency(p.custo!.taxaAdm)}',
+                    style: theme.textTheme.labelSmall?.copyWith(color: fora ? cinza : corAdm),
+                  ),
               ],
             ),
           ],
@@ -771,6 +793,15 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
 Color _corKit(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? AppStatusColors.observacaoActionDark : AppStatusColors.observacaoActionLight;
 
+/// Número e cliente do pedido no Faturamento e no Faturamento e Lucro: azul.
+TextStyle _estiloPedido(BuildContext context) => TextStyle(
+      color: Theme.of(context).brightness == Brightness.dark
+          ? AppStatusColors.pedidoRelatorioDark
+          : AppStatusColors.pedidoRelatorioLight,
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+    );
+
 /// Selo azul com a classificação do kit, como na lista de Kits.
 class _SeloClassificacao extends StatelessWidget {
   const _SeloClassificacao(this.nome);
@@ -801,12 +832,13 @@ class _SeloClassificacao extends StatelessWidget {
 }
 
 class _Vazio extends StatelessWidget {
-  const _Vazio();
+  const _Vazio([this.texto = 'Nenhum pedido pago no período.']);
+  final String texto;
 
   @override
-  Widget build(BuildContext context) => const Padding(
+  Widget build(BuildContext context) => Padding(
         padding: AppSpacing.paddingLg,
-        child: Center(child: Text('Nenhum pedido pago no período.', textAlign: TextAlign.center)),
+        child: Center(child: Text(texto, textAlign: TextAlign.center)),
       );
 }
 
@@ -823,6 +855,12 @@ class _Nota extends StatelessWidget {
     );
   }
 }
+
+/// "Pago" em verde, "Não pago" na cor de alerta.
+TextStyle _estiloPagamento(BuildContext context, VendasPedido p) => TextStyle(
+      color: p.quitado ? _corLiquido(context) : Theme.of(context).colorScheme.error,
+      fontWeight: FontWeight.w700,
+    );
 
 /// Faturamento: bruto sempre em laranja e líquido sempre em verde, nos cartões
 /// e nas listas; a cor separa os valores sem precisar de negrito.
@@ -1681,7 +1719,6 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
     return [
       ..._producao(context, c),
       ..._embalagens(context, c),
-      if (c.taxaAdm > 0) _conta(context, c.rotuloTaxaAdm, _menos(c.taxaAdm)),
       _conta(
         context,
         _rotuloLucro(lucro),
@@ -1690,6 +1727,14 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
         total: true,
         cor: _corLucro(context, lucro),
       ),
+      if (c.taxaAdm > 0)
+        _conta(
+          context,
+          c.rotuloTaxaAdm,
+          formatPtBrCurrency(c.taxaAdm),
+          detalhe: 'Não é descontada: fica no lucro.',
+          cor: _corKit(context),
+        ),
       if (lucroLiquido != null) ...[
         _DespesasRateio(c),
         _conta(
@@ -1789,11 +1834,31 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', style: AppDestaque.nomeRegistro(context, theme.textTheme.bodyMedium)),
-                              Text(
-                                [if (p.data != null) formatarDataHoraBr(p.data), PedidoCodigos.statusLabel(p.status)].join(' • '),
+                              Text('Nº ${p.id}${p.cliente.isEmpty ? '' : ' • ${p.cliente}'}', 
+                                  style: AppDestaque.nomeRegistro(context, theme.textTheme.bodyMedium)
+                                      ?.merge(p.dataPedido == null ? null : _estiloPedido(context))),
+                              Text.rich(
+                                TextSpan(
+                                  text: [
+                                    if ((p.dataPedido ?? p.data) case final data?) formatarDataHoraBr(data),
+                                    PedidoCodigos.statusLabel(p.status),
+                                  ].join(' • '),
+                                  children: [
+                                    // Situação do pagamento, só no Faturamento. Em
+                                    // "Aguardando pagamento" o status já diz.
+                                    if (p.situacaoPagamento case final situacao? when p.dataPedido != null) ...[
+                                      const TextSpan(text: ' • '),
+                                      TextSpan(text: situacao, style: _estiloPagamento(context, p)),
+                                    ],
+                                  ],
+                                ),
                                 style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                               ),
+                              if (p.dataEntrega case final prevista?)
+                                Text(
+                                  '${p.retirada ? 'Retirada' : 'Entrega'} prevista: ${formatarDataHoraBr(prevista)}',
+                                  style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                                ),
                             ],
                           ),
                         ),
