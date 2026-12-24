@@ -1035,8 +1035,12 @@ class VendasReport {
             '${f.pagamento == null ? '' : '   |   Entram: ${f.pagamento!.descricao}'}',
       ];
 
+  /// Antes do título de uma tabela: sem espaço para o título, o cabeçalho e
+  /// uma linha, a seção começa na página seguinte.
+  static pw.Widget get _juntoDaTabela => pw.NewPage(freeSpace: 85);
+
   static pw.Widget _nota(String s) => pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 10),
+        padding: const pw.EdgeInsets.only(top: 6),
         child: pw.Text(s, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
       );
 
@@ -1087,6 +1091,7 @@ class VendasReport {
       String soma(bool variavel) =>
           formatPtBrCurrency(despesas.where((d) => d.variavel == variavel).fold<num>(0, (s, d) => s + d.mensal));
       return [
+        _juntoDaTabela,
         RelatorioPdfBase.tituloGrupo(
           'Despesas por mês',
           // As despesas mudaram no período: uma tabela para cada versão.
@@ -1106,6 +1111,7 @@ class VendasReport {
 
     return [
       for (final m in versoes) ...despesasDoMes(m),
+      _juntoDaTabela,
       RelatorioPdfBase.tituloGrupo('Rateio por categoria do produto'),
       RelatorioPdfBase.tabela(
         headers: const ['Categoria', 'Rateio', 'Produção mensal', 'Despesa por doce', 'Doces vendidos', 'Despesa rateada'],
@@ -1117,7 +1123,7 @@ class VendasReport {
           ['Total', '', '', '', qtd(rateios.fold<num>(0, (s, r) => s + r.quantidade)), formatPtBrCurrency(c.despesas)],
         ],
       ),
-      pw.SizedBox(height: 6),
+      pw.SizedBox(height: 3),
       RelatorioPdfBase.quadroFormulas([
         ('Despesa por doce', 'total de despesas por mês x rateio / produção mensal da categoria', null),
         ('Despesa rateada', 'despesa por doce x doces vendidos', null),
@@ -1153,6 +1159,7 @@ class VendasReport {
     final lucroLiquido = custo == null ? null : lucro! - custo.despesas;
     String rotuloLucro(num v, [String sufixo = '']) => '${v < 0 ? 'Prejuízo' : 'Lucro'}$sufixo';
     List<pw.Widget> secao(String titulo, String coluna, List<VendasGrupo> grupos) => [
+          _juntoDaTabela,
           RelatorioPdfBase.tituloGrupo(titulo),
           RelatorioPdfBase.tabela(
             headers: [coluna, 'Pedidos', 'Kits', 'Frete', 'Bruto', if (comLucro) 'Líquido', '%'],
@@ -1192,8 +1199,8 @@ class VendasReport {
       if (comLucro) ...[
         (
           'Taxas',
-          'imposto x bruto; delivery: taxa do app x bruto; balcão: taxa do PIX ou do cartão x bruto e, com entrega, '
-              'taxa motoboy x kits (ou o valor cobrado pelo app de entrega)',
+          'imposto x bruto; delivery: taxa do app x bruto; balcão: PIX ou cartão x bruto e, com entrega, '
+              'motoboy x kits (ou o valor cobrado pelo app)',
           null,
         ),
         if (taxasOk) ...[
@@ -1274,11 +1281,13 @@ class VendasReport {
           _nota('Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${custo.semCusto.join(', ')}.'),
         if (custo != null && custo.semRateio.isNotEmpty) _nota(avisoSemRateio(custo)),
         if (avisoSemFoto(dados) case final aviso?) _nota(aviso),
-        if (dados.pagamento case final p?) _nota(p.nota),
-        // As contas do líquido e do lucro já estão no quadro de fórmulas.
-        _nota(notaBruto),
-        if (comLucro)
-          if (notaOrigemCustos(total.lista.map((e) => e.$1)) case final origem?) _nota(origem),
+        // Num parágrafo só, para caber no fim da página. As contas do líquido e
+        // do lucro já estão no quadro de fórmulas.
+        _nota([
+          if (dados.pagamento case final p?) p.nota,
+          notaBruto,
+          if (comLucro) notaOrigemCustos(total.lista.map((e) => e.$1)) ?? '',
+        ].join(' ')),
       ],
     );
   }
