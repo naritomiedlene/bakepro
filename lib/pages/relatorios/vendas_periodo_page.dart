@@ -533,9 +533,12 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         ], onAbrir: _abrirPedido),
       // Nos pagos, o aviso já aparece no alto.
       if (comLucro && liquido != null && aguardando.liquido == null) const _Nota(VendasReport.notaSemLiquido),
-      if (d.pagamento case final p?) _Nota(p.nota),
+      if (d.pagamento case final p?)
+        _Nota('${p.nota}${aguardando.pedidos == 0 ? '' : ' Os demais ficam em "Fora do faturamento" e não somam no total.'}'),
       _Nota(comLucro ? VendasReport.notaFaturamento : VendasReport.notaBruto),
       if (comLucro && total.pedidos + aguardando.pedidos > 0) const _Nota(VendasReport.notaLucro),
+      if (comLucro)
+        if (VendasReport.notaOrigemCustos([...total.lista, ...aguardando.lista].map((e) => e.$1)) case final origem?) _Nota(origem),
     ];
   }
 
@@ -553,11 +556,49 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
     final taxas = d.taxasPorNome;
     return [
       _Resumo([
-        _CartaoResumo('Faturamento Bruto', formatPtBrCurrency(d.bruto), cor: _corBruto(context)),
-        _CartaoResumo(_rotuloLucro(lucro), VendasReport.valorOuTraco(lucro), cor: _corLucro(context, lucro)),
-        _CartaoResumo(_rotuloLucro(lucroLiquido, liquido: true), VendasReport.valorOuTraco(lucroLiquido),
-            cor: _corLucro(context, lucroLiquido)),
-        _CartaoResumo('Taxa adm. no lucro', VendasReport.valorOuTraco(d.taxaAdm), cor: corAdm),
+        _CartaoResumo(
+          'Faturamento Bruto',
+          formatPtBrCurrency(d.bruto),
+          cor: _corBruto(context),
+          formula: 'Tudo o que foi cobrado dos clientes, antes de taxas e custos: kits + frete, nos ${d.pagamento.descricao}.',
+          partes: [('Kits', formatPtBrCurrency(d.kits)), ('+ Frete', formatPtBrCurrency(d.frete))],
+        ),
+        _CartaoResumo(
+          _rotuloLucro(lucro),
+          VendasReport.valorOuTraco(lucro),
+          cor: _corLucro(context, lucro),
+          formula: 'O que sobra das vendas depois de pagar as taxas e o custo dos doces e das embalagens. '
+              'Ainda não desconta as despesas fixas e variáveis.',
+          partes: [
+            ('Faturamento Bruto', formatPtBrCurrency(d.bruto)),
+            ('- Taxas', menos(d.taxas)),
+            ('- Custo de produção dos doces', menos(d.producao)),
+            ('- Custo das embalagens', menos(d.embalagens)),
+          ],
+        ),
+        _CartaoResumo(
+          _rotuloLucro(lucroLiquido, liquido: true),
+          VendasReport.valorOuTraco(lucroLiquido),
+          cor: _corLucro(context, lucroLiquido),
+          formula: 'O ganho final: o lucro menos a parte das despesas fixas e variáveis ativas que cabe aos doces vendidos, '
+              'pelo rateio da categoria de cada um.',
+          partes: [
+            (_rotuloLucro(lucro), VendasReport.valorOuTraco(lucro)),
+            ('- Rateio das despesas fixas e variáveis', menos(d.despesas)),
+          ],
+        ),
+        _CartaoResumo(
+          'Taxa adm. no lucro',
+          VendasReport.valorOuTraco(d.taxaAdm),
+          cor: corAdm,
+          formula: 'Percentual cobrado do cliente sobre o custo das embalagens, já incluído no preço do kit. '
+              'Não é um gasto: fica para a empresa e já faz parte do lucro, por isso não deve ser somada a ele.',
+          partes: _parcelas([
+            for (final p in d.somados)
+              if ((p.custo?.taxaAdm ?? 0) > 0)
+                ('Pedido nº ${p.pedido.id}${p.pedido.cliente.isEmpty ? '' : ' • ${p.pedido.cliente}'}', p.custo!.taxaAdm),
+          ], 'Demais pedidos'),
+        ),
       ]),
       const SizedBox(height: AppSpacing.sm),
       // Total do período, conta por conta.
@@ -619,7 +660,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
       if (VendasReport.avisoSemFoto(d.faturamento) case final aviso?) _Nota(aviso),
       const _Nota(FaturamentoLucroReport.notaTaxaAdm),
       _Nota(FaturamentoLucroReport.notaForaDoTotal(d.pagamento)),
-      _Nota(FaturamentoLucroReport.notaCalculo),
+      const _Nota(FaturamentoLucroReport.notaCalculo),
+      if (VendasReport.notaOrigemCustos(d.pedidos.map((p) => p.pedido)) case final origem?) _Nota(origem),
     ];
   }
 

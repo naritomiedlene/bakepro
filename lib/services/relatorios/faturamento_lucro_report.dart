@@ -140,12 +140,10 @@ class FaturamentoLucroReport {
   static const notaTaxaAdm = 'A taxa administrativa das embalagens já está no preço do kit e fica para a empresa: '
       'ela não é descontada e faz parte do lucro. Em cada pedido aparece quanto do lucro veio dela.';
   static String notaForaDoTotal(VendasPagamento p) => '${p.nota} '
-      '${p == VendasPagamento.todos ? '' : 'Os demais aparecem em cinza, fora do total. '}Cancelados não aparecem. '
-      'Em pedidos aguardando pagamento, os valores são previstos.';
+      '${p == VendasPagamento.todos ? '' : 'Os demais aparecem em cinza, fora do total. '}Cancelados não aparecem.';
   static const notaCalculo = 'Taxas: imposto, taxa do app de delivery, taxa do PIX ou do cartão e motoboy (ou o valor cobrado '
       'pelo app de entrega). Lucro: faturamento líquido - custo dos doces - custo das embalagens. Lucro líquido: lucro - '
-      'rateio das despesas fixas e variáveis ativas, pela categoria de cada doce. Pedido pago usa os custos e as taxas de '
-      'quando foi pago; os demais, os cadastros de hoje.';
+      'rateio das despesas fixas e variáveis ativas, pela categoria de cada doce.';
 
   /// Status no PDF; fora do total marcado com * (a linha sai em cinza).
   static String _status(LucroPedido p) => 
@@ -302,6 +300,7 @@ class FaturamentoLucroReport {
         'Lucro líquido maior que o real: sem rateio de despesas na categoria de ${dados.semRateio.join(', ')}.',
       if (VendasReport.avisoSemFoto(dados.faturamento) case final aviso?) aviso,
       notaCalculo,
+      if (VendasReport.notaOrigemCustos(dados.pedidos.map((p) => p.pedido)) case final origem?) origem,
     ];
 
     return RelatorioPdfBase.gerarDocumento(

@@ -544,14 +544,26 @@ class VendasReport {
   static const notaBruto = 'Bruto: kits + frete cobrado do cliente. Cancelados não entram.';
   static const notaFaturamento = '$notaBruto Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
       'taxa de PIX ou cartão e, quando há entrega, o motoboy: o valor cobrado pelo app de entrega ou, sem ele, a taxa motoboy '
-      'sobre os kits. Imposto, PIX, cartão e motoboy usam as taxas de quando o pedido foi pago. Não desconta os custos.';
-  static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. $_notaCalculoLucro '
-      'Em pedidos aguardando pagamento, os valores são previstos.';
+      'sobre os kits. Não desconta os custos.';
+  static const notaLucro = 'Toque em um pedido para ver os kits, os descontos e os custos. $_notaCalculoLucro';
   static const _notaCalculoLucro = 'Lucro: líquido menos custo de produção '
       'dos doces e das embalagens. A taxa administrativa das embalagens já está no preço do kit e fica para a empresa: '
       'não é descontada e faz parte do lucro. Lucro líquido: lucro menos '
-      'o rateio das despesas fixas e variáveis ativas, pela categoria de cada doce. Custos e despesas são os de quando '
-      'o pedido foi pago: mudar os cadastros depois não altera o lucro dele.';
+      'o rateio das despesas fixas e variáveis ativas, pela categoria de cada doce.';
+
+  /// De quando são os custos e as taxas dos [pedidos] mostrados: gravados na
+  /// liberação do pedido ou, antes dela, previstos. Null = nenhum pedido.
+  static String? notaOrigemCustos(Iterable<VendasPedido> pedidos) {
+    final partes = [
+      if (pedidos.any((p) => p.pago))
+        'Pedidos que já saíram de "Aguardando pagamento" usam os custos, as despesas e as taxas gravados naquele momento: '
+            'mudar os cadastros depois não altera o lucro deles.',
+      if (pedidos.any((p) => !p.pago))
+        'Pedidos em "Aguardando pagamento" têm valores previstos, pelos cadastros de hoje: '
+            'os custos e as taxas só são gravados quando o pedido é liberado.',
+    ];
+    return partes.isEmpty ? null : partes.join(' ');
+  }
   static const notaSemLiquido = 'Líquido não calculado: falta cadastrar o imposto da empresa (Imposto e taxas da empresa) '
       'ou a taxa do app de delivery.';
   static const notaDoces = 'Entram os pedidos já pagos. Doces = kits vendidos × produtos de cada kit, '
@@ -1265,6 +1277,8 @@ class VendasReport {
         if (dados.pagamento case final p?) _nota(p.nota),
         _nota(comLucro ? notaFaturamento : notaBruto),
         if (custo != null) _nota(_notaCalculoLucro),
+        if (comLucro)
+          if (notaOrigemCustos(total.lista.map((e) => e.$1)) case final origem?) _nota(origem),
       ],
     );
   }
