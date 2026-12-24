@@ -290,18 +290,25 @@ class FaturamentoLucroReport {
       );
     }
 
+    // Ao lado do total do período, para não abrir uma página só com elas.
     final notas = <String>[
       notaTaxaAdm,
       '${notaForaDoTotal(dados.pagamento)}${somados.length == pedidos.length ? '' : ' * = fora do total.'}',
+      notaCalculo,
+      if (VendasReport.notaOrigemCustos(dados.pedidos.map((p) => p.pedido)) case final origem?) origem,
+    ];
+    final avisos = <String>[
       if (dados.custoFalhou) 'Não foi possível carregar os custos de algum pedido: o lucro dele não foi calculado ("-").',
       if (dados.liquido == null && !dados.custoFalhou) VendasReport.notaSemLiquido,
       if (dados.semCusto.isNotEmpty) 'Custo incompleto, o lucro real é menor. Sem custo no cadastro: ${dados.semCusto.join(', ')}.',
       if (dados.semRateio.isNotEmpty)
         'Lucro líquido maior que o real: sem rateio de despesas na categoria de ${dados.semRateio.join(', ')}.',
       if (VendasReport.avisoSemFoto(dados.faturamento) case final aviso?) aviso,
-      notaCalculo,
-      if (VendasReport.notaOrigemCustos(dados.pedidos.map((p) => p.pedido)) case final origem?) origem,
     ];
+    pw.Widget nota(String n) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 6),
+          child: pw.Text(n, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+        );
 
     return RelatorioPdfBase.gerarDocumento(
       format: format,
@@ -352,24 +359,32 @@ class FaturamentoLucroReport {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 RelatorioPdfBase.tituloGrupo('Total do período', info: 'Do faturamento ao lucro (${dados.pagamento.descricao})'),
-                pw.SizedBox(
-                  width: 520,
-                  child: RelatorioPdfBase.tabela(
-              headers: const ['Conta', 'Valor', '% do faturamento'],
-              data: [for (final (_, conta, valor, p) in demo) [conta, valor, p]],
-              larguras: const {0: pw.FlexColumnWidth(3.2), 1: pw.FlexColumnWidth(1.1), 2: pw.FlexColumnWidth(0.9)},
-              celula: celulaDemo,
-            ),
+                pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.SizedBox(
+                      width: 520,
+                      child: RelatorioPdfBase.tabela(
+                        headers: const ['Conta', 'Valor', '% do faturamento'],
+                        data: [for (final (_, conta, valor, p) in demo) [conta, valor, p]],
+                        larguras: const {0: pw.FlexColumnWidth(3.2), 1: pw.FlexColumnWidth(1.1), 2: pw.FlexColumnWidth(0.9)},
+                        celula: celulaDemo,
+                      ),
+                    ),
+                    pw.SizedBox(width: 16),
+                    pw.Expanded(
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [for (final n in notas) nota(n)],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
         ],
-        for (final n in notas)
-          pw.Padding(
-            padding: const pw.EdgeInsets.only(top: 6),
-            child: pw.Text(n, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
-          ),
+        for (final n in avisos) nota(n),
       ],
     );
   }

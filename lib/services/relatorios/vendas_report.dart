@@ -1275,8 +1275,8 @@ class VendasReport {
         if (custo != null && custo.semRateio.isNotEmpty) _nota(avisoSemRateio(custo)),
         if (avisoSemFoto(dados) case final aviso?) _nota(aviso),
         if (dados.pagamento case final p?) _nota(p.nota),
-        _nota(comLucro ? notaFaturamento : notaBruto),
-        if (custo != null) _nota(_notaCalculoLucro),
+        // As contas do líquido e do lucro já estão no quadro de fórmulas.
+        _nota(notaBruto),
         if (comLucro)
           if (notaOrigemCustos(total.lista.map((e) => e.$1)) case final origem?) _nota(origem),
       ],
