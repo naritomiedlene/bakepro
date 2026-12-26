@@ -69,7 +69,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
       final session = context.read<AppSessionController>();
       final empresaId = session.empresaId;
       final filters = <String, dynamic>{};
-      if (empresaId != null && !session.isSuperAdmin) {
+      if (empresaId != null && !session.todasEmpresas) {
         filters['empresaid'] = empresaId;
       }
 
@@ -263,7 +263,7 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
           children: [
             LayoutBuilder(builder: (context, constraints) {
               final titulo = [
-                IconButton(onPressed: () => context.go('/'), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar para Home'),
+                IconButton(onPressed: () => context.canPop() ? context.pop() : context.go(context.read<AppSessionController>().rotaDoMenu('compra')), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar para o menu'),
                 const SizedBox(width: AppSpacing.sm),
               ];
               final textoTitulo = Text('Compras', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall));

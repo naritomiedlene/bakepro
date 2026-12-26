@@ -394,7 +394,16 @@ class Cadastros {
         // Não é coluna da tabela: a senha vai para o Supabase Auth (Edge Function
         // usuarios-admin). Obrigatória no cadastro; na edição, preencher = alterar.
         CadastroField(column: 'senha', label: 'Senha', type: CadastroFieldType.text, required: true, maxLength: 72),
+        // Só enquanto o banco não tem perfil de acesso (sql/controle_acesso.sql);
+        // depois o tipo é definido pelo perfil (gatilho) e o campo não aparece.
         CadastroField(column: 'tipousuario', label: 'Tipo de usuário', type: CadastroFieldType.text, required: true),
+        CadastroField(
+          column: 'perfilid',
+          label: 'Perfil de acesso',
+          type: CadastroFieldType.number,
+          required: true,
+          fk: CadastroForeignKey(table: 'perfil', idColumn: 'perfilid', labelColumn: 'nome', scopedByEmpresa: true),
+        ),
         CadastroField(column: 'status', label: 'Status (A/I)', type: CadastroFieldType.text, required: true),
       ],
     ),

@@ -1473,22 +1473,22 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       // IMPORTANT: Administrador (tipoUsuario = 'A') must be able to view records
       // across companies, so we skip this auto-filter for admins.
       // Only Super Admin (tipo 'A') can view cross-company data.
-      if (widget.definition.scopedByEmpresa && empresaId != null && !session.isSuperAdmin) {
+      if (widget.definition.scopedByEmpresa && empresaId != null && !session.todasEmpresas) {
         filters['empresaid'] = empresaId;
       }
       // Empresa: por padrão, usuários não-admin só podem ver a própria empresa.
       // Admin pode visualizar todas.
-      if (widget.definition.keyName == 'empresa' && empresaId != null && !session.isSuperAdmin) {
+      if (widget.definition.keyName == 'empresa' && empresaId != null && !session.todasEmpresas) {
         filters['empresaid'] = empresaId;
       }
 
       // Usuário: admin da empresa (E) pode gerenciar somente usuários da própria empresa.
-      if (widget.definition.keyName == 'usuario' && empresaId != null && !session.isSuperAdmin) {
+      if (widget.definition.keyName == 'usuario' && empresaId != null && !session.todasEmpresas) {
         filters['empresaid'] = empresaId;
       }
 
       // Delivery da Empresa: usuário tipo E deve ver somente a empresa logada.
-      if (widget.definition.keyName == 'empresadelivery' && empresaId != null && !session.isSuperAdmin) {
+      if (widget.definition.keyName == 'empresadelivery' && empresaId != null && !session.todasEmpresas) {
         filters['empresaid'] = empresaId;
       }
 
@@ -1499,7 +1499,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
       // Imposto e taxas da empresa: usuário tipo E deve ver somente a empresa logada.
       // Sem empresa identificada, filtra por um id inexistente (não mostra nada) em vez de mostrar todas.
-      if (widget.definition.keyName == 'empresataxas' && !session.isSuperAdmin) {
+      if (widget.definition.keyName == 'empresataxas' && !session.todasEmpresas) {
         filters['empresaid'] = empresaId ?? -1;
       }
 
@@ -1556,6 +1556,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       } else if (widget.definition.keyName == 'empresataxas') {
         // Imposto e taxas: exibir o nome da empresa em vez do id.
         select = '*, empresa:empresaid(nomefantasia)';
+      } else if (widget.definition.keyName == 'usuario' && session.controlePerfilAtivo) {
+        select = '*, perfil:perfilid(nome)';
       } else if (shouldEmbedEmpresaDeliveryLabels) {
         // EmpresaDelivery: embed Empresa + Delivery so the list shows names (not IDs).
         // Note: uses explicit aliases to keep payload small.
@@ -1577,7 +1579,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       // Extra safety (multi-empresa): when listing Ingredientes/Materiais, scope by
       // the empresa that owns the linked Receita. Without this, a receitaid from
       // another company could leak into the list/total.
-      if ((widget.definition.keyName == 'ingrediente' || widget.definition.keyName == 'material') && empresaId != null && !session.isSuperAdmin) {
+      if ((widget.definition.keyName == 'ingrediente' || widget.definition.keyName == 'material') && empresaId != null && !session.todasEmpresas) {
         // Works together with the `receita:receitaid(empresaid)` embed in the select.
         filters['receita.empresaid'] = empresaId;
       }
@@ -4484,7 +4486,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     ? 'Menu de Compras'
                       : (_backLocation == '/cadastros-operacional/receita'
                           ? 'Lista de Receitas'
-                          : (_backLocation == '/cadastros-operacional' ? 'Menu de Cadastros operacionais' : 'Menu de Cadastros básicos')),
+                          : 'Voltar para o menu'),
                 onPressed: () {
                   // Prefer pop to preserve state and let RouteObserver notify the
                   // previous screen (so lists refresh reliably). Fallback to go()
@@ -6720,7 +6722,7 @@ class _RowCard extends StatelessWidget {
         : null;
 
     final usuarioEmail = isUsuario ? row['email']?.toString().trim() : null;
-    final usuarioTipo = isUsuario ? _tipoUsuarioLabel(row['tipousuario']?.toString()) : null;
+    final usuarioTipo = isUsuario ? _relatedNome(row['perfil']) ?? _tipoUsuarioLabel(row['tipousuario']?.toString()) : null;
 
     final titleText = _titleText(definition, row);
     final subtitleText = _subtitleText(definition, row);
@@ -7427,7 +7429,7 @@ class _RowCard extends StatelessWidget {
 
     if (def.keyName == 'usuario') {
       final email = row['email']?.toString().trim();
-      final tipo = _tipoUsuarioLabel(row['tipousuario']?.toString());
+      final tipo = _relatedNome(row['perfil']) ?? _tipoUsuarioLabel(row['tipousuario']?.toString());
       final parts = <String>[];
       if (email != null && email.isNotEmpty) parts.add(email);
       if (tipo != null && tipo.isNotEmpty) parts.add(tipo);

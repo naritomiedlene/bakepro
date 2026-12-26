@@ -12,7 +12,7 @@ class ItemService {
     try {
       final empresaId = session.empresaId;
       final filters = <String, dynamic>{'tipoitemid': tipoItemId};
-      if (empresaId != null && !session.isSuperAdmin) filters['empresaid'] = empresaId;
+      if (empresaId != null && !session.todasEmpresas) filters['empresaid'] = empresaId;
 
       final rows = await SupabaseService.select(
         'item',

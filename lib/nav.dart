@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:bakepro/components/filtro_empresa.dart';
+import 'package:bakepro/pages/acesso/funcao_menu_page.dart';
+import 'package:bakepro/pages/acesso/menu_funcoes_page.dart';
+import 'package:bakepro/pages/acesso/perfil_list_page.dart';
+import 'package:bakepro/pages/acesso/perfil_page.dart';
+import 'package:bakepro/services/acesso/funcoes_app.dart';
 import 'package:bakepro/pages/home_page.dart';
 import 'package:bakepro/pages/auth/login_page.dart';
 import 'package:bakepro/pages/auth/force_password_change_page.dart';
@@ -7,7 +13,6 @@ import 'package:bakepro/pages/shell/app_shell.dart';
 import 'package:bakepro/pages/placeholder/placeholder_page.dart';
 import 'package:bakepro/pages/relatorios/composicao_kits_page.dart';
 import 'package:bakepro/pages/relatorios/custo_preco_produto_page.dart';
-import 'package:bakepro/pages/relatorios/relatorios_page.dart';
 import 'package:bakepro/pages/relatorios/vendas_periodo_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_router_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
@@ -23,7 +28,6 @@ import 'package:bakepro/pages/compras/compra/compra_cascade_page.dart';
 import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/pages/listas/itens/item_edit_page.dart';
 import 'package:bakepro/pages/listas/itens/itens_table_page.dart';
-import 'package:bakepro/pages/listas/listas_page.dart';
 import 'package:bakepro/pages/listas/precificacao/precificacao_produtos_page.dart';
 import 'package:bakepro/pages/listas/precificacao/preco_venda_produto_page.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -58,6 +62,9 @@ class AppRouter {
         return forcing ? null : AppRoutes.forcePasswordChange;
       }
       if (loggingIn || forcing) return AppRoutes.home;
+      // Perfil de acesso: endereço de função não liberada (link direto, histórico).
+      final chaves = FuncoesApp.chavesDaRota(state.uri.path);
+      if (chaves != null && !chaves.any(session.podeAcessar)) return AppRoutes.semAcesso;
       return null;
     },
     routes: [
@@ -78,6 +85,20 @@ class AppRouter {
             path: AppRoutes.home,
             name: 'home',
             pageBuilder: (context, state) => const NoTransitionPage(child: HomePage()),
+          ),
+          GoRoute(
+            path: AppRoutes.semAcesso,
+            name: 'semAcesso',
+            pageBuilder: (context, state) => const NoTransitionPage(child: SemAcessoPage()),
+          ),
+          // Submenu: funções do menu (Controle de Acesso, Operacional).
+          GoRoute(
+            path: '/menu/:chave',
+            name: 'menuFuncoes',
+            pageBuilder: (context, state) {
+              final chave = state.pathParameters['chave'] ?? '';
+              return NoTransitionPage(child: MenuFuncoesPage(key: ValueKey('menu-$chave'), chave: chave));
+            },
           ),
           GoRoute(
             path: AppRoutes.cadastros,
@@ -142,6 +163,40 @@ class AppRouter {
                   return NoTransitionPage(child: KitCascadePage(kitId: id));
                 },
               ),
+              // Perfil de acesso ("novo" = inclusão).
+              GoRoute(
+                path: 'perfil',
+                name: 'perfil',
+                pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(child: PerfilListPage())),
+              ),
+              GoRoute(
+                path: 'perfil/:id',
+                name: 'perfilEdit',
+                pageBuilder: (context, state) {
+                  final raw = state.pathParameters['id'] ?? '';
+                  return NoTransitionPage(child: PerfilPage(key: ValueKey('perfil-$raw'), perfilId: int.tryParse(raw)));
+                },
+              ),
+              // Funções de cada perfil: escolhe o perfil e marca.
+              GoRoute(
+                path: 'perfilfuncao',
+                name: 'perfilFuncao',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: FiltroEmpresa(child: PerfilListPage(key: ValueKey('perfilfuncao'), funcoes: true))),
+              ),
+              GoRoute(
+                path: 'perfilfuncao/:id',
+                name: 'perfilFuncaoEdit',
+                pageBuilder: (context, state) {
+                  final raw = state.pathParameters['id'] ?? '';
+                  return NoTransitionPage(child: PerfilPage(key: ValueKey('perfilfuncao-$raw'), perfilId: int.tryParse(raw), funcoes: true));
+                },
+              ),
+              GoRoute(
+                path: 'funcao',
+                name: 'funcao',
+                pageBuilder: (context, state) => const NoTransitionPage(child: FuncaoMenuPage()),
+              ),
               // Cliente (dados + endereços). "novo" = inclusão.
               GoRoute(
                 path: 'cliente/:id',
@@ -176,7 +231,7 @@ class AppRouter {
           GoRoute(
             path: AppRoutes.cadastrosOperacional,
             name: 'cadastrosOperacional',
-            pageBuilder: (context, state) => const NoTransitionPage(child: CadastroOperacionalIndexPage()),
+            pageBuilder: (context, state) => const NoTransitionPage(child: MenuFuncoesPage(chave: 'cadastros')),
             routes: [
               // Important: keep operational cadastros under this route so the
               // system back button returns to the operational index instead of
@@ -184,7 +239,7 @@ class AppRouter {
               GoRoute(
                 path: 'configuracoes',
                 name: 'configuracoes',
-                pageBuilder: (context, state) => const NoTransitionPage(child: ConfiguracoesPage()),
+                pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: ConfiguracoesPage())),
               ),
               GoRoute(
                 path: ':entity',
@@ -207,7 +262,7 @@ class AppRouter {
           GoRoute(
             path: AppRoutes.compras,
             name: 'compras',
-            pageBuilder: (context, state) => const NoTransitionPage(child: ComprasRouterPage()),
+            pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(child: ComprasRouterPage())),
             routes: [
               GoRoute(
                 path: 'compra/:id',
@@ -231,7 +286,7 @@ class AppRouter {
                 name: 'comprasEntity',
                 pageBuilder: (context, state) {
                   final entity = state.pathParameters['entity'] ?? '';
-                  return NoTransitionPage(child: ComprasRouterPage(entity: entity));
+                  return NoTransitionPage(child: FiltroEmpresa(child: ComprasRouterPage(entity: entity)));
                 },
               ),
             ],
@@ -253,7 +308,7 @@ class AppRouter {
           GoRoute(
             path: AppRoutes.pedidos,
             name: 'pedidos',
-            pageBuilder: (context, state) => const NoTransitionPage(child: PedidoListPage()),
+            pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(child: PedidoListPage())),
             routes: [
               // Pedido (novo ou edição). "novo" = inclusão.
               GoRoute(
@@ -279,53 +334,53 @@ class AppRouter {
           GoRoute(
             path: AppRoutes.relatorios,
             name: 'relatorios',
-            pageBuilder: (context, state) => const NoTransitionPage(child: RelatoriosPage()),
+            pageBuilder: (context, state) => const NoTransitionPage(child: MenuFuncoesPage(chave: 'relatorios')),
             routes: [
               GoRoute(
                 path: 'composicao-kits',
                 name: 'relatorio_composicao_kits',
-                pageBuilder: (context, state) => const NoTransitionPage(child: ComposicaoKitsPage()),
+                pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: ComposicaoKitsPage())),
               ),
               GoRoute(
                 path: 'faturamento',
                 name: 'relatorio_faturamento',
                 pageBuilder: (context, state) =>
-                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('faturamento'), relatorio: VendasRelatorio.faturamento)),
+                    const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: VendasPeriodoPage(key: ValueKey('faturamento'), relatorio: VendasRelatorio.faturamento))),
               ),
               GoRoute(
                 path: 'faturamento-lucro',
                 name: 'relatorio_faturamento_lucro',
                 pageBuilder: (context, state) =>
-                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('lucro'), relatorio: VendasRelatorio.lucro)),
+                    const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: VendasPeriodoPage(key: ValueKey('lucro'), relatorio: VendasRelatorio.lucro))),
               ),
               GoRoute(
                 path: 'variacao-frete',
                 name: 'relatorio_variacao_frete',
                 pageBuilder: (context, state) =>
-                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('frete'), relatorio: VendasRelatorio.frete)),
+                    const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: VendasPeriodoPage(key: ValueKey('frete'), relatorio: VendasRelatorio.frete))),
               ),
               GoRoute(
                 path: 'custo-preco-produtos',
                 name: 'relatorio_custo_preco_produtos',
-                pageBuilder: (context, state) => const NoTransitionPage(child: CustoPrecoProdutoPage()),
+                pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: CustoPrecoProdutoPage())),
               ),
               GoRoute(
                 path: 'doces-vendidos',
                 name: 'relatorio_doces_vendidos',
                 pageBuilder: (context, state) =>
-                    const NoTransitionPage(child: VendasPeriodoPage(key: ValueKey('doces'), relatorio: VendasRelatorio.doces)),
+                    const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: VendasPeriodoPage(key: ValueKey('doces'), relatorio: VendasRelatorio.doces))),
               ),
             ],
           ),
           GoRoute(
             path: AppRoutes.listas,
             name: 'listas',
-            pageBuilder: (context, state) => const NoTransitionPage(child: ListasPage()),
+            pageBuilder: (context, state) => const NoTransitionPage(child: MenuFuncoesPage(chave: 'operacional')),
             routes: [
               GoRoute(
                 path: 'itens',
                 name: 'listas_itens',
-                pageBuilder: (context, state) => const NoTransitionPage(child: ItensTablePage()),
+                pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(child: ItensTablePage())),
                 routes: [
                   GoRoute(
                     path: ':id',
@@ -344,7 +399,7 @@ class AppRouter {
               GoRoute(
                 path: 'precificacao-produtos',
                 name: 'listas_precificacao_produtos',
-                pageBuilder: (context, state) => const NoTransitionPage(child: PrecificacaoProdutosPage()),
+                pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: PrecificacaoProdutosPage())),
                 routes: [
                   GoRoute(
                     path: ':id/preco-venda',
@@ -394,6 +449,8 @@ class AppRoutes {
   static const String home = '/';
   static const String login = '/login';
   static const String forcePasswordChange = '/force-password-change';
+
+  static const String semAcesso = '/sem-acesso';
 
   static const String cadastros = '/cadastros';
   static const String cadastrosOperacional = '/cadastros-operacional';

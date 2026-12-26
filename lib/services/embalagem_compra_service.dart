@@ -33,7 +33,7 @@ class EmbalagemCompraService {
     try {
       var query = SupabaseConfig.client.from('embalagemcompra').select(select);
       final empresaId = session.empresaId;
-      if (empresaId != null && !session.isSuperAdmin) query = query.eq('item.empresaid', empresaId);
+      if (empresaId != null && !session.todasEmpresas) query = query.eq('item.empresaid', empresaId);
       final rows = List<Map<String, dynamic>>.from(await query.limit(5000));
       final lista = rows.where((r) {
         final id = (r['embalagemcompraid'] as num?)?.toInt();

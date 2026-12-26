@@ -1,5 +1,6 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 class PlaceholderPage extends StatelessWidget {
   const PlaceholderPage({super.key, required this.title});
@@ -28,6 +29,8 @@ class PlaceholderPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
+                        if (context.canPop())
+                          IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Voltar para o menu'),
                         Icon(Icons.construction_rounded, color: cs.primary),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(

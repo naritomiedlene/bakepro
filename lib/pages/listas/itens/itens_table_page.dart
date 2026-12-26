@@ -73,7 +73,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
     final session = context.watch<AppSessionController>();
 
     final empresaId = session.empresaId;
-    final isAdmin = session.isSuperAdmin;
+    final isAdmin = session.todasEmpresas;
 
     final shouldReload = !_requestedLoadAfterProfile || _lastEmpresaId != empresaId || _lastIsAdmin != isAdmin;
     _lastEmpresaId = empresaId;
@@ -103,7 +103,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
       final empresaId = session.empresaId;
 
       final filters = <String, dynamic>{};
-      if (!session.isSuperAdmin) {
+      if (!session.todasEmpresas) {
         if (empresaId == null) {
           // We can't safely show company data without empresaId.
           debugPrint('ItensTablePage: empresaId is null (user not admin). Waiting for profile to load.');
@@ -116,7 +116,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
         filters['empresaid'] = empresaId;
       }
 
-      debugPrint('ItensTablePage: loading items with empresaId=$empresaId isSuperAdmin=${session.isSuperAdmin} filters=$filters');
+      debugPrint('ItensTablePage: loading items with empresaId=$empresaId isSuperAdmin=${session.todasEmpresas} filters=$filters');
 
       // Include FK labels (when relationships exist in Supabase) so we can show
       // friendly columns for Tipo de Item / Marca / Unidade.
@@ -241,14 +241,14 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
           labelColumn: 'nome',
           ids: missingMarcaIds,
           // Marca is scoped by empresa in this project.
-          extraEqFilters: (!session.isSuperAdmin && empresaId != null) ? {'empresaid': empresaId} : const {},
+          extraEqFilters: (!session.todasEmpresas && empresaId != null) ? {'empresaid': empresaId} : const {},
         );
         // TipoItem is not scoped by empresa in the data model, but some setups
         // may have RLS policies that require empresaid. We'll try without extra
         // filters first, then fall back to empresaid if the first lookup yields
         // nothing.
         var tipoMap = await _fetchLabelMap(table: 'tipoitem', idColumn: 'tipoitemid', labelColumn: 'nome', ids: missingTipoIds);
-        if (tipoMap.isEmpty && !session.isSuperAdmin && empresaId != null) {
+        if (tipoMap.isEmpty && !session.todasEmpresas && empresaId != null) {
           final tipoMapEmpresa = await _fetchLabelMap(
             table: 'tipoitem',
             idColumn: 'tipoitemid',
@@ -422,7 +422,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
         ? const Center(child: CircularProgressIndicator())
         : _error != null
         ? _ErrorState(message: _error!, onRetry: _load)
-        : (!session.isSuperAdmin && session.empresaId == null)
+        : (!session.todasEmpresas && session.empresaId == null)
         ? _MissingEmpresaState(onRetry: () async {
             await session.reloadProfile();
             if (!mounted) return;

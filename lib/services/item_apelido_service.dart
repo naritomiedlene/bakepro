@@ -39,7 +39,7 @@ class ItemApelidoService {
     try {
       var query = SupabaseConfig.client.from('item').select('itemid, nome, apelidos:itemapelido(apelido)');
       final empresaId = session.empresaId;
-      if (empresaId != null && !session.isSuperAdmin) query = query.eq('empresaid', empresaId);
+      if (empresaId != null && !session.todasEmpresas) query = query.eq('empresaid', empresaId);
       final rows = List<Map<String, dynamic>>.from(await query.limit(5000));
       final achados = <({String nome, String? apelido})>[];
       for (final r in rows) {

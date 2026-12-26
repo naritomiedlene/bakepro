@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
+import 'package:provider/provider.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -54,7 +56,9 @@ class HomePage extends StatelessWidget {
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(
                                 child: Text(
-                                  'Use o menu para acessar Cadastros e as outras áreas.',
+                                  context.watch<AppSessionController>().menus.isEmpty
+                                      ? 'Nenhuma função está liberada para você. Peça ao administrador da empresa para conferir o seu perfil de acesso.'
+                                      : 'Use o menu para acessar Cadastros e as outras áreas.',
                                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                     color: cs.onSurfaceVariant,
                                     height: 1.4,

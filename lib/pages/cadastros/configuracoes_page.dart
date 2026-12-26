@@ -823,7 +823,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
               child: IconButton(
                 onPressed: () => context.canPop() ? context.pop() : context.go('/cadastros-operacional'),
                 icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Voltar para o menu de Cadastros operacionais',
+                tooltip: 'Voltar para o menu',
               ),
             ),
             Text('Configurações', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),

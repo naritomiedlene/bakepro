@@ -1,5 +1,6 @@
 import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/nav.dart';
+import 'package:bakepro/services/acesso/acesso_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
 import 'dart:typed_data';
@@ -39,7 +40,7 @@ class AppShell extends StatelessWidget {
             profileChipBuilder: (logoSize) => _ProfileChip(
               name: user?.fullName ?? user?.email ?? 'Usuário',
               subtitle: session.empresaLabel,
-              tipo: AppUser.tipoUsuarioLabel(user?.tipoUsuario),
+              tipo: session.perfilNome ?? AppUser.tipoUsuarioLabel(user?.tipoUsuario),
               logoUrl: session.empresaLogoUrl,
               logoBytes: session.empresaLogoBytes,
               logoSize: logoSize,
@@ -440,10 +441,21 @@ class _AppDrawer extends StatelessWidget {
     }
   }
 
+  /// Abre o submenu: a lista de funções do menu.
+  Widget _itemDoMenu(BuildContext context, MenuAcesso m, String loc) {
+    return _DrawerItem(
+      icon: m.app?.icone ?? Icons.folder_outlined,
+      label: m.nome,
+      selected: loc == m.rota || m.funcoes.any((f) => loc == f.app?.rota || loc.startsWith('${f.app?.rota}/')),
+      onTap: () => context.go(m.rota),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final loc = GoRouterState.of(context).matchedLocation;
+    final menus = context.watch<AppSessionController>().menus;
 
     return Drawer(
       child: SafeArea(
@@ -491,68 +503,8 @@ class _AppDrawer extends StatelessWidget {
                       onTap: () => context.go(AppRoutes.home),
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    _DrawerItem(
-                      icon: Icons.inventory_2_outlined,
-                      label: 'Cadastros básicos',
-                      selected: loc == AppRoutes.cadastros || loc.startsWith('${AppRoutes.cadastros}/'),
-                      onTap: () => context.go(AppRoutes.cadastros),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.workspaces_outline,
-                      label: 'Cadastros operacionais',
-                      selected: loc.startsWith(AppRoutes.cadastrosOperacional),
-                      onTap: () => context.go(AppRoutes.cadastrosOperacional),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.playlist_add_check_outlined,
-                      label: 'Listas',
-                      selected: loc.startsWith(AppRoutes.listas),
-                      onTap: () => context.go(AppRoutes.listas),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _DrawerSectionTitle(title: 'Operação'),
-                    _DrawerItem(
-                      icon: Icons.shopping_cart_outlined,
-                      label: 'Compras',
-                      selected: loc.startsWith(AppRoutes.compras),
-                      onTap: () => context.go(AppRoutes.compras),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.precision_manufacturing_outlined,
-                      label: 'Estoque de Produção',
-                      selected: loc.startsWith(AppRoutes.estoqueProducao),
-                      onTap: () => context.go(AppRoutes.estoqueProducao),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.inventory_outlined,
-                      label: 'Estoque de Produtos',
-                      selected: loc.startsWith(AppRoutes.estoqueProdutos),
-                      onTap: () => context.go(AppRoutes.estoqueProdutos),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.receipt_long_outlined,
-                      label: 'Pedidos',
-                      selected: loc.startsWith(AppRoutes.pedidos),
-                      onTap: () => context.go(AppRoutes.pedidos),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.factory_outlined,
-                      label: 'PCP',
-                      selected: loc.startsWith(AppRoutes.pcp),
-                      onTap: () => context.go(AppRoutes.pcp),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.point_of_sale_outlined,
-                      label: 'Vendas',
-                      selected: loc.startsWith(AppRoutes.vendas),
-                      onTap: () => context.go(AppRoutes.vendas),
-                    ),
-                    _DrawerItem(
-                      icon: Icons.bar_chart_outlined,
-                      label: 'Relatórios',
-                      selected: loc.startsWith(AppRoutes.relatorios),
-                      onTap: () => context.go(AppRoutes.relatorios),
-                    ),
+                    // Só os menus com alguma função liberada no perfil do usuário.
+                    for (final m in menus) _itemDoMenu(context, m, loc),
                   ],
                 ),
               ),
@@ -567,27 +519,6 @@ class _AppDrawer extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DrawerSectionTitle extends StatelessWidget {
-  const _DrawerSectionTitle({required this.title});
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.sm, left: AppSpacing.sm),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: cs.onSurfaceVariant,
-          letterSpacing: 0.8,
-          fontWeight: FontWeight.w600,
         ),
       ),
     );

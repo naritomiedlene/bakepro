@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bakepro/models/app_user.dart';
+import 'package:bakepro/services/acesso/acesso_service.dart';
+import 'package:bakepro/services/acesso/funcoes_app.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,7 +27,66 @@ class AppSessionController extends ChangeNotifier {
   bool get isInitialized => _initialized;
   bool get isSignedIn => _profile != null;
   AppUser? get profile => _profile;
-  int? get empresaId => _profile?.empresaId;
+
+  /// Empresa em uso: a escolhida no filtro (só administrador da plataforma)
+  /// ou a do próprio usuário.
+  int? get empresaId => _empresaFiltro ?? _profile?.empresaId;
+
+  int? _empresaFiltro;
+
+  /// Empresa escolhida no filtro das telas; null = todas as empresas.
+  int? get empresaFiltro => _empresaFiltro;
+
+  /// As listas devem trazer todas as empresas? (administrador da plataforma
+  /// sem empresa escolhida no filtro)
+  bool get todasEmpresas => isSuperAdmin && _empresaFiltro == null;
+
+  /// Troca a empresa do filtro. A partir daí o app todo trabalha com ela
+  /// (listas, inclusões, relatórios e o nome/logo do topo).
+  Future<void> filtrarEmpresa(int? id, {String? nome}) async {
+    if (!isSuperAdmin || id == _empresaFiltro) return;
+    _empresaFiltro = id;
+    final cabecalho = _refreshEmpresaHeader();
+    _empresaNome = nome;
+    notifyListeners();
+    await cabecalho;
+    notifyListeners();
+  }
+
+  AcessoUsuario _acesso = const AcessoUsuario(ativo: true);
+
+  /// Perfil de acesso do usuário (nome), se houver.
+  String? get perfilNome => _acesso.perfilNome;
+  int? get perfilId => _acesso.perfilId;
+
+  /// As tabelas de perfil já existem no banco?
+  bool get controlePerfilAtivo => _acesso.ativo;
+
+  /// O usuário logado pode usar a função [chave] (ver `FuncoesApp`)?
+  bool podeAcessar(String chave) {
+    final f = FuncoesApp.porChave[chave];
+    if (f == null) return false;
+    if (f.nivel == NivelFuncao.admin && !isAdminEmpresa) return false;
+    if (f.nivel == NivelFuncao.plataforma && !isSuperAdmin) return false;
+    if (!_acesso.ativo) return !AcessoService.telasDoControle.contains(chave);
+    // Administrador da plataforma nunca fica trancado para fora dos perfis.
+    if (isSuperAdmin && (_acesso.perfilId == null || PerfilTipo.semprePlataforma.contains(chave))) return true;
+    return _acesso.chaves.contains(chave);
+  }
+
+  /// Menus do usuário, só com as funções liberadas e exibidas; menu vazio não
+  /// aparece.
+  List<MenuAcesso> get menus {
+    bool aparece(FuncaoAcesso f) => f.app != null && f.exibir && podeAcessar(f.chave);
+    return [
+      for (final m in _acesso.menus)
+        if (m.funcoes.any(aparece)) m.comFuncoes([...m.funcoes.where(aparece)]),
+    ];
+  }
+
+  /// Tela do menu onde a função [chave] aparece (para o botão Voltar).
+  String rotaDoMenu(String chave) => menus.where((m) => m.funcoes.any((f) => f.chave == chave)).firstOrNull?.rota ?? '/';
+
   String? get email => _email;
   Future<void>? _logoCarregado;
 
@@ -112,10 +173,14 @@ class AppSessionController extends ChangeNotifier {
         throw Exception('Usuário inativo.');
       }
 
+      final user = AppUser.fromJson(row);
+      final acesso = await AcessoService.carregarDoUsuario(user.usuarioId);
       _email = normalizedEmail;
-      _profile = AppUser.fromJson(row);
-      _mustChangePassword = _profile?.dataPrimeiroAcesso == null;
-      await _refreshEmpresaHeader(_profile);
+      _profile = user;
+      _acesso = acesso;
+      _empresaFiltro = null;
+      _mustChangePassword = user.dataPrimeiroAcesso == null;
+      await _refreshEmpresaHeader();
     } catch (e) {
       debugPrint('AppSessionController.signInWithEmailPassword failed: $e');
       rethrow;
@@ -138,6 +203,8 @@ class AppSessionController extends ChangeNotifier {
   void _limparEstado() {
     _email = null;
     _profile = null;
+    _acesso = const AcessoUsuario(ativo: true);
+    _empresaFiltro = null;
     _mustChangePassword = false;
     _empresaNome = null;
     _empresaLogoUrl = null;
@@ -196,10 +263,12 @@ class AppSessionController extends ChangeNotifier {
         return;
       }
 
+      final acesso = await AcessoService.carregarDoUsuario(user.usuarioId);
       _email = user.email.trim().toLowerCase();
       _profile = user;
+      _acesso = acesso;
       _mustChangePassword = user.dataPrimeiroAcesso == null;
-      await _refreshEmpresaHeader(user);
+      await _refreshEmpresaHeader();
     } catch (e) {
       debugPrint('Failed to refresh usuario profile: $e');
       // Keep previous state if any.
@@ -208,13 +277,13 @@ class AppSessionController extends ChangeNotifier {
     }
   }
 
-  Future<void> _refreshEmpresaHeader(AppUser? user) async {
+  Future<void> _refreshEmpresaHeader() async {
     _empresaNome = null;
     _empresaLogoUrl = null;
     _empresaLogoBytes = null;
     _empresaLogoMime = null;
 
-    final empresaId = user?.empresaId;
+    final empresaId = this.empresaId;
     if (empresaId == null) return;
 
     // Só o nome (rápido): o login espera por isto. O logo fica em base64 na
@@ -226,6 +295,8 @@ class AppSessionController extends ChangeNotifier {
         select: 'nomefantasia, razaosocial, logo_mime',
         filters: {'empresaid': empresaId},
       );
+      // Saiu ou trocou de empresa enquanto carregava.
+      if (this.empresaId != empresaId) return;
 
       final nomeFantasia = empresaRow?['nomefantasia']?.toString().trim();
       final razaoSocial = empresaRow?['razaosocial']?.toString().trim();
@@ -256,7 +327,7 @@ class AppSessionController extends ChangeNotifier {
         if (v == null || v.isEmpty || v.toLowerCase() == 'null') continue;
         final lower = v.toLowerCase();
         if (lower.startsWith('http://') || lower.startsWith('https://')) {
-          if (_profile?.empresaId != empresaId) return;
+          if (this.empresaId != empresaId) return;
           _empresaLogoUrl = v;
           notifyListeners();
           return;
@@ -269,7 +340,7 @@ class AppSessionController extends ChangeNotifier {
         }
       }
       // O usuário pode ter saído ou trocado de empresa enquanto baixava.
-      if (bytes == null || _profile?.empresaId != empresaId) return;
+      if (bytes == null || this.empresaId != empresaId) return;
       _empresaLogoBytes = bytes;
       notifyListeners();
     } catch (e) {

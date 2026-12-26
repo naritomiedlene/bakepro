@@ -150,7 +150,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
             '*, cliente:clienteid(nome,dddcel,cel), pedidokit(quantidade,precounitario), '
             'empresadelivery:empresadeliveryid(delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
           );
-      if (empresaId != null && !session.isSuperAdmin) q = q.eq('empresaid', empresaId);
+      if (empresaId != null && !session.todasEmpresas) q = q.eq('empresaid', empresaId);
       final rows = await q.order('pedidoid', ascending: false).limit(300);
       final nfce = await NfceService.carregarConfig(empresaId);
       final atrasoDias = await ConfiguracaoService.lerReceberAtrasoDias(empresaId, forcar: true);
@@ -1041,7 +1041,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
           children: [
             Row(
               children: [
-                IconButton(onPressed: () => context.go('/'), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar'),
+                IconButton(onPressed: () => context.canPop() ? context.pop() : context.go(context.read<AppSessionController>().rotaDoMenu('pedido')), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar para o menu'),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(child: Text('Pedidos', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall))),
               ],

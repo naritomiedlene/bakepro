@@ -475,9 +475,9 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
                     Row(
                       children: [
                         IconButton(
-                          onPressed: () => context.go(AppRoutes.listas),
+                          onPressed: () => context.canPop() ? context.pop() : context.go(AppRoutes.listas),
                           icon: const Icon(Icons.arrow_back_rounded),
-                          tooltip: 'Voltar para Listas',
+                          tooltip: 'Voltar para o menu',
                         ),
                         const Spacer(),
                         OutlinedButton.icon(
