@@ -1,0 +1,7914 @@
+{
+ "data": "26/12/2026",
+ "tabelas": [
+  {
+   "rls": true,
+   "tabela": "adquirente",
+   "colunas": [
+    {
+     "nome": "adquirenteid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"adquirente_adquirenteid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(12)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "pk_adquirente",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_adquirente ON public.adquirente USING btree (adquirenteid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_adquirente_nome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_adquirente_nome ON public.adquirente USING btree (nome)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "pk_adquirente",
+     "tipo": "p",
+     "colunas": [
+      "adquirenteid"
+     ],
+     "definicao": "PRIMARY KEY (adquirenteid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_adquirente_nome",
+     "tipo": "u",
+     "colunas": [
+      "nome"
+     ],
+     "definicao": "UNIQUE (nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "cartaopagamento",
+   "colunas": [
+    {
+     "nome": "cartaopagamentoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipo",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Tipo de cartão: C - Crédito, D - Débito",
+     "obrigatoria": true
+    },
+    {
+     "nome": "finalcartao",
+     "tipo": "character(4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Últimos 4 dígitos do cartão (o número completo não é guardado)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "bandeira",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Bandeira: Amex, Visa, Mastercard...",
+     "obrigatoria": true
+    },
+    {
+     "nome": "emissor",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Emissor: Itaú Personalité, Assaí...",
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": "'A'::bpchar",
+     "identity": false,
+     "descricao": "Status: A - Ativo, I - Inativo",
+     "obrigatoria": true
+    },
+    {
+     "nome": "diafatura",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Dia de pagamento (vencimento) da fatura do cartão de crédito (1 a 31)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "diafechamento",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Dia de fechamento da fatura do cartão de crédito (1 a 31): compras a partir desse dia vão para a fatura seguinte",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "cartaopagamento_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX cartaopagamento_pkey ON public.cartaopagamento USING btree (cartaopagamentoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_cartaopagamento_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_cartaopagamento_empresa ON public.cartaopagamento USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_cartaopagamento_empresa_cartao",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_cartaopagamento_empresa_cartao ON public.cartaopagamento USING btree (empresaid, tipo, bandeira, emissor, finalcartao)"
+    }
+   ],
+   "descricao": "Cadastro de cartões de crédito e débito para pagamentos realizados pela empresa",
+   "restricoes": [
+    {
+     "nome": "cartaopagamento_finalcartao_check",
+     "tipo": "c",
+     "colunas": [
+      "finalcartao"
+     ],
+     "definicao": "CHECK ((finalcartao ~ '^[0-9]{4}$'::text))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "cartaopagamento_status_check",
+     "tipo": "c",
+     "colunas": [
+      "status"
+     ],
+     "definicao": "CHECK ((status = ANY (ARRAY['A'::bpchar, 'I'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "cartaopagamento_tipo_check",
+     "tipo": "c",
+     "colunas": [
+      "tipo"
+     ],
+     "definicao": "CHECK ((tipo = ANY (ARRAY['C'::bpchar, 'D'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_cartaopagamento_diafatura",
+     "tipo": "c",
+     "colunas": [
+      "diafatura"
+     ],
+     "definicao": "CHECK (((diafatura IS NULL) OR ((diafatura >= 1) AND (diafatura <= 31))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_cartaopagamento_diafechamento",
+     "tipo": "c",
+     "colunas": [
+      "diafechamento"
+     ],
+     "definicao": "CHECK (((diafechamento IS NULL) OR ((diafechamento >= 1) AND (diafechamento <= 31))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "cartaopagamento_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "cartaopagamento_pkey",
+     "tipo": "p",
+     "colunas": [
+      "cartaopagamentoid"
+     ],
+     "definicao": "PRIMARY KEY (cartaopagamentoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_cartaopagamento_empresa_cartao",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "tipo",
+      "bandeira",
+      "emissor",
+      "finalcartao"
+     ],
+     "definicao": "UNIQUE (empresaid, tipo, bandeira, emissor, finalcartao)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "categoria",
+   "colunas": [
+    {
+     "nome": "categoriaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"categoria_categoriaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidadeproducaomes",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "percentualrateiodespesa",
+     "tipo": "numeric(5,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "percentuallucro",
+     "tipo": "numeric(5,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "categoria_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX categoria_nome_unique ON public.categoria USING btree (empresaid, nome_norm)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_categoria_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_categoria_empresa ON public.categoria USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_categoria",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_categoria ON public.categoria USING btree (categoriaid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_categoria_nome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_categoria_nome ON public.categoria USING btree (empresaid, lower((nome)::text))"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_categoria_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_categoria",
+     "tipo": "p",
+     "colunas": [
+      "categoriaid"
+     ],
+     "definicao": "PRIMARY KEY (categoriaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "categoria_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (empresaid, nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "classificacaokit",
+   "colunas": [
+    {
+     "nome": "classificacaokitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(25)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_classificacaokit_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_classificacaokit_empresa ON public.classificacaokit USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_classificacaokit",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_classificacaokit ON public.classificacaokit USING btree (classificacaokitid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_classificacaokit_empresa_nome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_classificacaokit_empresa_nome ON public.classificacaokit USING btree (empresaid, lower((nome)::text))"
+    },
+    {
+     "pk": false,
+     "nome": "uk_classificacaokit_nome_empresaid",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_classificacaokit_nome_empresaid ON public.classificacaokit USING btree (empresaid, nome)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_classificacaokit_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_classificacaokit",
+     "tipo": "p",
+     "colunas": [
+      "classificacaokitid"
+     ],
+     "definicao": "PRIMARY KEY (classificacaokitid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_classificacaokit_nome_empresaid",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome"
+     ],
+     "definicao": "UNIQUE (empresaid, nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "cliente",
+   "colunas": [
+    {
+     "nome": "clienteid",
+     "tipo": "bigint",
+     "padrao": "nextval('cliente_clienteid_seq'::regclass)",
+     "identity": false,
+     "descricao": "Id do sistema para identificar um cliente da empresa",
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar a empresa",
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome do cliente",
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipo",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Tipo de cliente; \"F\" - pessoa física \"J\" - pessoa jurídica",
+     "obrigatoria": true
+    },
+    {
+     "nome": "cpf",
+     "tipo": "character varying(15)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "CPF do cliente se for pessoa física",
+     "obrigatoria": false
+    },
+    {
+     "nome": "cnpj",
+     "tipo": "character varying(25)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "CNPJ do cliente se for pessoa jurídica",
+     "obrigatoria": false
+    },
+    {
+     "nome": "email",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Email da pessoa de contato",
+     "obrigatoria": false
+    },
+    {
+     "nome": "dddcel",
+     "tipo": "character(2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Código de área do celular da pessoa de contato",
+     "obrigatoria": true
+    },
+    {
+     "nome": "cel",
+     "tipo": "character varying(12)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Número do celular da pessoa de contato",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_cliente_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_cliente_empresa ON public.cliente USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_cliente",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_cliente ON public.cliente USING btree (clienteid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_empresa_cnpj",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_empresa_cnpj ON public.cliente USING btree (empresaid, cnpj)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_empresa_cpf",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_empresa_cpf ON public.cliente USING btree (empresaid, cpf)"
+    }
+   ],
+   "descricao": "Cadastro de clientes da empresa",
+   "restricoes": [
+    {
+     "nome": "fk_cliente_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_cliente",
+     "tipo": "p",
+     "colunas": [
+      "clienteid"
+     ],
+     "definicao": "PRIMARY KEY (clienteid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_empresa_cnpj",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "cnpj"
+     ],
+     "definicao": "UNIQUE (empresaid, cnpj)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_empresa_cpf",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "cpf"
+     ],
+     "definicao": "UNIQUE (empresaid, cpf)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "clienteendereco",
+   "colunas": [
+    {
+     "nome": "clienteenderecoid",
+     "tipo": "bigint",
+     "padrao": "nextval('clienteendereco_clienteenderecoid_seq'::regclass)",
+     "identity": false,
+     "descricao": "Id do sistema para identificar um endereço de entrega do cliente.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar a empresa.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "clienteid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar o cliente.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipoenderecoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar o tipo de endereço",
+     "obrigatoria": true
+    },
+    {
+     "nome": "logradouro",
+     "tipo": "character varying(60)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome da Rua, Avenida, etc...",
+     "obrigatoria": true
+    },
+    {
+     "nome": "numero",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Número da rua. Pode ser descrição também.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "complemento",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Complemento do logradouro",
+     "obrigatoria": true
+    },
+    {
+     "nome": "cidade",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome da cidade.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "bairro",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome do bairro.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "ufid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar o estado.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "cep",
+     "tipo": "character varying(10)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "CEP do logradouro.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "nomecontato",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome do contato",
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Status do endereço do cliente. A - Ativo I - Inativo",
+     "obrigatoria": false
+    },
+    {
+     "nome": "latitude",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Latitude do endereço.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "longitude",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Longitude do endereço",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_clienteendereco_cliente",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_clienteendereco_cliente ON public.clienteendereco USING btree (clienteid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_clienteendereco_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_clienteendereco_empresa ON public.clienteendereco USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_clienteendereco_tipoendereco",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_clienteendereco_tipoendereco ON public.clienteendereco USING btree (tipoenderecoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_clienteendereco_uf",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_clienteendereco_uf ON public.clienteendereco USING btree (ufid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_clienteendereco",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_clienteendereco ON public.clienteendereco USING btree (clienteenderecoid)"
+    }
+   ],
+   "descricao": "Os endereços de entrega que um cliente pode ter: Endereço da casa, Endereço do trabalho, Endereço dos avós, etc.",
+   "restricoes": [
+    {
+     "nome": "fk_clienteendereco_cliente",
+     "tipo": "f",
+     "colunas": [
+      "clienteid"
+     ],
+     "definicao": "FOREIGN KEY (clienteid) REFERENCES cliente(clienteid)",
+     "schema_ref": "public",
+     "tabela_ref": "cliente"
+    },
+    {
+     "nome": "fk_clienteendereco_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_clienteendereco_tipoendereco",
+     "tipo": "f",
+     "colunas": [
+      "tipoenderecoid"
+     ],
+     "definicao": "FOREIGN KEY (tipoenderecoid) REFERENCES tipoendereco(tipoenderecoid)",
+     "schema_ref": "public",
+     "tabela_ref": "tipoendereco"
+    },
+    {
+     "nome": "fk_clienteendereco_uf",
+     "tipo": "f",
+     "colunas": [
+      "ufid"
+     ],
+     "definicao": "FOREIGN KEY (ufid) REFERENCES uf(ufid)",
+     "schema_ref": "public",
+     "tabela_ref": "uf"
+    },
+    {
+     "nome": "pk_clienteendereco",
+     "tipo": "p",
+     "colunas": [
+      "clienteenderecoid"
+     ],
+     "definicao": "PRIMARY KEY (clienteenderecoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "compra",
+   "colunas": [
+    {
+     "nome": "compraid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"compra_compraid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "fornecedorid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "numeronf",
+     "tipo": "character varying(35)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datacompra",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "valorcompra",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "formapagamento",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Forma de pagamento: 1 - PIX, 2 - Cartão de Débito, 3 - Cartão de Crédito, 4 - Dinheiro",
+     "obrigatoria": false
+    },
+    {
+     "nome": "qtdparcelas",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Quantidade de parcelas (só exibida para Cartão de Crédito; nas outras formas é 1)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "valorparcela",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Valor da parcela",
+     "obrigatoria": false
+    },
+    {
+     "nome": "datapagamento",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data da primeira parcela (ou da única, se PIX, Dinheiro ou Débito); as demais caem nos meses seguintes",
+     "obrigatoria": false
+    },
+    {
+     "nome": "cartaopagamentoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Cartão usado, quando a forma de pagamento é 2 ou 3",
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": "'E'::bpchar",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "compra_datacompra_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX compra_datacompra_idx ON public.compra USING btree (datacompra DESC)"
+    },
+    {
+     "pk": false,
+     "nome": "compra_empresaid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX compra_empresaid_idx ON public.compra USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "compra_fornecedorid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX compra_fornecedorid_idx ON public.compra USING btree (fornecedorid)"
+    },
+    {
+     "pk": false,
+     "nome": "ix_compra_empresa_status",
+     "unico": false,
+     "definicao": "CREATE INDEX ix_compra_empresa_status ON public.compra USING btree (empresaid, status, datacompra DESC)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_compra_cartaopagamento",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_compra_cartaopagamento ON public.compra USING btree (cartaopagamentoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_compra_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_compra_empresa ON public.compra USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_compra_fornecedor",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_compra_fornecedor ON public.compra USING btree (fornecedorid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_compra",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_compra ON public.compra USING btree (compraid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "ck_compra_cartao",
+     "tipo": "c",
+     "colunas": [
+      "formapagamento",
+      "cartaopagamentoid"
+     ],
+     "definicao": "CHECK (((formapagamento IS NULL) OR ((formapagamento = ANY (ARRAY['2'::bpchar, '3'::bpchar])) AND (cartaopagamentoid IS NOT NULL)) OR ((formapagamento = ANY (ARRAY['1'::bpchar, '4'::bpchar])) AND (cartaopagamentoid IS NULL))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_compra_formapagamento",
+     "tipo": "c",
+     "colunas": [
+      "formapagamento"
+     ],
+     "definicao": "CHECK (((formapagamento IS NULL) OR (formapagamento = ANY (ARRAY['1'::bpchar, '2'::bpchar, '3'::bpchar, '4'::bpchar]))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_compra_qtdparcelas",
+     "tipo": "c",
+     "colunas": [
+      "qtdparcelas"
+     ],
+     "definicao": "CHECK (((qtdparcelas IS NULL) OR (qtdparcelas >= 1)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_compra_status",
+     "tipo": "c",
+     "colunas": [
+      "status"
+     ],
+     "definicao": "CHECK ((status = ANY (ARRAY['E'::bpchar, 'P'::bpchar, 'X'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_compra_cartaopagamento",
+     "tipo": "f",
+     "colunas": [
+      "cartaopagamentoid"
+     ],
+     "definicao": "FOREIGN KEY (cartaopagamentoid) REFERENCES cartaopagamento(cartaopagamentoid)",
+     "schema_ref": "public",
+     "tabela_ref": "cartaopagamento"
+    },
+    {
+     "nome": "fk_compra_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_compra_fornecedor",
+     "tipo": "f",
+     "colunas": [
+      "fornecedorid"
+     ],
+     "definicao": "FOREIGN KEY (fornecedorid) REFERENCES fornecedor(fornecedorid)",
+     "schema_ref": "public",
+     "tabela_ref": "fornecedor"
+    },
+    {
+     "nome": "pk_compra",
+     "tipo": "p",
+     "colunas": [
+      "compraid"
+     ],
+     "definicao": "PRIMARY KEY (compraid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "compraitem",
+   "colunas": [
+    {
+     "nome": "compraitemid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"compraitem_compraitemid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "compraid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidade",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "valortotalitem",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datavalidade",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "valorunitario",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "embalagemcompraid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Embalagem comprada (fornecedor, marca e tamanho); o itemid acompanha o da embalagem",
+     "obrigatoria": false
+    },
+    {
+     "nome": "descontoembalagem",
+     "tipo": "numeric(14,4)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "compraitem_compraid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX compraitem_compraid_idx ON public.compraitem USING btree (compraid)"
+    },
+    {
+     "pk": false,
+     "nome": "compraitem_datavalidade_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX compraitem_datavalidade_idx ON public.compraitem USING btree (datavalidade)"
+    },
+    {
+     "pk": false,
+     "nome": "compraitem_itemid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX compraitem_itemid_idx ON public.compraitem USING btree (itemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_compraitem_compra",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_compraitem_compra ON public.compraitem USING btree (compraid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_compraitem_embalagemcompra",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_compraitem_embalagemcompra ON public.compraitem USING btree (embalagemcompraid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_compraitem_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_compraitem_item ON public.compraitem USING btree (itemid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_compraitem",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_compraitem ON public.compraitem USING btree (compraitemid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "ck_compraitem_descontoembalagem",
+     "tipo": "c",
+     "colunas": [
+      "descontoembalagem"
+     ],
+     "definicao": "CHECK ((descontoembalagem >= (0)::numeric))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "compraitem_embalagemcompraid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "embalagemcompraid"
+     ],
+     "definicao": "FOREIGN KEY (embalagemcompraid) REFERENCES embalagemcompra(embalagemcompraid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "embalagemcompra"
+    },
+    {
+     "nome": "fk_compraitem_compra",
+     "tipo": "f",
+     "colunas": [
+      "compraid"
+     ],
+     "definicao": "FOREIGN KEY (compraid) REFERENCES compra(compraid)",
+     "schema_ref": "public",
+     "tabela_ref": "compra"
+    },
+    {
+     "nome": "fk_compraitem_item",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid)",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "pk_compraitem",
+     "tipo": "p",
+     "colunas": [
+      "compraitemid"
+     ],
+     "definicao": "PRIMARY KEY (compraitemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "configuracao",
+   "colunas": [
+    {
+     "nome": "configuracaoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "chave",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "valor",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "dataatualizacao",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "configuracao_empresa_chave_uk",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX configuracao_empresa_chave_uk ON public.configuracao USING btree (empresaid, chave)"
+    },
+    {
+     "pk": true,
+     "nome": "configuracao_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX configuracao_pkey ON public.configuracao USING btree (configuracaoid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "configuracao_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "configuracao_pkey",
+     "tipo": "p",
+     "colunas": [
+      "configuracaoid"
+     ],
+     "definicao": "PRIMARY KEY (configuracaoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "configuracao_empresa_chave_uk",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "chave"
+     ],
+     "definicao": "UNIQUE (empresaid, chave)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "delivery",
+   "colunas": [
+    {
+     "nome": "deliveryid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(12)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": "'A'::bpchar",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "delivery_nome_norm_uq",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX delivery_nome_norm_uq ON public.delivery USING btree (lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text)))"
+    },
+    {
+     "pk": false,
+     "nome": "delivery_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX delivery_nome_unique ON public.delivery USING btree (nome_norm)"
+    },
+    {
+     "pk": false,
+     "nome": "delivery_nome_uq",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX delivery_nome_uq ON public.delivery USING btree (nome)"
+    },
+    {
+     "pk": true,
+     "nome": "delivery_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX delivery_pkey ON public.delivery USING btree (deliveryid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "delivery_status_chk",
+     "tipo": "c",
+     "colunas": [
+      "status"
+     ],
+     "definicao": "CHECK ((status = ANY (ARRAY['A'::bpchar, 'I'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "delivery_pkey",
+     "tipo": "p",
+     "colunas": [
+      "deliveryid"
+     ],
+     "definicao": "PRIMARY KEY (deliveryid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "delivery_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "despesafixa",
+   "colunas": [
+    {
+     "nome": "despesafixaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"despesafixa_despesafixaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "valormensal",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataatualizacao",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": "'A'::bpchar",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "despesafixa_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX despesafixa_nome_unique ON public.despesafixa USING btree (empresaid, nome_norm)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_despesafixa_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_despesafixa_empresa ON public.despesafixa USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_despesafixa",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_despesafixa ON public.despesafixa USING btree (despesafixaid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_despesafixa_empresanome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_despesafixa_empresanome ON public.despesafixa USING btree (empresaid, nome)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "despesafixa_status_check",
+     "tipo": "c",
+     "colunas": [
+      "status"
+     ],
+     "definicao": "CHECK ((status = ANY (ARRAY['A'::bpchar, 'I'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_despesafixa_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_despesafixa",
+     "tipo": "p",
+     "colunas": [
+      "despesafixaid"
+     ],
+     "definicao": "PRIMARY KEY (despesafixaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "despesafixa_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (empresaid, nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_despesafixa_empresanome",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome"
+     ],
+     "definicao": "UNIQUE (empresaid, nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "despesavariavel",
+   "colunas": [
+    {
+     "nome": "despesavariavelid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"despesavariavel_despesavariavelid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "consumomensal",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "valormensal",
+     "tipo": "numeric(10,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataatualizacao",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_despesavariavel_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_despesavariavel_empresa ON public.despesavariavel USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_despesavariavel_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_despesavariavel_item ON public.despesavariavel USING btree (itemid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_despesavariavel",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_despesavariavel ON public.despesavariavel USING btree (despesavariavelid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_despesavariavel_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_despesavariavel_item",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid)",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "pk_despesavariavel",
+     "tipo": "p",
+     "colunas": [
+      "despesavariavelid"
+     ],
+     "definicao": "PRIMARY KEY (despesavariavelid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "embalagemcompra",
+   "colunas": [
+    {
+     "nome": "embalagemcompraid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Item (o que a receita usa) a que a embalagem pertence",
+     "obrigatoria": true
+    },
+    {
+     "nome": "fornecedorid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Fornecedor desta embalagem (opcional: a mesma embalagem pode valer para qualquer fornecedor)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "marcaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Marca desta embalagem (opcional)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "descricao",
+     "tipo": "character varying(100)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Descrição livre (ex.: Fardo 10 x 1 kg); se vazia, o app monta pelos campos",
+     "obrigatoria": false
+    },
+    {
+     "nome": "compraunidadeid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Unidade em que a embalagem é comprada (ex.: fardo, caixa, pacote)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "qtditemporembalagem",
+     "tipo": "numeric(12,4)",
+     "padrao": "1",
+     "identity": false,
+     "descricao": "Quantidade de itens dentro de 1 embalagem (ex.: 10 pacotes no fardo)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "conteudoitem",
+     "tipo": "numeric(12,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Conteúdo de cada item da embalagem, na unidade de conteúdo (ex.: 1 kg)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "conteudounidadeid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Unidade do conteúdo (ex.: kg, L, un)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "fatorconversao",
+     "tipo": "numeric(14,6)",
+     "padrao": "1",
+     "identity": false,
+     "descricao": "Converte a unidade de conteúdo para a unidade de uso do item (ex.: kg -> g = 1000)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "qtdusoporembalagem",
+     "tipo": "numeric(20,6)",
+     "padrao": "((qtditemporembalagem * conteudoitem) * fatorconversao)",
+     "identity": false,
+     "descricao": "Calculado: quantidade na unidade de uso do item em 1 embalagem",
+     "obrigatoria": false
+    },
+    {
+     "nome": "codigobarras",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Código de barras (EAN) da embalagem, para achar a embalagem na compra/importação",
+     "obrigatoria": false
+    },
+    {
+     "nome": "codigofornecedor",
+     "tipo": "character varying(40)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Código do produto no fornecedor (como vem na nota/pedido)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": "'A'::bpchar",
+     "identity": false,
+     "descricao": "A = ativa, I = inativa (não aparece para novas compras)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "datacadastro",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataatualizacao",
+     "tipo": "timestamp with time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "precoembalagem",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Preço de 1 embalagem (R$). Base do custo do cadastro do item",
+     "obrigatoria": false
+    },
+    {
+     "nome": "precoatualizadoem",
+     "tipo": "timestamp with time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Quando o preço mudou por último (a mais recente define o custo do cadastro)",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "embalagemcompra_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX embalagemcompra_pkey ON public.embalagemcompra USING btree (embalagemcompraid)"
+    },
+    {
+     "pk": false,
+     "nome": "ix_embalagemcompra_codigobarras",
+     "unico": false,
+     "definicao": "CREATE INDEX ix_embalagemcompra_codigobarras ON public.embalagemcompra USING btree (codigobarras) WHERE (codigobarras IS NOT NULL)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_embalagemcompra_fornecedor",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_embalagemcompra_fornecedor ON public.embalagemcompra USING btree (fornecedorid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_embalagemcompra_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_embalagemcompra_item ON public.embalagemcompra USING btree (itemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_embalagemcompra_marca",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_embalagemcompra_marca ON public.embalagemcompra USING btree (marcaid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_embalagemcompra_embalagem",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_embalagemcompra_embalagem ON public.embalagemcompra USING btree (itemid, fornecedorid, marcaid, compraunidadeid, qtditemporembalagem, conteudoitem, conteudounidadeid) NULLS NOT DISTINCT"
+    }
+   ],
+   "descricao": "Formas de comprar um item: fornecedor, marca e tamanho da embalagem, convertidos para a unidade de uso do item",
+   "restricoes": [
+    {
+     "nome": "ck_embalagemcompra_conteudoitem",
+     "tipo": "c",
+     "colunas": [
+      "conteudoitem"
+     ],
+     "definicao": "CHECK ((conteudoitem > (0)::numeric))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_embalagemcompra_fatorconversao",
+     "tipo": "c",
+     "colunas": [
+      "fatorconversao"
+     ],
+     "definicao": "CHECK ((fatorconversao > (0)::numeric))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_embalagemcompra_preco",
+     "tipo": "c",
+     "colunas": [
+      "precoembalagem"
+     ],
+     "definicao": "CHECK (((precoembalagem IS NULL) OR (precoembalagem >= (0)::numeric)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_embalagemcompra_qtditemporembalagem",
+     "tipo": "c",
+     "colunas": [
+      "qtditemporembalagem"
+     ],
+     "definicao": "CHECK ((qtditemporembalagem > (0)::numeric))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_embalagemcompra_status",
+     "tipo": "c",
+     "colunas": [
+      "status"
+     ],
+     "definicao": "CHECK ((status = ANY (ARRAY['A'::bpchar, 'I'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "embalagemcompra_compraunidadeid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "compraunidadeid"
+     ],
+     "definicao": "FOREIGN KEY (compraunidadeid) REFERENCES unidade(unidadeid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "unidade"
+    },
+    {
+     "nome": "embalagemcompra_conteudounidadeid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "conteudounidadeid"
+     ],
+     "definicao": "FOREIGN KEY (conteudounidadeid) REFERENCES unidade(unidadeid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "unidade"
+    },
+    {
+     "nome": "embalagemcompra_fornecedorid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "fornecedorid"
+     ],
+     "definicao": "FOREIGN KEY (fornecedorid) REFERENCES fornecedor(fornecedorid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "fornecedor"
+    },
+    {
+     "nome": "embalagemcompra_itemid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "embalagemcompra_marcaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "marcaid"
+     ],
+     "definicao": "FOREIGN KEY (marcaid) REFERENCES marca(marcaid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "marca"
+    },
+    {
+     "nome": "embalagemcompra_pkey",
+     "tipo": "p",
+     "colunas": [
+      "embalagemcompraid"
+     ],
+     "definicao": "PRIMARY KEY (embalagemcompraid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "embalagemdescricao",
+   "colunas": [
+    {
+     "nome": "embalagemdescricaoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "embalagemcompraid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "fornecedorid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "descricao",
+     "tipo": "character varying(200)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "chave",
+     "tipo": "text",
+     "padrao": "app_texto_chave((descricao)::text)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "usos",
+     "tipo": "integer",
+     "padrao": "1",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datacadastro",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataultimouso",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "embalagemdescricao_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX embalagemdescricao_pkey ON public.embalagemdescricao USING btree (embalagemdescricaoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ix_embalagemdescricao_chave",
+     "unico": false,
+     "definicao": "CREATE INDEX ix_embalagemdescricao_chave ON public.embalagemdescricao USING btree (chave)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_embalagemdescricao_fornecedor",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_embalagemdescricao_fornecedor ON public.embalagemdescricao USING btree (fornecedorid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_embalagemdescricao",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_embalagemdescricao ON public.embalagemdescricao USING btree (embalagemcompraid, fornecedorid, chave) NULLS NOT DISTINCT"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "embalagemdescricao_descricao_check",
+     "tipo": "c",
+     "colunas": [
+      "descricao"
+     ],
+     "definicao": "CHECK ((btrim((descricao)::text) <> ''::text))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "embalagemdescricao_embalagemcompraid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "embalagemcompraid"
+     ],
+     "definicao": "FOREIGN KEY (embalagemcompraid) REFERENCES embalagemcompra(embalagemcompraid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "embalagemcompra"
+    },
+    {
+     "nome": "embalagemdescricao_fornecedorid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "fornecedorid"
+     ],
+     "definicao": "FOREIGN KEY (fornecedorid) REFERENCES fornecedor(fornecedorid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "fornecedor"
+    },
+    {
+     "nome": "embalagemdescricao_pkey",
+     "tipo": "p",
+     "colunas": [
+      "embalagemdescricaoid"
+     ],
+     "definicao": "PRIMARY KEY (embalagemdescricaoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "empresa",
+   "colunas": [
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"empresa_empresaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "razaosocial",
+     "tipo": "character varying(70)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nomefantasia",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "cnpj",
+     "tipo": "character varying(25)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "endereco",
+     "tipo": "character varying(70)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "cidade",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "ufid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dddcelular",
+     "tipo": "character(2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "celular",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "email",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipodocumento",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "cpf",
+     "tipo": "character varying(15)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "logo_base64",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "logo_mime",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "logo",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "cep",
+     "tipo": "character(8)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "numero",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "complemento",
+     "tipo": "character varying(60)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "bairro",
+     "tipo": "character varying(60)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_empresa_uf",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_empresa_uf ON public.empresa USING btree (ufid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_empresa",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_empresa ON public.empresa USING btree (empresaid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "empresa_cep_formato",
+     "tipo": "c",
+     "colunas": [
+      "cep"
+     ],
+     "definicao": "CHECK (((cep IS NULL) OR (cep ~ '^[0-9]{8}$'::text)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_empresa_uf",
+     "tipo": "f",
+     "colunas": [
+      "ufid"
+     ],
+     "definicao": "FOREIGN KEY (ufid) REFERENCES uf(ufid)",
+     "schema_ref": "public",
+     "tabela_ref": "uf"
+    },
+    {
+     "nome": "pk_empresa",
+     "tipo": "p",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "PRIMARY KEY (empresaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "empresadelivery",
+   "colunas": [
+    {
+     "nome": "empresadeliveryid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "deliveryid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": "'A'::bpchar",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "taxadelivery",
+     "tipo": "numeric(6,2)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": "Taxa total (%) que o app desconta: comissão + taxa de pagamento online",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "empresadelivery_deliveryid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX empresadelivery_deliveryid_idx ON public.empresadelivery USING btree (deliveryid)"
+    },
+    {
+     "pk": false,
+     "nome": "empresadelivery_empresaid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX empresadelivery_empresaid_idx ON public.empresadelivery USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "empresadelivery_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX empresadelivery_pkey ON public.empresadelivery USING btree (empresadeliveryid)"
+    },
+    {
+     "pk": false,
+     "nome": "empresadelivery_uq_empresa_delivery",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX empresadelivery_uq_empresa_delivery ON public.empresadelivery USING btree (empresaid, deliveryid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "empresadelivery_status_check",
+     "tipo": "c",
+     "colunas": [
+      "status"
+     ],
+     "definicao": "CHECK ((status = ANY (ARRAY['A'::bpchar, 'I'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "empresadelivery_deliveryid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "deliveryid"
+     ],
+     "definicao": "FOREIGN KEY (deliveryid) REFERENCES delivery(deliveryid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "delivery"
+    },
+    {
+     "nome": "empresadelivery_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "empresadelivery_pkey",
+     "tipo": "p",
+     "colunas": [
+      "empresadeliveryid"
+     ],
+     "definicao": "PRIMARY KEY (empresadeliveryid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "empresafiscal",
+   "colunas": [
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "ativo",
+     "tipo": "boolean",
+     "padrao": "false",
+     "identity": false,
+     "descricao": "Emissão de cupom fiscal ligada para a empresa.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "ambiente",
+     "tipo": "character(1)",
+     "padrao": "'H'::bpchar",
+     "identity": false,
+     "descricao": "H - Homologação (testes, sem valor fiscal) P - Produção",
+     "obrigatoria": true
+    },
+    {
+     "nome": "cfop",
+     "tipo": "character varying(4)",
+     "padrao": "'5102'::character varying",
+     "identity": false,
+     "descricao": "CFOP dos itens (padrão 5102 - venda de mercadoria adquirida/produzida... conferir com o contador).",
+     "obrigatoria": true
+    },
+    {
+     "nome": "csosn",
+     "tipo": "character varying(3)",
+     "padrao": "'102'::character varying",
+     "identity": false,
+     "descricao": "CSOSN do Simples Nacional (padrão 102 - tributada sem permissão de crédito).",
+     "obrigatoria": true
+    },
+    {
+     "nome": "tokenhomologacao",
+     "tipo": "character varying(100)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Token da empresa na Focus NFe (homologação). Só a função nfce lê.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "tokenproducao",
+     "tipo": "character varying(100)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Token da empresa na Focus NFe (produção). Só a função nfce lê.",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "pk_empresafiscal",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_empresafiscal ON public.empresafiscal USING btree (empresaid)"
+    }
+   ],
+   "descricao": "Configuração do cupom fiscal (NFC-e) da empresa, emitido pela Focus NFe.",
+   "restricoes": [
+    {
+     "nome": "ck_empresafiscal_ambiente",
+     "tipo": "c",
+     "colunas": [
+      "ambiente"
+     ],
+     "definicao": "CHECK ((ambiente = ANY (ARRAY['H'::bpchar, 'P'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_empresafiscal_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_empresafiscal",
+     "tipo": "p",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "PRIMARY KEY (empresaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "empresasetup",
+   "colunas": [
+    {
+     "nome": "empresasetupid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"empresasetup_empresasetupid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "imposto",
+     "tipo": "numeric(5,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "taxaadm",
+     "tipo": "numeric(5,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "taxamotoboy",
+     "tipo": "numeric(6,2)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "taxapix",
+     "tipo": "numeric(6,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "taxacartaocredito",
+     "tipo": "numeric(6,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_empresasetup_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_empresasetup_empresa ON public.empresasetup USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_empresasetup",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_empresasetup ON public.empresasetup USING btree (empresasetupid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_empresasetup_empresaid",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_empresasetup_empresaid ON public.empresasetup USING btree (empresaid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_empresasetup_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_empresasetup",
+     "tipo": "p",
+     "colunas": [
+      "empresasetupid"
+     ],
+     "definicao": "PRIMARY KEY (empresasetupid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "entregarapida",
+   "colunas": [
+    {
+     "nome": "entregarapidaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"entregarapida_entregarapidaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": "Id do sistema para identificar uma empresa de entregas expressas que utilizam API para chamada de serviço de motoboy ou carro.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar a empresa.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome da empresa de entrega rápida.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Status: A - Ativo I - inativo",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_entregarapida_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_entregarapida_empresa ON public.entregarapida USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_entregarapida",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_entregarapida ON public.entregarapida USING btree (entregarapidaid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_nome_empresa",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_nome_empresa ON public.entregarapida USING btree (nome, empresaid)"
+    }
+   ],
+   "descricao": "Cadastro de empresas de entregas rápidas- Lalamove",
+   "restricoes": [
+    {
+     "nome": "fk_entregarapida_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_entregarapida",
+     "tipo": "p",
+     "colunas": [
+      "entregarapidaid"
+     ],
+     "definicao": "PRIMARY KEY (entregarapidaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_nome_empresa",
+     "tipo": "u",
+     "colunas": [
+      "nome",
+      "empresaid"
+     ],
+     "definicao": "UNIQUE (nome, empresaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "estoque",
+   "colunas": [
+    {
+     "nome": "estoqueid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"estoque_estoqueid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "saldoatual",
+     "tipo": "numeric(16,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "saldoatualgramas",
+     "tipo": "numeric(16,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "customedio",
+     "tipo": "numeric(16,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custoatual",
+     "tipo": "numeric(16,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "customediogramas",
+     "tipo": "numeric(16,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custoatualgramas",
+     "tipo": "numeric(16,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "estoqueminimo",
+     "tipo": "numeric(16,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "estoqueseguranca",
+     "tipo": "numeric(16,0)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_estoque_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_estoque_item ON public.estoque USING btree (itemid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_estoque",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_estoque ON public.estoque USING btree (estoqueid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_estoque_empresa_item",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_estoque_empresa_item ON public.estoque USING btree (empresaid, itemid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_estoque_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_estoque_item",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid)",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "pk_estoque",
+     "tipo": "p",
+     "colunas": [
+      "estoqueid"
+     ],
+     "definicao": "PRIMARY KEY (estoqueid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_estoque_empresa_item",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "itemid"
+     ],
+     "definicao": "UNIQUE (empresaid, itemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "estoquelote",
+   "colunas": [
+    {
+     "nome": "estoqueloteid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"estoquelote_estoqueloteid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "compraitemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "estoqueid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "saldoitem",
+     "tipo": "numeric(15,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "saldoitemgrama",
+     "tipo": "numeric(15,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_estoquelote_compraitem",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_estoquelote_compraitem ON public.estoquelote USING btree (compraitemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_estoquelote_estoque",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_estoquelote_estoque ON public.estoquelote USING btree (estoqueid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_estoquelote_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_estoquelote_item ON public.estoquelote USING btree (itemid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_estoquelote",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_estoquelote ON public.estoquelote USING btree (estoqueloteid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_estoquelote_compraitem",
+     "tipo": "f",
+     "colunas": [
+      "compraitemid"
+     ],
+     "definicao": "FOREIGN KEY (compraitemid) REFERENCES compraitem(compraitemid)",
+     "schema_ref": "public",
+     "tabela_ref": "compraitem"
+    },
+    {
+     "nome": "fk_estoquelote_estoque",
+     "tipo": "f",
+     "colunas": [
+      "estoqueid"
+     ],
+     "definicao": "FOREIGN KEY (estoqueid) REFERENCES estoque(estoqueid)",
+     "schema_ref": "public",
+     "tabela_ref": "estoque"
+    },
+    {
+     "nome": "fk_estoquelote_item",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid)",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "pk_estoquelote",
+     "tipo": "p",
+     "colunas": [
+      "estoqueloteid"
+     ],
+     "definicao": "PRIMARY KEY (estoqueloteid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "estoqueprod",
+   "colunas": [
+    {
+     "nome": "estoqueprodid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"estoqueprod_estoqueprodid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "produtoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_estoqueprodrec_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_estoqueprodrec_empresa ON public.estoqueprod USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_estoqueprodrec_produto",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_estoqueprodrec_produto ON public.estoqueprod USING btree (produtoid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_estoqueprodrec",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_estoqueprodrec ON public.estoqueprod USING btree (estoqueprodid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_estoqueprod_empresa_produto",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_estoqueprod_empresa_produto ON public.estoqueprod USING btree (empresaid, produtoid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_estoqueprodrec_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_estoqueprodrec_produto",
+     "tipo": "f",
+     "colunas": [
+      "produtoid"
+     ],
+     "definicao": "FOREIGN KEY (produtoid) REFERENCES produto(produtoid)",
+     "schema_ref": "public",
+     "tabela_ref": "produto"
+    },
+    {
+     "nome": "pk_estoqueprodrec",
+     "tipo": "p",
+     "colunas": [
+      "estoqueprodid"
+     ],
+     "definicao": "PRIMARY KEY (estoqueprodid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_estoqueprod_empresa_produto",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "produtoid"
+     ],
+     "definicao": "UNIQUE (empresaid, produtoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "fornecedor",
+   "colunas": [
+    {
+     "nome": "fornecedorid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"fornecedor_fornecedorid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "razaosocial",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "nomefantasia",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "cnpj",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "urlfornecedor",
+     "tipo": "character varying(100)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipodocumento",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "cpf",
+     "tipo": "character varying(15)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "cep",
+     "tipo": "character(8)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "endereco",
+     "tipo": "character varying(70)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "numero",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "complemento",
+     "tipo": "character varying(60)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "bairro",
+     "tipo": "character varying(60)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "cidade",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "ufid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_fornecedor_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_fornecedor_empresa ON public.fornecedor USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_fornecedor",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_fornecedor ON public.fornecedor USING btree (fornecedorid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_fornecedor_empresa_cnpj",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_fornecedor_empresa_cnpj ON public.fornecedor USING btree (empresaid, cnpj)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_fornecedor_empresa_nomefantasia",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_fornecedor_empresa_nomefantasia ON public.fornecedor USING btree (empresaid, nomefantasia)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fornecedor_cep_formato",
+     "tipo": "c",
+     "colunas": [
+      "cep"
+     ],
+     "definicao": "CHECK (((cep IS NULL) OR (cep ~ '^[0-9]{8}$'::text)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_fornecedor_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fornecedor_ufid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "ufid"
+     ],
+     "definicao": "FOREIGN KEY (ufid) REFERENCES uf(ufid)",
+     "schema_ref": "public",
+     "tabela_ref": "uf"
+    },
+    {
+     "nome": "pk_fornecedor",
+     "tipo": "p",
+     "colunas": [
+      "fornecedorid"
+     ],
+     "definicao": "PRIMARY KEY (fornecedorid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_fornecedor_empresa_cnpj",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "cnpj"
+     ],
+     "definicao": "UNIQUE (empresaid, cnpj)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_fornecedor_empresa_nomefantasia",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nomefantasia"
+     ],
+     "definicao": "UNIQUE (empresaid, nomefantasia)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "ingrediente",
+   "colunas": [
+    {
+     "nome": "ingredienteid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"ingrediente_ingredienteid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "receitaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidadegrama",
+     "tipo": "numeric(10,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custoingrediente",
+     "tipo": "numeric(10,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Custo do ingrediente (moeda), com 2 casas decimais.",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_receitaingrediente_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_receitaingrediente_item ON public.ingrediente USING btree (itemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_receitaingrediente_receita",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_receitaingrediente_receita ON public.ingrediente USING btree (receitaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_ingrediente",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_ingrediente ON public.ingrediente USING btree (ingredienteid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_receitaingrediente_item",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid)",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "fk_receitaingrediente_receita",
+     "tipo": "f",
+     "colunas": [
+      "receitaid"
+     ],
+     "definicao": "FOREIGN KEY (receitaid) REFERENCES receita(receitaid)",
+     "schema_ref": "public",
+     "tabela_ref": "receita"
+    },
+    {
+     "nome": "pk_ingrediente",
+     "tipo": "p",
+     "colunas": [
+      "ingredienteid"
+     ],
+     "definicao": "PRIMARY KEY (ingredienteid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "item",
+   "colunas": [
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"item_itemid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(60)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipoitemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "marcaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "unidadeid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custounitario",
+     "tipo": "real",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "dataatualizacao",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "qtdecomprada",
+     "tipo": "numeric(10,2)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "compraunidadeid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "valorcompra",
+     "tipo": "numeric(12,2)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "fatorconversao",
+     "tipo": "numeric(11,4)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "obs",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "qtdembalagem",
+     "tipo": "integer",
+     "padrao": "1",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "qtditemporembalagem",
+     "tipo": "integer",
+     "padrao": "1",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "conteudounidadeid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "conteudoitem",
+     "tipo": "numeric(12,4)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "qtdecompradaitem",
+     "tipo": "numeric(18,4)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "fornecedorid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "origem",
+     "tipo": "character(1)",
+     "padrao": "'C'::bpchar",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "receitaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Receita que produz o item (receita que virou item). Custo, unidade e rendimento vêm da receita.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "custoultimo",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "customedio",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "custoanterior",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "custoorigem",
+     "tipo": "character(1)",
+     "padrao": "'C'::bpchar",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custorevisar",
+     "tipo": "boolean",
+     "padrao": "false",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataultimacompra",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "custoatualizadoem",
+     "tipo": "timestamp with time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "item_conteudounidadeid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX item_conteudounidadeid_idx ON public.item USING btree (conteudounidadeid)"
+    },
+    {
+     "pk": false,
+     "nome": "item_fornecedorid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX item_fornecedorid_idx ON public.item USING btree (fornecedorid)"
+    },
+    {
+     "pk": false,
+     "nome": "item_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX item_nome_unique ON public.item USING btree (empresaid, nome_norm)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_item_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_item_empresa ON public.item USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_item_marca",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_item_marca ON public.item USING btree (marcaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_item_tipoitem",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_item_tipoitem ON public.item USING btree (tipoitemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_item_unidade",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_item_unidade ON public.item USING btree (unidadeid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_item",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_item ON public.item USING btree (itemid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_item_empresa_nome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_item_empresa_nome ON public.item USING btree (empresaid, nome)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_item_receitaid",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_item_receitaid ON public.item USING btree (receitaid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "ck_item_custoorigem",
+     "tipo": "c",
+     "colunas": [
+      "custoorigem"
+     ],
+     "definicao": "CHECK ((custoorigem = ANY (ARRAY['C'::bpchar, 'U'::bpchar, 'M'::bpchar, 'A'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "item_origem_ck",
+     "tipo": "c",
+     "colunas": [
+      "origem"
+     ],
+     "definicao": "CHECK ((origem = ANY (ARRAY['C'::bpchar, 'P'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_item_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_item_marca",
+     "tipo": "f",
+     "colunas": [
+      "marcaid"
+     ],
+     "definicao": "FOREIGN KEY (marcaid) REFERENCES marca(marcaid)",
+     "schema_ref": "public",
+     "tabela_ref": "marca"
+    },
+    {
+     "nome": "fk_item_receita",
+     "tipo": "f",
+     "colunas": [
+      "receitaid"
+     ],
+     "definicao": "FOREIGN KEY (receitaid) REFERENCES receita(receitaid) ON DELETE RESTRICT",
+     "schema_ref": "public",
+     "tabela_ref": "receita"
+    },
+    {
+     "nome": "fk_item_tipoitem",
+     "tipo": "f",
+     "colunas": [
+      "tipoitemid"
+     ],
+     "definicao": "FOREIGN KEY (tipoitemid) REFERENCES tipoitem(tipoitemid)",
+     "schema_ref": "public",
+     "tabela_ref": "tipoitem"
+    },
+    {
+     "nome": "fk_item_unidade",
+     "tipo": "f",
+     "colunas": [
+      "unidadeid"
+     ],
+     "definicao": "FOREIGN KEY (unidadeid) REFERENCES unidade(unidadeid)",
+     "schema_ref": "public",
+     "tabela_ref": "unidade"
+    },
+    {
+     "nome": "item_compraunidadeid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "compraunidadeid"
+     ],
+     "definicao": "FOREIGN KEY (compraunidadeid) REFERENCES unidade(unidadeid)",
+     "schema_ref": "public",
+     "tabela_ref": "unidade"
+    },
+    {
+     "nome": "item_conteudounidadeid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "conteudounidadeid"
+     ],
+     "definicao": "FOREIGN KEY (conteudounidadeid) REFERENCES unidade(unidadeid)",
+     "schema_ref": "public",
+     "tabela_ref": "unidade"
+    },
+    {
+     "nome": "item_fornecedorid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "fornecedorid"
+     ],
+     "definicao": "FOREIGN KEY (fornecedorid) REFERENCES fornecedor(fornecedorid)",
+     "schema_ref": "public",
+     "tabela_ref": "fornecedor"
+    },
+    {
+     "nome": "pk_item",
+     "tipo": "p",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "PRIMARY KEY (itemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "item_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (empresaid, nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_item_empresa_nome",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome"
+     ],
+     "definicao": "UNIQUE (empresaid, nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_item_receitaid",
+     "tipo": "u",
+     "colunas": [
+      "receitaid"
+     ],
+     "definicao": "UNIQUE (receitaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "itemapelido",
+   "colunas": [
+    {
+     "nome": "itemapelidoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "apelido",
+     "tipo": "character varying(80)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "chave",
+     "tipo": "text",
+     "padrao": "app_texto_chave((apelido)::text)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "datacadastro",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "itemapelido_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX itemapelido_pkey ON public.itemapelido USING btree (itemapelidoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ix_itemapelido_chave",
+     "unico": false,
+     "definicao": "CREATE INDEX ix_itemapelido_chave ON public.itemapelido USING btree (chave)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_itemapelido_item_chave",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_itemapelido_item_chave ON public.itemapelido USING btree (itemid, chave)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "itemapelido_apelido_check",
+     "tipo": "c",
+     "colunas": [
+      "apelido"
+     ],
+     "definicao": "CHECK ((btrim((apelido)::text) <> ''::text))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "itemapelido_itemid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "itemapelido_pkey",
+     "tipo": "p",
+     "colunas": [
+      "itemapelidoid"
+     ],
+     "definicao": "PRIMARY KEY (itemapelidoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "itemcustohistorico",
+   "colunas": [
+    {
+     "nome": "itemcustohistoricoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datahora",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custoantes",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "custodepois",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "origem",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custoultimo",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "customedio",
+     "tipo": "numeric(14,4)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "authid",
+     "tipo": "uuid",
+     "padrao": "auth.uid()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "itemcustohistorico_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX itemcustohistorico_pkey ON public.itemcustohistorico USING btree (itemcustohistoricoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_itemcustohistorico_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_itemcustohistorico_item ON public.itemcustohistorico USING btree (itemid, datahora DESC)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "itemcustohistorico_origem_check",
+     "tipo": "c",
+     "colunas": [
+      "origem"
+     ],
+     "definicao": "CHECK ((origem = ANY (ARRAY['C'::bpchar, 'U'::bpchar, 'M'::bpchar, 'A'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "itemcustohistorico_itemid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "itemcustohistorico_pkey",
+     "tipo": "p",
+     "colunas": [
+      "itemcustohistoricoid"
+     ],
+     "definicao": "PRIMARY KEY (itemcustohistoricoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "itemimagem",
+   "colunas": [
+    {
+     "nome": "itemimagemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "caminho",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Caminho do arquivo no bucket item-imagens",
+     "obrigatoria": true
+    },
+    {
+     "nome": "nomearquivo",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "ordem",
+     "tipo": "integer",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datacriacao",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "itemimagem_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX itemimagem_pkey ON public.itemimagem USING btree (itemimagemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ix_itemimagem_itemid",
+     "unico": false,
+     "definicao": "CREATE INDEX ix_itemimagem_itemid ON public.itemimagem USING btree (itemid)"
+    }
+   ],
+   "descricao": "Imagens do item (arquivo no Storage, bucket item-imagens)",
+   "restricoes": [
+    {
+     "nome": "itemimagem_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "itemimagem_itemid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "itemimagem_pkey",
+     "tipo": "p",
+     "colunas": [
+      "itemimagemid"
+     ],
+     "definicao": "PRIMARY KEY (itemimagemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "kit",
+   "colunas": [
+    {
+     "nome": "kitid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"kit_kitid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "descricao",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custototalprodutos",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "custototalembalagem",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "custototakit",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "custototalcomimposto",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "classificacaokitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "ncm",
+     "tipo": "character varying(8)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "NCM do kit (8 dígitos) para o cupom fiscal (NFC-e).",
+     "obrigatoria": false
+    },
+    {
+     "nome": "canalvenda",
+     "tipo": "character(1)",
+     "padrao": "'T'::bpchar",
+     "identity": false,
+     "descricao": "Canais de venda do kit: T - Todos os canais (Site e delivery); D - Somente delivery",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ix_kit_classificacaokitid",
+     "unico": false,
+     "definicao": "CREATE INDEX ix_kit_classificacaokitid ON public.kit USING btree (classificacaokitid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_kit_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_kit_empresa ON public.kit USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "kit_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX kit_nome_unique ON public.kit USING btree (empresaid, nome_norm)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_kit",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_kit ON public.kit USING btree (kitid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_kit_empresa_nome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_kit_empresa_nome ON public.kit USING btree (empresaid, nome)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "kit_canalvenda_check",
+     "tipo": "c",
+     "colunas": [
+      "canalvenda"
+     ],
+     "definicao": "CHECK ((canalvenda = ANY (ARRAY['T'::bpchar, 'D'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_kit_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "kit_classificacaokitid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "classificacaokitid"
+     ],
+     "definicao": "FOREIGN KEY (classificacaokitid) REFERENCES classificacaokit(classificacaokitid)",
+     "schema_ref": "public",
+     "tabela_ref": "classificacaokit"
+    },
+    {
+     "nome": "pk_kit",
+     "tipo": "p",
+     "colunas": [
+      "kitid"
+     ],
+     "definicao": "PRIMARY KEY (kitid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "kit_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (empresaid, nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_kit_empresa_nome",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome"
+     ],
+     "definicao": "UNIQUE (empresaid, nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "kitembalagem",
+   "colunas": [
+    {
+     "nome": "kitembalagemid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"kitembalagem_kitembalagemid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "kitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidade",
+     "tipo": "numeric(6,0)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_kitembalagem_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_kitembalagem_item ON public.kitembalagem USING btree (itemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_kitembalagem_kit",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_kitembalagem_kit ON public.kitembalagem USING btree (kitid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_kitembalagem",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_kitembalagem ON public.kitembalagem USING btree (kitembalagemid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_kitembalagem_item",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid)",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "fk_kitembalagem_kit",
+     "tipo": "f",
+     "colunas": [
+      "kitid"
+     ],
+     "definicao": "FOREIGN KEY (kitid) REFERENCES kit(kitid)",
+     "schema_ref": "public",
+     "tabela_ref": "kit"
+    },
+    {
+     "nome": "pk_kitembalagem",
+     "tipo": "p",
+     "colunas": [
+      "kitembalagemid"
+     ],
+     "definicao": "PRIMARY KEY (kitembalagemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "kitimagem",
+   "colunas": [
+    {
+     "nome": "kitimagemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "kitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "caminho",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nomearquivo",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "ordem",
+     "tipo": "integer",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datacriacao",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "kitimagem_kitid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX kitimagem_kitid_idx ON public.kitimagem USING btree (kitid)"
+    },
+    {
+     "pk": true,
+     "nome": "kitimagem_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX kitimagem_pkey ON public.kitimagem USING btree (kitimagemid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "kitimagem_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "kitimagem_kitid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "kitid"
+     ],
+     "definicao": "FOREIGN KEY (kitid) REFERENCES kit(kitid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "kit"
+    },
+    {
+     "nome": "kitimagem_pkey",
+     "tipo": "p",
+     "colunas": [
+      "kitimagemid"
+     ],
+     "definicao": "PRIMARY KEY (kitimagemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "kitpreco",
+   "colunas": [
+    {
+     "nome": "kitprecoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "kitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "deliveryid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "valorpraticado",
+     "tipo": "numeric(10,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataatualizacao",
+     "tipo": "timestamp without time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "formapagamento",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Forma de pagamento do preço: P - PIX, C - Cartão de crédito (site); A - Pago no app (delivery)",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "kitpreco_kit_canal_forma_uk",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX kitpreco_kit_canal_forma_uk ON public.kitpreco USING btree (kitid, COALESCE(deliveryid, (0)::bigint), formapagamento)"
+    },
+    {
+     "pk": true,
+     "nome": "kitpreco_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX kitpreco_pkey ON public.kitpreco USING btree (kitprecoid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "ck_kitpreco_formapagamento",
+     "tipo": "c",
+     "colunas": [
+      "deliveryid",
+      "formapagamento"
+     ],
+     "definicao": "CHECK ((((deliveryid IS NULL) AND (formapagamento = ANY (ARRAY['P'::bpchar, 'C'::bpchar]))) OR ((deliveryid IS NOT NULL) AND (formapagamento = 'A'::bpchar))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "kitpreco_deliveryid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "deliveryid"
+     ],
+     "definicao": "FOREIGN KEY (deliveryid) REFERENCES delivery(deliveryid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "delivery"
+    },
+    {
+     "nome": "kitpreco_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "kitpreco_kitid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "kitid"
+     ],
+     "definicao": "FOREIGN KEY (kitid) REFERENCES kit(kitid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "kit"
+    },
+    {
+     "nome": "kitpreco_pkey",
+     "tipo": "p",
+     "colunas": [
+      "kitprecoid"
+     ],
+     "definicao": "PRIMARY KEY (kitprecoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "kitproduto",
+   "colunas": [
+    {
+     "nome": "kitprodutoid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"kitproduto_kitprodutoid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "kitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "produtoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidade",
+     "tipo": "numeric(10,0)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_kitproduto_produto",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_kitproduto_produto ON public.kitproduto USING btree (produtoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_produtokit_kit",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_produtokit_kit ON public.kitproduto USING btree (kitid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_produtokit",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_produtokit ON public.kitproduto USING btree (kitprodutoid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_kitproduto_produto",
+     "tipo": "f",
+     "colunas": [
+      "produtoid"
+     ],
+     "definicao": "FOREIGN KEY (produtoid) REFERENCES produto(produtoid)",
+     "schema_ref": "public",
+     "tabela_ref": "produto"
+    },
+    {
+     "nome": "fk_produtokit_kit",
+     "tipo": "f",
+     "colunas": [
+      "kitid"
+     ],
+     "definicao": "FOREIGN KEY (kitid) REFERENCES kit(kitid)",
+     "schema_ref": "public",
+     "tabela_ref": "kit"
+    },
+    {
+     "nome": "pk_produtokit",
+     "tipo": "p",
+     "colunas": [
+      "kitprodutoid"
+     ],
+     "definicao": "PRIMARY KEY (kitprodutoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "loteprod",
+   "colunas": [
+    {
+     "nome": "loteprodid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"loteprod_loteprodid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "estoqueprodid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datafabricacao",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datavalidade",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "saldo",
+     "tipo": "numeric(15,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_loteprod_estoqueprod",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_loteprod_estoqueprod ON public.loteprod USING btree (estoqueprodid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_loteprod",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_loteprod ON public.loteprod USING btree (loteprodid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_loteprod_estoqueprod",
+     "tipo": "f",
+     "colunas": [
+      "estoqueprodid"
+     ],
+     "definicao": "FOREIGN KEY (estoqueprodid) REFERENCES estoqueprod(estoqueprodid)",
+     "schema_ref": "public",
+     "tabela_ref": "estoqueprod"
+    },
+    {
+     "nome": "pk_loteprod",
+     "tipo": "p",
+     "colunas": [
+      "loteprodid"
+     ],
+     "definicao": "PRIMARY KEY (loteprodid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "marca",
+   "colunas": [
+    {
+     "nome": "marcaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"marca_marcaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_marca_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_marca_empresa ON public.marca USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "marca_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX marca_nome_unique ON public.marca USING btree (empresaid, nome_norm)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_marca",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_marca ON public.marca USING btree (marcaid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_marca_empresanome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_marca_empresanome ON public.marca USING btree (empresaid, nome)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_marca_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_marca",
+     "tipo": "p",
+     "colunas": [
+      "marcaid"
+     ],
+     "definicao": "PRIMARY KEY (marcaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "marca_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (empresaid, nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_marca_empresanome",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome"
+     ],
+     "definicao": "UNIQUE (empresaid, nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "material",
+   "colunas": [
+    {
+     "nome": "materialid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"material_materialid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "itemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "receitaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidade",
+     "tipo": "numeric(3,0)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "customaterial",
+     "tipo": "numeric(10,2)",
+     "padrao": "0.00",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_material_item",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_material_item ON public.material USING btree (itemid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_material_receita",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_material_receita ON public.material USING btree (receitaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_material",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_material ON public.material USING btree (materialid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_material_item",
+     "tipo": "f",
+     "colunas": [
+      "itemid"
+     ],
+     "definicao": "FOREIGN KEY (itemid) REFERENCES item(itemid)",
+     "schema_ref": "public",
+     "tabela_ref": "item"
+    },
+    {
+     "nome": "fk_material_receita",
+     "tipo": "f",
+     "colunas": [
+      "receitaid"
+     ],
+     "definicao": "FOREIGN KEY (receitaid) REFERENCES receita(receitaid)",
+     "schema_ref": "public",
+     "tabela_ref": "receita"
+    },
+    {
+     "nome": "pk_material",
+     "tipo": "p",
+     "colunas": [
+      "materialid"
+     ],
+     "definicao": "PRIMARY KEY (materialid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "notafiscal",
+   "colunas": [
+    {
+     "nome": "notafiscalid",
+     "tipo": "bigint",
+     "padrao": "nextval('notafiscal_notafiscalid_seq'::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "pedidoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "referencia",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Referência enviada à Focus NFe (única).",
+     "obrigatoria": true
+    },
+    {
+     "nome": "ambiente",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Status da Focus: autorizado, erro_autorizacao, denegado, cancelado.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "numero",
+     "tipo": "character varying(15)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "serie",
+     "tipo": "character varying(5)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "chave",
+     "tipo": "character varying(44)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "mensagem",
+     "tipo": "character varying(1000)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "caminhodanfe",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "caminhoxml",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "qrcodeurl",
+     "tipo": "character varying(1000)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "valortotal",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "cpfdestinatario",
+     "tipo": "character varying(14)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "dataemissao",
+     "tipo": "timestamp without time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "usuarioid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "datacancelamento",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "justificativacancelamento",
+     "tipo": "character varying(255)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_notafiscal_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_notafiscal_empresa ON public.notafiscal USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_notafiscal_pedido",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_notafiscal_pedido ON public.notafiscal USING btree (pedidoid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_notafiscal",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_notafiscal ON public.notafiscal USING btree (notafiscalid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_notafiscal_referencia",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_notafiscal_referencia ON public.notafiscal USING btree (referencia)"
+    }
+   ],
+   "descricao": "Cupons fiscais (NFC-e) emitidos pela Focus NFe, um por tentativa de emissão do pedido.",
+   "restricoes": [
+    {
+     "nome": "ck_notafiscal_ambiente",
+     "tipo": "c",
+     "colunas": [
+      "ambiente"
+     ],
+     "definicao": "CHECK ((ambiente = ANY (ARRAY['H'::bpchar, 'P'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_notafiscal_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_notafiscal_pedido",
+     "tipo": "f",
+     "colunas": [
+      "pedidoid"
+     ],
+     "definicao": "FOREIGN KEY (pedidoid) REFERENCES pedido(pedidoid)",
+     "schema_ref": "public",
+     "tabela_ref": "pedido"
+    },
+    {
+     "nome": "pk_notafiscal",
+     "tipo": "p",
+     "colunas": [
+      "notafiscalid"
+     ],
+     "definicao": "PRIMARY KEY (notafiscalid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_notafiscal_referencia",
+     "tipo": "u",
+     "colunas": [
+      "referencia"
+     ],
+     "definicao": "UNIQUE (referencia)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "pagamentoparcelado",
+   "colunas": [
+    {
+     "nome": "pagamentoparceladoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "compraid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Compra a que a parcela pertence",
+     "obrigatoria": true
+    },
+    {
+     "nome": "parcela",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Número da parcela (1, 2, 3...)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "valor",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Valor da parcela (a última absorve a diferença de centavos)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "datapagamento",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data de pagamento da fatura em que a parcela cai",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_pagamentoparcelado_compra",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pagamentoparcelado_compra ON public.pagamentoparcelado USING btree (compraid)"
+    },
+    {
+     "pk": true,
+     "nome": "pagamentoparcelado_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pagamentoparcelado_pkey ON public.pagamentoparcelado USING btree (pagamentoparceladoid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_pagamentoparcelado_compra_parcela",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_pagamentoparcelado_compra_parcela ON public.pagamentoparcelado USING btree (compraid, parcela)"
+    }
+   ],
+   "descricao": "Pagamentos das compras no cartão: parcelas/faturas do crédito e o débito",
+   "restricoes": [
+    {
+     "nome": "pagamentoparcelado_parcela_check",
+     "tipo": "c",
+     "colunas": [
+      "parcela"
+     ],
+     "definicao": "CHECK ((parcela >= 1))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "pagamentoparcelado_compraid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "compraid"
+     ],
+     "definicao": "FOREIGN KEY (compraid) REFERENCES compra(compraid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "compra"
+    },
+    {
+     "nome": "pagamentoparcelado_pkey",
+     "tipo": "p",
+     "colunas": [
+      "pagamentoparceladoid"
+     ],
+     "definicao": "PRIMARY KEY (pagamentoparceladoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_pagamentoparcelado_compra_parcela",
+     "tipo": "u",
+     "colunas": [
+      "compraid",
+      "parcela"
+     ],
+     "definicao": "UNIQUE (compraid, parcela)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "parcela",
+   "colunas": [
+    {
+     "nome": "parcelaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"parcela_parcelaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidade",
+     "tipo": "integer",
+     "padrao": "nextval(('\"parcela_quantidade_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "pk_parcela",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_parcela ON public.parcela USING btree (parcelaid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_parcela_quantidade",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_parcela_quantidade ON public.parcela USING btree (quantidade)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "pk_parcela",
+     "tipo": "p",
+     "colunas": [
+      "parcelaid"
+     ],
+     "definicao": "PRIMARY KEY (parcelaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_parcela_quantidade",
+     "tipo": "u",
+     "colunas": [
+      "quantidade"
+     ],
+     "definicao": "UNIQUE (quantidade)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "pedido",
+   "colunas": [
+    {
+     "nome": "pedidoid",
+     "tipo": "bigint",
+     "padrao": "nextval('pedido_pedidoid_seq'::regclass)",
+     "identity": false,
+     "descricao": "Id do sistema para identificar um pedido.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar a empresa.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "clienteid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar o cliente que fez o pedido.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipopedido",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Tipo de pedido: E - Encomenda (somente produtos); D - Delivery (somente kits); B - Balcão via Whatsapp (somente kits)",
+     "obrigatoria": true
+    },
+    {
+     "nome": "datapedido",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data e hora de registro do pedido.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "usuarioid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do usuário que registrou o pedido",
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataenvio",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data e hora em que o pedido foi despachado.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Status do pedido, na sequência do fluxo desde o registro até o despacho: A - Aguardando pagamento; E - Aguardando embalar; D - Aguardando despachar; X - Despachado; C - Cancelado",
+     "obrigatoria": true
+    },
+    {
+     "nome": "clienteenderecoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Endereço de entrega do pedido. Vazio quando o cliente retira no balcão.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "dataentrega",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data e hora combinadas para a entrega ou retirada do pedido.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "observacao",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Observações do pedido (ex.: recado no cartão, instruções de entrega).",
+     "obrigatoria": false
+    },
+    {
+     "nome": "formaentrega",
+     "tipo": "character(1)",
+     "padrao": "'R'::bpchar",
+     "identity": false,
+     "descricao": "Forma de entrega: R = Retirada pelo cliente, P = Entrega própria (carro da empresa), A = Entregador de aplicativo em pedido do balcão (ex.: entrega avulsa do iFood), D = Delivery por aplicativo (iFood, 99, Keeta...).",
+     "obrigatoria": true
+    },
+    {
+     "nome": "valorfrete",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Frete cobrado do cliente. Usado na entrega própria (P) e no entregador de aplicativo (A).",
+     "obrigatoria": false
+    },
+    {
+     "nome": "empresadeliveryid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Aplicativo de delivery da empresa usado no pedido. Obrigatório quando formaEntrega = A ou D.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "codigoexterno",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Número do pedido (D) ou da entrega (A) no aplicativo, para conferência.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "taxadelivery",
+     "tipo": "numeric(5,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Taxa (%) do aplicativo copiada de EmpresaDelivery no momento do pedido.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "formapagamento",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Forma de pagamento: P - PIX, C - Cartão de crédito, D - Dinheiro, A - Pago no app (delivery)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "datacancelamento",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data/hora em que o pedido foi cancelado (status C)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "motivocancelamento",
+     "tipo": "character varying(300)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Motivo informado ao cancelar o pedido",
+     "obrigatoria": false
+    },
+    {
+     "nome": "valorreembolso",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Valor devolvido ao cliente quando o pedido pago foi cancelado (nulo = sem reembolso)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "datareembolso",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data do reembolso ao cliente",
+     "obrigatoria": false
+    },
+    {
+     "nome": "statuscancelamento",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "entregaservico",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Tipo de veículo da entrega no app integrado (ex.: LALAGO, CAR)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "entregavalor",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Valor cobrado pelo app integrado pela entrega (custo da confeitaria)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "entregastatus",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Situação da entrega no app integrado (ex.: ASSIGNING_DRIVER, ON_GOING, PICKED_UP, COMPLETED, CANCELED)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "entregalink",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Link de acompanhamento da entrega para o cliente",
+     "obrigatoria": false
+    },
+    {
+     "nome": "entregarapidaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Empresa de entrega rápida (ex.: Lalamove) quando formaentrega = A (entregador de app)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "nomeclienteapp",
+     "tipo": "character varying(100)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome do cliente como aparece no app de delivery (só em pedido tipo D, que usa o cliente genérico \"Cliente de aplicativo\").",
+     "obrigatoria": false
+    },
+    {
+     "nome": "pagardepois",
+     "tipo": "boolean",
+     "padrao": "false",
+     "identity": false,
+     "descricao": "Pagar depois: o pedido segue para embalar/despachar antes do pagamento (só Balcão com Retirada ou Entrega própria). Fica \"A receber\" enquanto datarecebimento estiver vazia.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "datarecebimento",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Pagar depois: data/hora em que o pagamento foi recebido (vazia = a receber).",
+     "obrigatoria": false
+    },
+    {
+     "nome": "fretecotado",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Frete cotado no app de entrega (Lalamove, Uber Direct) ao montar o pedido, sem margem e sem imposto. O valor cobrado pelo app ao chamar o entregador fica em entregavalor.",
+     "obrigatoria": false
+    },
+    {
+     "nome": "fretemargem",
+     "tipo": "numeric(5,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Margem de segurança (%) somada ao frete cotado para chegar ao frete cobrado (valorfrete).",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_pedido_cliente",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedido_cliente ON public.pedido USING btree (clienteid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_pedido_clienteendereco",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedido_clienteendereco ON public.pedido USING btree (clienteenderecoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_pedido_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedido_empresa ON public.pedido USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_pedido_entregarapida",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedido_entregarapida ON public.pedido USING btree (entregarapidaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_pedido_usuario",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedido_usuario ON public.pedido USING btree (usuarioid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_pedido",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_pedido ON public.pedido USING btree (pedidoid)"
+    }
+   ],
+   "descricao": "Registro de pedidos. Tipos: E - Encomenda de cliente; D - Pedido feito via Delivery; B - Pedido feito no balcão via Whatsapp",
+   "restricoes": [
+    {
+     "nome": "ck_pedido_datarecebimento",
+     "tipo": "c",
+     "colunas": [
+      "datarecebimento",
+      "pagardepois"
+     ],
+     "definicao": "CHECK (((datarecebimento IS NULL) OR pagardepois))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_delivery",
+     "tipo": "c",
+     "colunas": [
+      "formaentrega",
+      "empresadeliveryid"
+     ],
+     "definicao": "CHECK (((formaentrega = 'D'::bpchar) = (empresadeliveryid IS NOT NULL)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_entregarapida",
+     "tipo": "c",
+     "colunas": [
+      "formaentrega",
+      "entregarapidaid"
+     ],
+     "definicao": "CHECK (((formaentrega = 'A'::bpchar) = (entregarapidaid IS NOT NULL)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_formaentrega",
+     "tipo": "c",
+     "colunas": [
+      "formaentrega"
+     ],
+     "definicao": "CHECK ((formaentrega = ANY (ARRAY['R'::bpchar, 'P'::bpchar, 'A'::bpchar, 'D'::bpchar])))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_formapagamento",
+     "tipo": "c",
+     "colunas": [
+      "formapagamento"
+     ],
+     "definicao": "CHECK (((formapagamento IS NULL) OR (formapagamento = ANY (ARRAY['P'::bpchar, 'C'::bpchar, 'D'::bpchar, 'A'::bpchar]))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_fretecotado",
+     "tipo": "c",
+     "colunas": [
+      "fretecotado"
+     ],
+     "definicao": "CHECK ((fretecotado >= (0)::numeric))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_fretemargem",
+     "tipo": "c",
+     "colunas": [
+      "fretemargem"
+     ],
+     "definicao": "CHECK (((fretemargem >= (0)::numeric) AND (fretemargem <= (100)::numeric)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_nomeclienteapp",
+     "tipo": "c",
+     "colunas": [
+      "tipopedido",
+      "nomeclienteapp"
+     ],
+     "definicao": "CHECK (((tipopedido = 'D'::bpchar) OR (nomeclienteapp IS NULL)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_pagamentoapp",
+     "tipo": "c",
+     "colunas": [
+      "tipopedido",
+      "formapagamento"
+     ],
+     "definicao": "CHECK (((tipopedido = 'D'::bpchar) = (NOT (formapagamento IS DISTINCT FROM 'A'::bpchar))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_pagardepois",
+     "tipo": "c",
+     "colunas": [
+      "pagardepois",
+      "tipopedido",
+      "formaentrega"
+     ],
+     "definicao": "CHECK (((NOT pagardepois) OR ((tipopedido = 'B'::bpchar) AND (formaentrega = ANY (ARRAY['R'::bpchar, 'P'::bpchar])))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_statuscancelamento",
+     "tipo": "c",
+     "colunas": [
+      "statuscancelamento"
+     ],
+     "definicao": "CHECK (((statuscancelamento IS NULL) OR (statuscancelamento = ANY (ARRAY['A'::bpchar, 'E'::bpchar, 'D'::bpchar]))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_pedido_valorreembolso",
+     "tipo": "c",
+     "colunas": [
+      "valorreembolso"
+     ],
+     "definicao": "CHECK (((valorreembolso IS NULL) OR (valorreembolso >= (0)::numeric)))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "fk_pedido_cliente",
+     "tipo": "f",
+     "colunas": [
+      "clienteid"
+     ],
+     "definicao": "FOREIGN KEY (clienteid) REFERENCES cliente(clienteid)",
+     "schema_ref": "public",
+     "tabela_ref": "cliente"
+    },
+    {
+     "nome": "fk_pedido_clienteendereco",
+     "tipo": "f",
+     "colunas": [
+      "clienteenderecoid"
+     ],
+     "definicao": "FOREIGN KEY (clienteenderecoid) REFERENCES clienteendereco(clienteenderecoid)",
+     "schema_ref": "public",
+     "tabela_ref": "clienteendereco"
+    },
+    {
+     "nome": "fk_pedido_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_pedido_empresadelivery",
+     "tipo": "f",
+     "colunas": [
+      "empresadeliveryid"
+     ],
+     "definicao": "FOREIGN KEY (empresadeliveryid) REFERENCES empresadelivery(empresadeliveryid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresadelivery"
+    },
+    {
+     "nome": "fk_pedido_entregarapida",
+     "tipo": "f",
+     "colunas": [
+      "entregarapidaid"
+     ],
+     "definicao": "FOREIGN KEY (entregarapidaid) REFERENCES entregarapida(entregarapidaid)",
+     "schema_ref": "public",
+     "tabela_ref": "entregarapida"
+    },
+    {
+     "nome": "fk_pedido_usuario",
+     "tipo": "f",
+     "colunas": [
+      "usuarioid"
+     ],
+     "definicao": "FOREIGN KEY (usuarioid) REFERENCES usuario(usuarioid)",
+     "schema_ref": "public",
+     "tabela_ref": "usuario"
+    },
+    {
+     "nome": "pk_pedido",
+     "tipo": "p",
+     "colunas": [
+      "pedidoid"
+     ],
+     "definicao": "PRIMARY KEY (pedidoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "pedidocomprovante",
+   "colunas": [
+    {
+     "nome": "pedidocomprovanteid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "pedidoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "caminho",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Caminho do arquivo no bucket pedido-comprovantes",
+     "obrigatoria": true
+    },
+    {
+     "nome": "nomearquivo",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome original do arquivo carregado",
+     "obrigatoria": false
+    },
+    {
+     "nome": "datacriacao",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ix_pedidocomprovante_pedidoid",
+     "unico": false,
+     "definicao": "CREATE INDEX ix_pedidocomprovante_pedidoid ON public.pedidocomprovante USING btree (pedidoid)"
+    },
+    {
+     "pk": true,
+     "nome": "pedidocomprovante_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pedidocomprovante_pkey ON public.pedidocomprovante USING btree (pedidocomprovanteid)"
+    }
+   ],
+   "descricao": "Comprovantes de pagamento do pedido (arquivo no Storage, bucket privado pedido-comprovantes)",
+   "restricoes": [
+    {
+     "nome": "pedidocomprovante_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pedidocomprovante_pedidoid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "pedidoid"
+     ],
+     "definicao": "FOREIGN KEY (pedidoid) REFERENCES pedido(pedidoid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "pedido"
+    },
+    {
+     "nome": "pedidocomprovante_pkey",
+     "tipo": "p",
+     "colunas": [
+      "pedidocomprovanteid"
+     ],
+     "definicao": "PRIMARY KEY (pedidocomprovanteid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "pedidofoto",
+   "colunas": [
+    {
+     "nome": "pedidoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datafoto",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Quando a foto foi tirada ou refeita (hora de Brasília).",
+     "obrigatoria": true
+    },
+    {
+     "nome": "dados",
+     "tipo": "jsonb",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Linhas dos cadastros (kitproduto, kitembalagem, produtoreceita, empresasetup, despesas) no mesmo formato que o relatório de Faturamento consulta.",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_pedidofoto_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedidofoto_empresa ON public.pedidofoto USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_pedidofoto",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_pedidofoto ON public.pedidofoto USING btree (pedidoid)"
+    }
+   ],
+   "descricao": "Custos, taxas e despesas usados no lucro do pedido, como estavam quando ele foi pago.",
+   "restricoes": [
+    {
+     "nome": "fk_pedidofoto_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_pedidofoto_pedido",
+     "tipo": "f",
+     "colunas": [
+      "pedidoid"
+     ],
+     "definicao": "FOREIGN KEY (pedidoid) REFERENCES pedido(pedidoid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "pedido"
+    },
+    {
+     "nome": "pk_pedidofoto",
+     "tipo": "p",
+     "colunas": [
+      "pedidoid"
+     ],
+     "definicao": "PRIMARY KEY (pedidoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "pedidokit",
+   "colunas": [
+    {
+     "nome": "pedidokitid",
+     "tipo": "bigint",
+     "padrao": "nextval('pedidokit_pedidokitid_seq'::regclass)",
+     "identity": false,
+     "descricao": "Id do sistema para identificar um kit do pedido",
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar a empresa.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "pedidoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id para identificar o pedido",
+     "obrigatoria": true
+    },
+    {
+     "nome": "kitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id para identificar o kit",
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidade",
+     "tipo": "numeric(12,0)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Quantidade de kits constantes no pedido",
+     "obrigatoria": true
+    },
+    {
+     "nome": "precounitario",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Preço do kit no momento do pedido.",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_pedidokit_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedidokit_empresa ON public.pedidokit USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_pedidokit_kit",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedidokit_kit ON public.pedidokit USING btree (kitid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_pedidokit_pedido",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_pedidokit_pedido ON public.pedidokit USING btree (pedidoid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_pedidokit",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_pedidokit ON public.pedidokit USING btree (pedidokitid)"
+    }
+   ],
+   "descricao": "Registra os kits que devem ser produzidos para atender o pedido.",
+   "restricoes": [
+    {
+     "nome": "fk_pedidokit_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_pedidokit_kit",
+     "tipo": "f",
+     "colunas": [
+      "kitid"
+     ],
+     "definicao": "FOREIGN KEY (kitid) REFERENCES kit(kitid)",
+     "schema_ref": "public",
+     "tabela_ref": "kit"
+    },
+    {
+     "nome": "fk_pedidokit_pedido",
+     "tipo": "f",
+     "colunas": [
+      "pedidoid"
+     ],
+     "definicao": "FOREIGN KEY (pedidoid) REFERENCES pedido(pedidoid)",
+     "schema_ref": "public",
+     "tabela_ref": "pedido"
+    },
+    {
+     "nome": "pk_pedidokit",
+     "tipo": "p",
+     "colunas": [
+      "pedidokitid"
+     ],
+     "definicao": "PRIMARY KEY (pedidokitid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "produto",
+   "colunas": [
+    {
+     "nome": "produtoid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"produto_produtoid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "codigo",
+     "tipo": "character varying(10)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "descricao",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "qtdestoque",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "estoqueminimo",
+     "tipo": "numeric(10,0)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custototalreceita",
+     "tipo": "numeric(15,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "valorproduto",
+     "tipo": "numeric(15,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "valorvenda",
+     "tipo": "numeric(10,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "qtdestoqueinicial",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "categoriaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "difpercentualvalor",
+     "tipo": "numeric(10,2)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "qtdproduzida",
+     "tipo": "integer",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataatualizacaovalorvenda",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Data/hora (UTC) da última atualização manual do valor de venda (produto.valorvenda).",
+     "obrigatoria": false
+    },
+    {
+     "nome": "lucroatual",
+     "tipo": "numeric(6,2)",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "ncm",
+     "tipo": "character varying(8)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "NCM do produto (8 dígitos).",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_produto_categoria",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_produto_categoria ON public.produto USING btree (categoriaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_produto_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_produto_empresa ON public.produto USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_produto",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_produto ON public.produto USING btree (produtoid)"
+    },
+    {
+     "pk": false,
+     "nome": "produto_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX produto_nome_unique ON public.produto USING btree (empresaid, nome_norm)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_produto_empresa_codigo",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_produto_empresa_codigo ON public.produto USING btree (empresaid, codigo)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_produto_empresa_nome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_produto_empresa_nome ON public.produto USING btree (empresaid, nome)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_produto_categoria",
+     "tipo": "f",
+     "colunas": [
+      "categoriaid"
+     ],
+     "definicao": "FOREIGN KEY (categoriaid) REFERENCES categoria(categoriaid)",
+     "schema_ref": "public",
+     "tabela_ref": "categoria"
+    },
+    {
+     "nome": "fk_produto_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_produto",
+     "tipo": "p",
+     "colunas": [
+      "produtoid"
+     ],
+     "definicao": "PRIMARY KEY (produtoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "produto_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (empresaid, nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_produto_empresa_codigo",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "codigo"
+     ],
+     "definicao": "UNIQUE (empresaid, codigo)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_produto_empresa_nome",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome"
+     ],
+     "definicao": "UNIQUE (empresaid, nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "produtoimagem",
+   "colunas": [
+    {
+     "nome": "produtoimagemid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": true,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "produtoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "caminho",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nomearquivo",
+     "tipo": "text",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "ordem",
+     "tipo": "integer",
+     "padrao": "0",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datacriacao",
+     "tipo": "timestamp with time zone",
+     "padrao": "now()",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "produtoimagem_pkey",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX produtoimagem_pkey ON public.produtoimagem USING btree (produtoimagemid)"
+    },
+    {
+     "pk": false,
+     "nome": "produtoimagem_produtoid_idx",
+     "unico": false,
+     "definicao": "CREATE INDEX produtoimagem_produtoid_idx ON public.produtoimagem USING btree (produtoid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "produtoimagem_empresaid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "produtoimagem_produtoid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "produtoid"
+     ],
+     "definicao": "FOREIGN KEY (produtoid) REFERENCES produto(produtoid) ON DELETE CASCADE",
+     "schema_ref": "public",
+     "tabela_ref": "produto"
+    },
+    {
+     "nome": "produtoimagem_pkey",
+     "tipo": "p",
+     "colunas": [
+      "produtoimagemid"
+     ],
+     "definicao": "PRIMARY KEY (produtoimagemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "produtoreceita",
+   "colunas": [
+    {
+     "nome": "produtoreceitaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"produtoreceita_produtoreceitaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "produtoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "receitaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidadereceita",
+     "tipo": "numeric(10,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_produtoreceita_produto",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_produtoreceita_produto ON public.produtoreceita USING btree (produtoid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_produtoreceita_receita",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_produtoreceita_receita ON public.produtoreceita USING btree (receitaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_produtoreceita",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_produtoreceita ON public.produtoreceita USING btree (produtoreceitaid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_produtoreceita_produto",
+     "tipo": "f",
+     "colunas": [
+      "produtoid"
+     ],
+     "definicao": "FOREIGN KEY (produtoid) REFERENCES produto(produtoid)",
+     "schema_ref": "public",
+     "tabela_ref": "produto"
+    },
+    {
+     "nome": "fk_produtoreceita_receita",
+     "tipo": "f",
+     "colunas": [
+      "receitaid"
+     ],
+     "definicao": "FOREIGN KEY (receitaid) REFERENCES receita(receitaid)",
+     "schema_ref": "public",
+     "tabela_ref": "receita"
+    },
+    {
+     "nome": "pk_produtoreceita",
+     "tipo": "p",
+     "colunas": [
+      "produtoreceitaid"
+     ],
+     "definicao": "PRIMARY KEY (produtoreceitaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "receita",
+   "colunas": [
+    {
+     "nome": "receitaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"receita_receitaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(60)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "descricao",
+     "tipo": "character varying(500)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "qtdreceita",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custoreceita",
+     "tipo": "numeric(12,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "unidadeid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custototalingrediente",
+     "tipo": "numeric(12,2)",
+     "padrao": "0.00",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "custototalmaterial",
+     "tipo": "numeric(12,2)",
+     "padrao": "0.00",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "virouitem",
+     "tipo": "boolean",
+     "padrao": "false",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_receita_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_receita_empresa ON public.receita USING btree (empresaid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_receita_unidade",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_receita_unidade ON public.receita USING btree (unidadeid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_receita",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_receita ON public.receita USING btree (receitaid)"
+    },
+    {
+     "pk": false,
+     "nome": "receita_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX receita_nome_unique ON public.receita USING btree (empresaid, nome_norm)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_receita_empresa_nome",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_receita_empresa_nome ON public.receita USING btree (empresaid, nome)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_receita_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "fk_receita_unidade",
+     "tipo": "f",
+     "colunas": [
+      "unidadeid"
+     ],
+     "definicao": "FOREIGN KEY (unidadeid) REFERENCES unidade(unidadeid)",
+     "schema_ref": "public",
+     "tabela_ref": "unidade"
+    },
+    {
+     "nome": "pk_receita",
+     "tipo": "p",
+     "colunas": [
+      "receitaid"
+     ],
+     "definicao": "PRIMARY KEY (receitaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "receita_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (empresaid, nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_receita_empresa_nome",
+     "tipo": "u",
+     "colunas": [
+      "empresaid",
+      "nome"
+     ],
+     "definicao": "UNIQUE (empresaid, nome)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "statusencomenda",
+   "colunas": [
+    {
+     "nome": "statusencomendaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"statusencomenda_statusencomendaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "encomendaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datastatus",
+     "tipo": "timestamp without time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_statusencomenda_encomenda",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_statusencomenda_encomenda ON public.statusencomenda USING btree (encomendaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_statusencomenda",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_statusencomenda ON public.statusencomenda USING btree (statusencomendaid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "pk_statusencomenda",
+     "tipo": "p",
+     "colunas": [
+      "statusencomendaid"
+     ],
+     "definicao": "PRIMARY KEY (statusencomendaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "taxaadquirente",
+   "colunas": [
+    {
+     "nome": "taxaadquirenteid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"taxaadquirente_taxaadquirenteid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "adquirenteid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "formapagamentoid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "diasmais",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "taxa",
+     "tipo": "numeric(5,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_taxaadquirente_adquirente",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_taxaadquirente_adquirente ON public.taxaadquirente USING btree (adquirenteid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_taxaadquirente_formapagamento",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_taxaadquirente_formapagamento ON public.taxaadquirente USING btree (formapagamentoid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_taxaadquirente",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_taxaadquirente ON public.taxaadquirente USING btree (taxaadquirenteid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_taxaadquirente_adquirente_formapagamento",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_taxaadquirente_adquirente_formapagamento ON public.taxaadquirente USING btree (adquirenteid, formapagamentoid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_taxaadquirente_adquirente",
+     "tipo": "f",
+     "colunas": [
+      "adquirenteid"
+     ],
+     "definicao": "FOREIGN KEY (adquirenteid) REFERENCES adquirente(adquirenteid)",
+     "schema_ref": "public",
+     "tabela_ref": "adquirente"
+    },
+    {
+     "nome": "pk_taxaadquirente",
+     "tipo": "p",
+     "colunas": [
+      "taxaadquirenteid"
+     ],
+     "definicao": "PRIMARY KEY (taxaadquirenteid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_taxaadquirente_adquirente_formapagamento",
+     "tipo": "u",
+     "colunas": [
+      "adquirenteid",
+      "formapagamentoid"
+     ],
+     "definicao": "UNIQUE (adquirenteid, formapagamentoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "tipoendereco",
+   "colunas": [
+    {
+     "nome": "tipoenderecoid",
+     "tipo": "bigint",
+     "padrao": "nextval('tipoendereco_tipoenderecoid_seq'::regclass)",
+     "identity": false,
+     "descricao": "Id do sistema para identificar o tipo de endereço do cliente para entrega de pedidos.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(20)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Nome do tipo de endereço: Residencial, Comercial, De Parente, etc...",
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Id do sistema para identificar a empresa.",
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Status do tipo de endereço. A - ativo I - inativo",
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_tipoendereco_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_tipoendereco_empresa ON public.tipoendereco USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_tipoendereco",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_tipoendereco ON public.tipoendereco USING btree (tipoenderecoid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_tipoendereco_nome_empresa",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_tipoendereco_nome_empresa ON public.tipoendereco USING btree (nome, empresaid)"
+    }
+   ],
+   "descricao": "Cadastro de tipos de endereço do cliente: Residencial, Comercial, De Parente, De Amigo, etc.",
+   "restricoes": [
+    {
+     "nome": "fk_tipoendereco_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_tipoendereco",
+     "tipo": "p",
+     "colunas": [
+      "tipoenderecoid"
+     ],
+     "definicao": "PRIMARY KEY (tipoenderecoid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_tipoendereco_nome_empresa",
+     "tipo": "u",
+     "colunas": [
+      "nome",
+      "empresaid"
+     ],
+     "definicao": "UNIQUE (nome, empresaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "tipoitem",
+   "colunas": [
+    {
+     "nome": "tipoitemid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"tipoitem_tipoitemid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((nome)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "pk_tipoitem",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_tipoitem ON public.tipoitem USING btree (tipoitemid)"
+    },
+    {
+     "pk": false,
+     "nome": "tipoitem_nome_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX tipoitem_nome_unique ON public.tipoitem USING btree (nome_norm)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "pk_tipoitem",
+     "tipo": "p",
+     "colunas": [
+      "tipoitemid"
+     ],
+     "definicao": "PRIMARY KEY (tipoitemid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "tipoitem_nome_unique",
+     "tipo": "u",
+     "colunas": [
+      "nome_norm"
+     ],
+     "definicao": "UNIQUE (nome_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "totaldespesas",
+   "colunas": [
+    {
+     "nome": "totaldespesasid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"totaldespesas_totaldespesasid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "totaldespesafixa",
+     "tipo": "numeric(10,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "totaldespesavariavel",
+     "tipo": "numeric(10,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_totaldespesas_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_totaldespesas_empresa ON public.totaldespesas USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_totaldespesas",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_totaldespesas ON public.totaldespesas USING btree (totaldespesasid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_totaldespesas_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_totaldespesas",
+     "tipo": "p",
+     "colunas": [
+      "totaldespesasid"
+     ],
+     "definicao": "PRIMARY KEY (totaldespesasid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "uf",
+   "colunas": [
+    {
+     "nome": "ufid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"uf_ufid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "sigla",
+     "tipo": "character(2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(50)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "pk_uf",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_uf ON public.uf USING btree (ufid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "pk_uf",
+     "tipo": "p",
+     "colunas": [
+      "ufid"
+     ],
+     "definicao": "PRIMARY KEY (ufid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "unidade",
+   "colunas": [
+    {
+     "nome": "unidadeid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"unidade_unidadeid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "unidade",
+     "tipo": "character varying(10)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "unidade_norm",
+     "tipo": "text",
+     "padrao": "lower(regexp_replace(btrim((unidade)::text), '\\s+'::text, ' '::text, 'g'::text))",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "grupo",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "M = massa, V = volume, C = comprimento; nulo = contagem (só converte para ela mesma)",
+     "obrigatoria": false
+    },
+    {
+     "nome": "fatorbase",
+     "tipo": "numeric(14,6)",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Quanto 1 desta unidade vale na unidade base do grupo (g, ml, cm). Ex.: kg = 1000",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": true,
+     "nome": "pk_unidade",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_unidade ON public.unidade USING btree (unidadeid)"
+    },
+    {
+     "pk": false,
+     "nome": "unidade_unidade_unique",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX unidade_unidade_unique ON public.unidade USING btree (unidade_norm)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "ck_unidade_fatorbase",
+     "tipo": "c",
+     "colunas": [
+      "grupo",
+      "fatorbase"
+     ],
+     "definicao": "CHECK ((((grupo IS NULL) AND (fatorbase IS NULL)) OR ((grupo IS NOT NULL) AND (fatorbase > (0)::numeric))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "ck_unidade_grupo",
+     "tipo": "c",
+     "colunas": [
+      "grupo"
+     ],
+     "definicao": "CHECK (((grupo IS NULL) OR (grupo = ANY (ARRAY['M'::bpchar, 'V'::bpchar, 'C'::bpchar]))))",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "pk_unidade",
+     "tipo": "p",
+     "colunas": [
+      "unidadeid"
+     ],
+     "definicao": "PRIMARY KEY (unidadeid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "unidade_unidade_unique",
+     "tipo": "u",
+     "colunas": [
+      "unidade_norm"
+     ],
+     "definicao": "UNIQUE (unidade_norm)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "usuario",
+   "colunas": [
+    {
+     "nome": "usuarioid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"usuario_usuarioid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "nome",
+     "tipo": "character varying(25)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "sobrenome",
+     "tipo": "character varying(30)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "email",
+     "tipo": "character varying(40)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "status",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "dataprimeiroacesso",
+     "tipo": "timestamp with time zone",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": false
+    },
+    {
+     "nome": "tipousuario",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "authid",
+     "tipo": "uuid",
+     "padrao": null,
+     "identity": false,
+     "descricao": "Conta do usuário no Supabase Auth (login). A senha fica só lá, criptografada.",
+     "obrigatoria": false
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_usuario_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_usuario_empresa ON public.usuario USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_usuario",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_usuario ON public.usuario USING btree (usuarioid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_usuario_authid",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_usuario_authid ON public.usuario USING btree (authid)"
+    },
+    {
+     "pk": false,
+     "nome": "uk_usuario_email",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX uk_usuario_email ON public.usuario USING btree (email)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_usuario_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "usuario_authid_fkey",
+     "tipo": "f",
+     "colunas": [
+      "authid"
+     ],
+     "definicao": "FOREIGN KEY (authid) REFERENCES auth.users(id) ON DELETE SET NULL",
+     "schema_ref": "auth",
+     "tabela_ref": "users"
+    },
+    {
+     "nome": "pk_usuario",
+     "tipo": "p",
+     "colunas": [
+      "usuarioid"
+     ],
+     "definicao": "PRIMARY KEY (usuarioid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    },
+    {
+     "nome": "uk_usuario_email",
+     "tipo": "u",
+     "colunas": [
+      "email"
+     ],
+     "definicao": "UNIQUE (email)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "vendadireta",
+   "colunas": [
+    {
+     "nome": "vendadiretaid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"vendadireta_vendadiretaid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "empresaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "tipo",
+     "tipo": "character(1)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "datavenda",
+     "tipo": "date",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "valortotal",
+     "tipo": "numeric(15,2)",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_vendaefetivada_empresa",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_vendaefetivada_empresa ON public.vendadireta USING btree (empresaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_vendaefetivada",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_vendaefetivada ON public.vendadireta USING btree (vendadiretaid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_vendaefetivada_empresa",
+     "tipo": "f",
+     "colunas": [
+      "empresaid"
+     ],
+     "definicao": "FOREIGN KEY (empresaid) REFERENCES empresa(empresaid)",
+     "schema_ref": "public",
+     "tabela_ref": "empresa"
+    },
+    {
+     "nome": "pk_vendaefetivada",
+     "tipo": "p",
+     "colunas": [
+      "vendadiretaid"
+     ],
+     "definicao": "PRIMARY KEY (vendadiretaid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  },
+  {
+   "rls": true,
+   "tabela": "vendadiretakit",
+   "colunas": [
+    {
+     "nome": "vendadiretakitid",
+     "tipo": "bigint",
+     "padrao": "nextval(('\"vendadiretakit_vendadiretakitid_seq\"'::text)::regclass)",
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "vendadiretaid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "kitid",
+     "tipo": "bigint",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    },
+    {
+     "nome": "quantidade",
+     "tipo": "integer",
+     "padrao": null,
+     "identity": false,
+     "descricao": null,
+     "obrigatoria": true
+    }
+   ],
+   "indices": [
+    {
+     "pk": false,
+     "nome": "ixfk_vendadiretakit_kit",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_vendadiretakit_kit ON public.vendadiretakit USING btree (kitid)"
+    },
+    {
+     "pk": false,
+     "nome": "ixfk_vendadiretakit_vendadireta",
+     "unico": false,
+     "definicao": "CREATE INDEX ixfk_vendadiretakit_vendadireta ON public.vendadiretakit USING btree (vendadiretaid)"
+    },
+    {
+     "pk": true,
+     "nome": "pk_vendadiretakit",
+     "unico": true,
+     "definicao": "CREATE UNIQUE INDEX pk_vendadiretakit ON public.vendadiretakit USING btree (vendadiretakitid)"
+    }
+   ],
+   "descricao": null,
+   "restricoes": [
+    {
+     "nome": "fk_vendadiretakit_kit",
+     "tipo": "f",
+     "colunas": [
+      "kitid"
+     ],
+     "definicao": "FOREIGN KEY (kitid) REFERENCES kit(kitid)",
+     "schema_ref": "public",
+     "tabela_ref": "kit"
+    },
+    {
+     "nome": "fk_vendadiretakit_vendadireta",
+     "tipo": "f",
+     "colunas": [
+      "vendadiretaid"
+     ],
+     "definicao": "FOREIGN KEY (vendadiretaid) REFERENCES vendadireta(vendadiretaid)",
+     "schema_ref": "public",
+     "tabela_ref": "vendadireta"
+    },
+    {
+     "nome": "pk_vendadiretakit",
+     "tipo": "p",
+     "colunas": [
+      "vendadiretakitid"
+     ],
+     "definicao": "PRIMARY KEY (vendadiretakitid)",
+     "schema_ref": null,
+     "tabela_ref": null
+    }
+   ]
+  }
+ ]
+}
