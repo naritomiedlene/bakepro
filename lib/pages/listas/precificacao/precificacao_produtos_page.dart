@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/nav.dart';
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/relatorios/precificacao_pdf_report.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -231,6 +232,7 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
         rows.add(
           _ProdutoPrecificacaoRow(
             produtoId: produtoId,
+            revenda: _revendas.contains(produtoId),
             codigo: (p['codigo'] ?? '').toString().trim(),
             nome: (p['nome'] ?? '').toString().trim(),
             descricao: (p['descricao'] ?? '').toString().trim(),
@@ -309,6 +311,9 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
     );
   }
 
+  /// Produtos de revenda carregados (custo do item comprado, sem receita).
+  Set<int> _revendas = const {};
+
   Future<Map<int, double>> _computeCustoProducao(List<int> produtoIds) async {
     if (produtoIds.isEmpty) return const {};
     try {
@@ -318,10 +323,13 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
           .select('produtoid,quantidadereceita, receita:receitaid(custoreceita,qtdreceita)')
           .inFilter('produtoid', produtoIds)
           .limit(5000);
+      // Revenda: o item comprado entra como uma receita de 1 unidade.
+      final revenda = await ProdutoRevenda.comoReceitas(produtoIds);
+      _revendas = {for (final r in revenda) (r['produtoid'] as num).toInt()};
 
       final totals = <int, double>{};
       if (prs is List) {
-        for (final pr in prs) {
+        for (final pr in [...prs, ...revenda]) {
           if (pr is! Map) continue;
           final produtoIdRaw = pr['produtoid'];
           if (produtoIdRaw is! num) continue;
@@ -1105,14 +1113,14 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
         final rawPerRow = (availableHeight - rowGap - safetyPx) / 2;
         final perRowHeight = emGrade ? 58.0 : (rawPerRow.isFinite ? rawPerRow : 72.0).clamp(0.0, 92.0);
         final firstLine = [
-          _Metric(height: perRowHeight, label: 'Custo de produção', value: formatPtBrCurrency(row.custoProducao), dense: true, total: true),
+          _Metric(height: perRowHeight, label: row.revenda ? 'Custo do item' : 'Custo de produção', value: formatPtBrCurrency(row.custoProducao), dense: true, total: true),
           _Metric(
             height: perRowHeight,
             label: 'Qtd produzida',
-            value: qtd % 1 == 0 ? qtd.toStringAsFixed(0) : formatPtBrMoney(qtd),
+            value: row.revenda ? '—' : (qtd % 1 == 0 ? qtd.toStringAsFixed(0) : formatPtBrMoney(qtd)),
             dense: true,
           ),
-          _Metric(height: perRowHeight, label: 'Custo produção / un.', value: formatPtBrCurrency(row.custoUnitario), dense: true, calculated: true),
+          _Metric(height: perRowHeight, label: row.revenda ? 'Custo / un.' : 'Custo produção / un.', value: formatPtBrCurrency(row.custoUnitario), dense: true, calculated: true),
           _Metric(height: perRowHeight, label: 'Despesa fixa / un.', value: formatPtBrCurrency(row.despesaFixaPorUnidade), dense: true, calculated: true),
           _Metric(height: perRowHeight, label: 'Despesa variável / un.', value: formatPtBrCurrency(row.despesaVariavelPorUnidade), dense: true, calculated: true),
         ];
@@ -1459,6 +1467,7 @@ class _CategoriaOption {
 class _ProdutoPrecificacaoRow {
   const _ProdutoPrecificacaoRow({
     required this.produtoId,
+    required this.revenda,
     required this.codigo,
     required this.nome,
     required this.descricao,
@@ -1477,6 +1486,7 @@ class _ProdutoPrecificacaoRow {
   });
 
   final int produtoId;
+  final bool revenda;
   final String codigo;
   final String nome;
   final String descricao;

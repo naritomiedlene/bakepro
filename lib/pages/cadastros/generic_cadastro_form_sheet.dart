@@ -16,6 +16,7 @@ import 'package:bakepro/pages/cadastros/item/item_embalagens_section.dart';
 import 'package:bakepro/services/cep_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/kit_service.dart';
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -578,6 +579,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   bool get _isUsuario => widget.definition.keyName == 'usuario';
 
   bool get _isProduto => widget.definition.keyName == 'produto';
+
+  /// Produto de revenda: escolhe o item comprado e não tem quantidade produzida.
+  bool get _isProdutoRevenda => _isProduto && _ctrls['tipo']?.text.trim().toUpperCase() == ProdutoRevenda.revenda;
 
   bool get _isItem => widget.definition.keyName == 'item';
 
@@ -1322,6 +1326,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       if (ctrl != null && ctrl.text.trim().isEmpty) ctrl.text = kitCanalVendaTodos;
     }
 
+    // Produto: tipo padrão "Fabricado" (F).
+    if (_isProduto) {
+      final ctrl = _ctrls['tipo'];
+      if (ctrl != null && ctrl.text.trim().isEmpty) ctrl.text = ProdutoRevenda.fabricado;
+    }
+
     // Item: origem padrão "Comprado" (C) — no novo item e em item antigo sem valor.
     if (_isItem) {
       final ctrl = _ctrls['origem'];
@@ -1659,6 +1669,11 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       filters['tipoitemid'] = 4;
     }
 
+    // Produto de revenda -> Item: somente itens do tipo "Revenda".
+    if (_isProduto && f.column == 'itemid' && fk.table == 'item') {
+      filters['tipoitemid'] = ProdutoRevenda.tipoItemId;
+    }
+
     // KitProduto -> Produto: somente produtos ativos (status='A') no combo.
     if (widget.definition.keyName == 'kitproduto' && f.column == 'produtoid' && fk.table == 'produto') {
       filters['status'] = 'A';
@@ -1926,7 +1941,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
     // KitEmbalagem -> Item: unidade e custo unitário da embalagem, para o
     // rótulo da Quantidade e o card de custo ao lado.
-    if (key == 'kitembalagem' && f.column == 'itemid' && fk.table == 'item') {
+    // Produto de revenda: idem, para mostrar o custo do produto.
+    if ((key == 'kitembalagem' || key == 'produto') && f.column == 'itemid' && fk.table == 'item') {
       return '$base, custounitario, unidade:unidadeid(unidade)';
     }
 
@@ -1947,6 +1963,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     'item.marcaid',
     'ingrediente.itemid',
     'kitembalagem.itemid',
+    'produto.itemid',
     'compra.fornecedorid',
     'compra.cartaopagamentoid',
     'embalagemcompra.itemid',
@@ -1960,6 +1977,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   static const _inlineCreateForced = <String, Map<String, dynamic>>{
     'ingrediente.itemid': {'tipoitemid': 1},
     'kitembalagem.itemid': {'tipoitemid': 2},
+    'produto.itemid': {'tipoitemid': ProdutoRevenda.tipoItemId},
   };
 
   CadastroDefinition? _inlineCreateDefinitionFor(CadastroField f) {
@@ -2289,6 +2307,21 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
   String? _receitaItemUnidade() {
     final unidade = (_receitaItemSelecionado()?['unidade'] as Map?)?['unidade']?.toString().trim();
     return (unidade == null || unidade.isEmpty) ? null : unidade;
+  }
+
+  /// Produto de revenda: o custo que o produto terá (1 unidade de uso do item).
+  String? _revendaCustoTexto() {
+    final id = num.tryParse(_ctrls['itemid']?.text.trim() ?? '');
+    if (id == null) return null;
+    final item = (_fkOptions['itemid'] ?? const <Map<String, dynamic>>[]).where((r) => r['itemid'] == id).firstOrNull;
+    if (item == null) return null;
+    final bruto = item['custounitario'];
+    final num custo = bruto is num ? bruto : _parsePtBrNumber((bruto ?? '').toString()) ?? 0;
+    final unidade = (item['unidade'] as Map?)?['unidade']?.toString().trim() ?? '';
+    if (custo <= 0) {
+      return 'Este item ainda não tem custo. Abra o item em Cadastros > Item e informe a embalagem de compra dele.';
+    }
+    return 'Custo do produto: ${_formatPtBrCurrencyThousands(custo, 2)} (1 ${unidade.isEmpty ? 'unidade' : unidade} do item).';
   }
 
   /// Ingrediente/Material: observação do item selecionado, abaixo do combo
@@ -3478,6 +3511,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           // Item: o custo unitário aparece no card ao lado do Valor da compra.
           (_isItem && f.column == 'custounitario') ||
           (_isStatusField(f) && !_isEdit) ||
+          // Produto: o item é só da revenda; a qtde produzida, só do fabricado.
+          (_isProduto && f.column == 'itemid' && !_isProdutoRevenda) ||
+          (_isProdutoRevenda && f.column == 'qtdproduzida') ||
           // Compra: cartão só em débito/crédito; parcelas só no crédito (linha
           // própria com o valor da parcela, montada em `qtdparcelas`).
           (_isCompra && f.column == 'cartaopagamentoid' && _compraTipoCartao == null) ||
@@ -3504,6 +3540,14 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           if (obs != null) {
             children.add(const SizedBox(height: AppSpacing.sm));
             children.add(_buildReceitaItemObservacao(context, obs));
+          }
+        }
+
+        if (_isProduto && f.column == 'itemid') {
+          final custo = _revendaCustoTexto();
+          if (custo != null) {
+            children.add(const SizedBox(height: AppSpacing.sm));
+            children.add(_buildReceitaItemObservacao(context, custo));
           }
         }
 
@@ -3600,6 +3644,15 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         // Para evitar enviar um valor formatado (dd/MM...) no payload, ignoramos
         // o texto do input e deixamos a lógica de updatedAt preencher o ISO.
         if (f.column.toLowerCase() == 'dataatualizacao') {
+          continue;
+        }
+        // Produto: fabricado não tem item; revenda é sempre 1 por unidade do item.
+        if (_isProduto && f.column == 'itemid' && !_isProdutoRevenda) {
+          data[f.column] = null;
+          continue;
+        }
+        if (_isProdutoRevenda && f.column == 'qtdproduzida') {
+          data[f.column] = 1;
           continue;
         }
         final rawInput = _ctrls[f.column]!.text;

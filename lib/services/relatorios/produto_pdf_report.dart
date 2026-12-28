@@ -1,3 +1,4 @@
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
@@ -17,6 +18,9 @@ enum ProdutoPdfTipo {
 
   /// A ficha e, em cada receita, os ingredientes e materiais.
   completa,
+
+  /// Rendimento e ingredientes com as quantidades, sem custos (ProdutoIngredientesPdfReport).
+  ingredientes,
 
   /// Código, nome e descrição, agrupados por categoria (ProdutoListaPdfReport).
   lista,
@@ -70,6 +74,7 @@ class ProdutoPdfDados {
     this.precoDefinido,
     this.atualizadoEm,
     this.receitas = const [],
+    this.itemRevenda,
   });
   final String codigo;
   final String nome;
@@ -91,6 +96,9 @@ class ProdutoPdfDados {
   final DateTime? atualizadoEm;
   final List<ProdutoPdfReceita> receitas;
 
+  /// Produto de revenda: nome do item comprado (custo = [custoProducao]). Null = fabricado.
+  final String? itemRevenda;
+
   /// Lucro atual (%) = preço definido / (custo + despesas por unidade) - 1.
   double? get lucroAtualPct {
     final base = custoUn + fixaUn + variavelUn;
@@ -104,7 +112,7 @@ class ProdutoPdfDados {
 class ProdutoPdfReport {
   /// Carrega os produtos [produtoIds] (já filtrados pela empresa na tela), na
   /// ordem informada, com os mesmos cálculos da lista de Produtos e da
-  /// Precificação. Com [tipo] completa, carrega também ingredientes e materiais
+  /// Precificação. Com [tipo] completa ou ingredientes, carrega também ingredientes e materiais
   /// das receitas (chave: receitaid).
   static Future<(List<ProdutoPdfDados>, Map<int, ReceitaPdfDados>)> carregar(
     List<int> produtoIds, {
@@ -129,6 +137,11 @@ class ProdutoPdfReport {
     ]);
     final produtos = List<Map<String, dynamic>>.from(results[0] as List);
     final prs = List<Map<String, dynamic>>.from(results[1] as List);
+
+    // Revenda: item comprado, por produto.
+    final revendas = {
+      for (final r in await ProdutoRevenda.comoReceitas(produtoIds)) _toInt(r['produtoid']): r['receita'] as Map,
+    };
 
     // Despesas ativas por empresa (mesma regra do total de despesas).
     final somasFixa = <int, double>{};
@@ -192,7 +205,10 @@ class ProdutoPdfReport {
       double porUnidade(double soma) => (rateio <= 0 || producao <= 0 || soma <= 0) ? 0.0 : soma * (rateio / 100.0) / producao;
 
       final receitas = receitasDo(id);
-      final custoProducao = receitas.fold<double>(0, (acc, r) => acc + (r.custoNoProduto?.toDouble() ?? 0));
+      final revenda = revendas[id];
+      final custoProducao = revenda != null
+          ? parsePtBrNumber(revenda['custoreceita'])?.toDouble() ?? 0.0
+          : receitas.fold<double>(0, (acc, r) => acc + (r.custoNoProduto?.toDouble() ?? 0));
       final qtdProduzida = parsePtBrNumber(p['qtdproduzida']);
       final qtd = qtdProduzida?.toDouble() ?? 0.0;
       final custoUn = qtd > 0 ? custoProducao / qtd : 0.0;
@@ -217,11 +233,12 @@ class ProdutoPdfReport {
         precoDefinido: parsePtBrNumber(p['valorvenda']),
         atualizadoEm: DateTime.tryParse(p['dataatualizacaovalorvenda']?.toString().trim() ?? '')?.toLocal(),
         receitas: receitas,
+        itemRevenda: revenda == null ? null : _texto(revenda['nome']) ?? '-',
       ));
     }
 
     var detalhes = const <int, ReceitaPdfDados>{};
-    if (tipo == ProdutoPdfTipo.completa) {
+    if (tipo == ProdutoPdfTipo.completa || tipo == ProdutoPdfTipo.ingredientes) {
       final receitaIds = {
         for (final p in out)
           for (final r in p.receitas)
@@ -229,6 +246,22 @@ class ProdutoPdfReport {
       }.toList();
       final dados = await ReceitaPdfReport.carregar(receitaIds);
       detalhes = {for (final d in dados) if (d.receitaId != null) d.receitaId!: d};
+
+      // Ingrediente que é uma receita que virou item: carrega também essa
+      // receita (e as de dentro dela), para abrir os ingredientes no relatório.
+      if (tipo == ProdutoPdfTipo.ingredientes) {
+        final pedidas = {...receitaIds};
+        var novas = dados;
+        while (novas.isNotEmpty) {
+          final faltam = {
+            for (final d in novas)
+              for (final i in d.ingredientes) if (i.receitaOrigemId != null) i.receitaOrigemId!,
+          }.difference(pedidas);
+          pedidas.addAll(faltam);
+          novas = await ReceitaPdfReport.carregar(faltam.toList());
+          detalhes.addAll({for (final d in novas) if (d.receitaId != null) d.receitaId!: d});
+        }
+      }
     }
     debugPrint('ProdutoPdfReport: ${out.length} produto(s), ${prs.length} receita(s) de produto, ${detalhes.length} detalhada(s)');
     return (out, detalhes);
@@ -301,9 +334,9 @@ class ProdutoPdfReport {
       return pw.Column(
         children: [
           pw.Row(children: [
-            bloco('Custo de produção', money(p.custoProducao), fundo: destaque.fundo, borda: destaque.borda),
-            bloco('Qtd produzida', qtdInteira(p.qtdProduzida)),
-            bloco('Custo produção / un.', money(p.custoUn)),
+            bloco(p.itemRevenda != null ? 'Custo do item' : 'Custo de produção', money(p.custoProducao), fundo: destaque.fundo, borda: destaque.borda),
+            bloco('Qtd produzida', p.itemRevenda != null ? '-' : qtdInteira(p.qtdProduzida)),
+            bloco(p.itemRevenda != null ? 'Custo / un.' : 'Custo produção / un.', money(p.custoUn)),
             bloco('Despesa fixa / un.', money(p.fixaUn)),
             bloco('Despesa variável / un.', money(p.variavelUn)),
           ]),
@@ -325,6 +358,9 @@ class ProdutoPdfReport {
     }
 
     pw.Widget tabelaReceitas(ProdutoPdfDados p) {
+      if (p.itemRevenda != null) {
+        return pw.Text('${p.itemRevenda} (produto de revenda: comprado pronto, sem receita)', style: const pw.TextStyle(fontSize: 9));
+      }
       if (p.receitas.isEmpty) {
         return pw.Text('Nenhuma receita cadastrada para este produto.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700));
       }
@@ -431,8 +467,10 @@ class ProdutoPdfReport {
       final lucro = p.lucroAtualPct;
       return _quadroFormulas([
         (
-          'Custo de produção',
-          p.receitas.isEmpty
+          p.itemRevenda != null ? 'Custo do item' : 'Custo de produção',
+          p.itemRevenda != null
+              ? 'custo de 1 unidade do item comprado (${p.itemRevenda})'
+              : p.receitas.isEmpty
               ? 'soma do custo das receitas no produto (sem receitas)'
               : 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada): '
                   '${p.receitas.map((r) => money(r.custoNoProduto)).join(' + ')}',
@@ -493,7 +531,7 @@ class ProdutoPdfReport {
             resumo(p),
             pw.Padding(
               padding: const pw.EdgeInsets.only(top: 8, bottom: 3),
-              child: pw.Text('Receitas (${p.receitas.length})', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+              child: pw.Text(p.itemRevenda != null ? 'Item comprado' : 'Receitas (${p.receitas.length})', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
             ),
             tabelaReceitas(p),
             if (completa) ...detalheReceitas(p),
@@ -633,7 +671,7 @@ class ProdutoPdfReport {
   /// Fórmulas das planilhas de produtos (Custos e preços e Precificação),
   /// sem valores: cada produto tem os seus na própria linha.
   static const List<(String, String, String?)> formulasPlanilha = [
-    ('Custo de produção', 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada)', null),
+    ('Custo de produção', 'soma do custo das receitas no produto (custo da receita / rendimento x qtd usada); na revenda, custo do item comprado', null),
     ('Custo produção / un.', 'custo de produção / qtd produzida', null),
     (
       'Despesa fixa / un. e Despesa variável / un.',

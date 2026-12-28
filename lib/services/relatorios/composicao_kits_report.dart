@@ -1,3 +1,4 @@
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'dart:math' as math;
 
 import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
@@ -32,6 +33,9 @@ class ComposicaoProdutoTotal {
   final String produto;
   final String? codigo;
   num total = 0;
+
+  /// Produto de revenda: comprado pronto, sem receitas.
+  bool revenda = false;
   final List<ComposicaoReceitaDoProduto> receitas = [];
 
   /// "Qtde produzida" do cadastro do produto (ex.: 30 macarons).
@@ -120,12 +124,15 @@ class ComposicaoReceita {
 /// Unidades de medida; as demais (unid, caixa, rolo...) são de contagem.
 const _unidadesDeMedida = {'g', 'kg', 'mg', 'ml', 'l', 'm', 'cm', 'mm'};
 
-/// Onde um item é usado: uma receita (ou, nas embalagens, um kit).
+/// Onde um item é usado: uma receita (ou, nas embalagens, um kit; na revenda, um produto).
 class ComposicaoUso {
   ComposicaoUso.receita(ComposicaoReceita this.receita)
       : nome = receita.nome,
         kits = null;
   ComposicaoUso.kit({required this.nome, required num this.kits}) : receita = null;
+  ComposicaoUso.produto({required this.nome, required num quantidade})
+      : receita = null,
+        kits = quantidade;
 
   final String nome;
   final ComposicaoReceita? receita;
@@ -134,7 +141,7 @@ class ComposicaoUso {
   /// Quantidade do item neste uso, na unidade de uso do item.
   num quantidade = 0;
 
-  /// Nº de receitas a preparar (ou de kits).
+  /// Nº de receitas a preparar (ou de kits, ou de produtos na revenda).
   num? get vezes => receita == null ? kits : receita!.vezes;
 }
 
@@ -220,6 +227,7 @@ class ComposicaoKitsReport {
   static const grupoIngredientes = 'Ingredientes';
   static const grupoMateriais = 'Materiais de preparo';
   static const grupoEmbalagens = 'Embalagens do kit';
+  static const grupoRevenda = 'Itens de revenda';
 
   static const _itemSelect =
       'itemid,nome,origem,receitaid,custounitario,conteudoitem,fatorconversao,'
@@ -429,6 +437,15 @@ class ComposicaoKitsReport {
         ..receitas.add(doProduto);
       somarReceita(rid, doProduto.quantidade, 0, 0, totalPorProduto[pid]!.itens);
     }
+    // Revenda: 1 unidade do item por produto.
+    for (final r in await ProdutoRevenda.itens(totalPorProduto.keys, _itemSelect)) {
+      final pid = _int(r['produtoid']);
+      final p = totalPorProduto[pid];
+      final item = r['item'];
+      if (pid == null || p == null || item is! Map) continue;
+      p.revenda = true;
+      somarItem(grupoRevenda, item, p.total, pid, () => ComposicaoUso.produto(nome: p.produto, quantidade: p.total), p.itens);
+    }
     for (final p in totalPorProduto.values) {
       p.receitas.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
     }
@@ -454,7 +471,7 @@ class ComposicaoKitsReport {
     }
 
     final semReceita = totalPorProduto.entries
-        .where((p) => !produtoReceitas.any((pr) => _int(pr['produtoid']) == p.key))
+        .where((p) => !p.value.revenda && !produtoReceitas.any((pr) => _int(pr['produtoid']) == p.key))
         .map((p) => p.value.produto);
     for (final p in semReceita) {
       avisos.add('O produto "$p" não tem receita cadastrada: seus ingredientes não foram calculados.');
@@ -467,7 +484,7 @@ class ComposicaoKitsReport {
         final n = b.nivel.compareTo(a.nivel);
         return n != 0 ? n : a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
       });
-    for (final g in const [grupoIngredientes, grupoMateriais, grupoEmbalagens]) {
+    for (final g in const [grupoIngredientes, grupoMateriais, grupoRevenda, grupoEmbalagens]) {
       final lista = itensAcc[g]?.values.toList() ?? <ComposicaoItem>[];
       lista.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
       if (lista.isNotEmpty) dados.itens[g] = lista;
@@ -548,7 +565,7 @@ class ComposicaoKitsReport {
               child: RelatorioPdfBase.tabela(
                 headers: [
                   ini == 0 ? nomeItem(i) : '${nomeItem(i)} (continuação)',
-                  grupo == grupoEmbalagens ? 'Nº de kits' : 'Nº de receitas',
+                  switch (grupo) { grupoEmbalagens => 'Nº de kits', grupoRevenda => 'Nº de produtos', _ => 'Nº de receitas' },
                   'Qtde necessária',
                   'Custo unitário',
                   'Custo total est.',
@@ -603,7 +620,10 @@ class ComposicaoKitsReport {
               'Custo estimado',
             ],
             data: [
-              if (p.receitas.isEmpty) const ['Receitas não calculadas (veja "Atenção" no final)', '-', '-', '-', '-'],
+              if (p.revenda)
+                const ['Produto de revenda: comprado pronto, sem receita', '-', '-', '-', '-']
+              else if (p.receitas.isEmpty)
+                const ['Receitas não calculadas (veja "Atenção" no final)', '-', '-', '-', '-'],
               for (final r in p.receitas)
                 [r.nome, qtde2(r.qtdNoProduto, r.unidade), money(r.custoNoProduto), qtde2(r.quantidade, r.unidade), money(r.custo)],
               if (p.receitas.isNotEmpty) ['Total', '', money(p.custoNoProduto), '', money(p.custo)],
@@ -850,7 +870,9 @@ class ComposicaoKitsReport {
           else
             RelatorioPdfBase.tabela(
               headers: const ['Produto', 'Código', 'Total'],
-              data: [for (final p in dados.produtos) [p.produto, p.codigo ?? '-', inteiro(p.total)]],
+              data: [
+                for (final p in dados.produtos) [p.revenda ? '${p.produto} (revenda)' : p.produto, p.codigo ?? '-', inteiro(p.total)],
+              ],
               colunasEsquerda: const {0, 1},
               larguras: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(1)},
             ),

@@ -853,6 +853,26 @@ class Cadastros {
           required: true,
           fk: CadastroForeignKey(table: 'categoria', idColumn: 'categoriaid', labelColumn: 'nome', scopedByEmpresa: true),
         ),
+        // F = fabricado (custo das receitas); R = revenda (custo do item comprado).
+        // SQL: sql/produto_revenda.sql.
+        CadastroField(
+          column: 'tipo',
+          label: 'Tipo de produto',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'F', label: 'Fabricado'),
+            CadastroOption(value: 'R', label: 'Revenda (comprado pronto)'),
+          ],
+        ),
+        // Só na revenda (o formulário esconde no fabricado).
+        CadastroField(
+          column: 'itemid',
+          label: 'Item comprado',
+          type: CadastroFieldType.number,
+          required: true,
+          fk: CadastroForeignKey(table: 'item', idColumn: 'itemid', labelColumn: 'nome', scopedByEmpresa: true),
+        ),
         CadastroField(column: 'descricao', label: 'Descrição', type: CadastroFieldType.text),
         // Schema update (Supabase):
         // - qteproduzida -> qtdestoque

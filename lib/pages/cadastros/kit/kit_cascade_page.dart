@@ -9,6 +9,7 @@ import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/relatorios/kit_ficha_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -345,10 +346,12 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
           .select('produtoid,quantidadereceita, receita:receitaid(custoreceita,qtdreceita)')
           .eq('produtoid', produtoId)
           .limit(5000);
+      // Revenda: o item comprado entra como uma receita de 1 unidade.
+      final revenda = await ProdutoRevenda.comoReceitas([produtoId]);
 
       var total = 0.0;
       if (prs is List) {
-        for (final pr in prs) {
+        for (final pr in [...prs, ...revenda]) {
           if (pr is! Map) continue;
           final qtd = parsePtBrNumber(pr['quantidadereceita']) ?? 0.0;
           final receita = pr['receita'] is Map ? pr['receita'] as Map : null;

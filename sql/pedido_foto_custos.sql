@@ -1,4 +1,6 @@
 -- =============================================================================
+-- ATENÇÃO: app_gravar_pedidofoto foi atualizada em sql/produto_revenda.sql.
+-- Se rodar este script de novo, rode aquele em seguida.
 -- Pedido: foto dos custos e das taxas quando o pedido é pago (2026-12-19)
 -- -----------------------------------------------------------------------------
 -- O Faturamento calculava o lucro com os cadastros de HOJE: mudar o aluguel, o

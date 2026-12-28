@@ -43,6 +43,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:bakepro/route_observer.dart';
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
@@ -650,6 +651,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           final inc = (custoReceita / qtdReceitaTotal) * qtdUsada;
           totals[produtoId] = (totals[produtoId] ?? 0.0) + inc;
         }
+      }
+      // Revenda: o custo do item comprado.
+      for (final r in await ProdutoRevenda.comoReceitas(produtoIds)) {
+        totals[(r['produtoid'] as num).toInt()] = parsePtBrNumber((r['receita'] as Map)['custoreceita'])?.toDouble() ?? 0.0;
       }
 
       // Attach to each row so _RowCard can render it without extra context.
@@ -3705,7 +3710,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     final String? observacaoComposicao = isReceita
         ? 'Receitas podem ser compostas somente de Ingredientes e Materiais de Preparo.'
         : isProduto
-            ? 'Produtos podem ser compostos somente de Receitas.'
+            ? 'Fabricados com receitas ou comprados prontos para revenda.'
             : isKit
                 ? 'Kits podem ser compostos somente de Produtos.'
                 : null;
@@ -6218,6 +6223,14 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
           foregroundColor: AppStatusColors.onCategoria,
           compacto: true,
         ),
+      if (ProdutoRevenda.ehRevenda(row))
+        _InlineInfoPill(
+          icon: Icons.storefront_rounded,
+          label: 'Tipo',
+          value: 'Revenda',
+          colorScheme: cs,
+          compacto: true,
+        ),
       _InlineInfoPill(
         icon: Icons.qr_code_2_rounded,
         label: 'NCM',
@@ -6273,7 +6286,8 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
     String moeda(num? v) => v == null ? '—' : formatPtBrCurrency(v);
 
     final custoProducao = valor('_custo_producao');
-    final qtd = valor('qtdproduzida');
+    final revenda = ProdutoRevenda.ehRevenda(row);
+    final qtd = revenda ? null : valor('qtdproduzida');
     final custoUn = valor('_custo_unitario');
     final fixaUn = valor('_despesa_fixa_un');
     final variavelUn = valor('_despesa_variavel_un');
@@ -6285,9 +6299,9 @@ class _ProdutoInlineInfoPills extends StatelessWidget {
     final atualizadoEm = _dataHora(row['dataatualizacaovalorvenda']);
 
     final metricas = <Widget>[
-      _ProdutoMetric(label: 'Custo de produção', value: moeda(custoProducao), total: true),
+      _ProdutoMetric(label: revenda ? 'Custo do item' : 'Custo de produção', value: moeda(custoProducao), total: true),
       _ProdutoMetric(label: 'Qtd produzida', value: qtd == null ? '—' : qtdTxt(qtd)),
-      _ProdutoMetric(label: 'Custo produção / un.', value: moeda(custoUn), calculated: true),
+      _ProdutoMetric(label: revenda ? 'Custo / un.' : 'Custo produção / un.', value: moeda(custoUn), calculated: true),
       _ProdutoMetric(label: 'Despesa fixa / un.', value: moeda(fixaUn), calculated: true),
       _ProdutoMetric(label: 'Despesa variável / un.', value: moeda(variavelUn), calculated: true),
       _ProdutoMetric(label: 'Preço venda calculado / un.', value: moeda(precoCalculado), total: true),

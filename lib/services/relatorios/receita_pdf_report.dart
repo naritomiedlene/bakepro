@@ -7,12 +7,16 @@ import 'package:pdf/widgets.dart' as pw;
 
 /// Uma linha (ingrediente ou material) da receita no relatório.
 class ReceitaPdfItem {
-  const ReceitaPdfItem({required this.nome, this.unidade, this.quantidade, this.custoUnitario, this.custoNaReceita});
+  const ReceitaPdfItem({required this.nome, this.unidade, this.quantidade, this.custoUnitario, this.custoNaReceita, this.receitaOrigemId});
   final String nome;
   final String? unidade;
   final num? quantidade;
   final num? custoUnitario;
   final num? custoNaReceita;
+
+  /// Receita que produz o item (`item.receitaid`), quando o item é uma receita
+  /// que virou item. A unidade e o rendimento são os da receita.
+  final int? receitaOrigemId;
 }
 
 /// Uma receita do relatório, com seus ingredientes e materiais.
@@ -53,7 +57,7 @@ class ReceitaPdfReport {
   static Future<List<ReceitaPdfDados>> carregar(List<int> receitaIds) async {
     if (receitaIds.isEmpty) return const [];
     final client = SupabaseConfig.client;
-    const itemSelect = 'item:itemid(nome,custounitario,unidade:unidadeid(unidade))';
+    const itemSelect = 'item:itemid(nome,custounitario,receitaid,unidade:unidadeid(unidade))';
 
     final results = await Future.wait([
       client.from('receita').select('receitaid,nome,descricao,qtdreceita,status,virouitem,unidade:unidadeid(unidade)').inFilter('receitaid', receitaIds),
@@ -112,6 +116,7 @@ class ReceitaPdfReport {
       quantidade: qtde,
       custoUnitario: custoUnit,
       custoNaReceita: custo,
+      receitaOrigemId: item is Map ? _toInt(item['receitaid']) : null,
     );
   }
 

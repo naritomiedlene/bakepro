@@ -7,6 +7,7 @@ import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/components/produto_pdf_dialog.dart';
 import 'package:bakepro/services/catalogo_imagem_service.dart';
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
@@ -18,6 +19,7 @@ import 'package:provider/provider.dart';
 
 /// Editor em cascata do Produto:
 /// Produto -> ProdutoReceita -> Receita -> (Ingredientes + Materiais)
+/// Produto de revenda: no lugar das receitas, o item comprado.
 class ProdutoCascadePage extends StatefulWidget {
   const ProdutoCascadePage({super.key, required this.produtoId});
 
@@ -32,6 +34,9 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
   String? _error;
   Map<String, dynamic>? _produto;
   List<Map<String, dynamic>> _produtoReceitas = const [];
+
+  /// Revenda: o item comprado, no formato de produtoreceita ([ProdutoRevenda]).
+  List<Map<String, dynamic>> _itemRevenda = const [];
 
   double _calcCustoProducao(List<Map<String, dynamic>> prs) {
     var total = 0.0;
@@ -94,10 +99,15 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
         return an.compareTo(bn);
       });
 
+      final itemRevenda = ProdutoRevenda.ehRevenda(produto)
+          ? await ProdutoRevenda.comoReceitas([produtoId])
+          : const <Map<String, dynamic>>[];
+
       if (!mounted) return;
       setState(() {
         _produto = produto;
         _produtoReceitas = prs;
+        _itemRevenda = itemRevenda;
       });
     } catch (e) {
       debugPrint('Load Produto cascade failed: $e');
@@ -226,7 +236,8 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final custoProducao = _calcCustoProducao(_produtoReceitas);
+    final revenda = ProdutoRevenda.ehRevenda(_produto);
+    final custoProducao = _calcCustoProducao(revenda ? _itemRevenda : _produtoReceitas);
     // Tela estreita (celular): botões do topo só com ícone, para o título caber.
     final estreito = MediaQuery.sizeOf(context).width < 600;
 
@@ -311,32 +322,83 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
                           onEdit: _editProduto,
                         ),
                         const SizedBox(height: AppSpacing.lg),
-                        _SectionHeader(
-                          title: 'Produto Receitas',
-                          subtitle: 'Componentes e sub-receitas do produto',
-                          primaryActionLabel: 'Adicionar',
-                          primaryActionIcon: Icons.add_rounded,
-                          onPrimaryAction: _addProdutoReceita,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        if (_produtoReceitas.isEmpty)
-                          _EmptyInlineCard(message: 'Nenhum Produto Receita cadastrado para este produto.')
-                        else
-                          for (var i = 0; i < _produtoReceitas.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                              child: ProdutoReceitaCard(
-                                key: chaveDoRegistro(_produtoReceitas[i]['produtoreceitaid']),
-                                prRow: _produtoReceitas[i],
-                                posicao: i + 1,
-                                total: _produtoReceitas.length,
-                                destaque: registroEmDestaque(_produtoReceitas[i]['produtoreceitaid']),
-                                onEdit: () => _editProdutoReceita(_produtoReceitas[i]),
-                                onDelete: () => _deleteProdutoReceita(_produtoReceitas[i]),
+                        if (revenda)
+                          _ItemRevendaCard(item: _itemRevenda.firstOrNull?['receita'] as Map?)
+                        else ...[
+                          _SectionHeader(
+                            title: 'Produto Receitas',
+                            subtitle: 'Componentes e sub-receitas do produto',
+                            primaryActionLabel: 'Adicionar',
+                            primaryActionIcon: Icons.add_rounded,
+                            onPrimaryAction: _addProdutoReceita,
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          if (_produtoReceitas.isEmpty)
+                            _EmptyInlineCard(message: 'Nenhum Produto Receita cadastrado para este produto.')
+                          else
+                            for (var i = 0; i < _produtoReceitas.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                                child: ProdutoReceitaCard(
+                                  key: chaveDoRegistro(_produtoReceitas[i]['produtoreceitaid']),
+                                  prRow: _produtoReceitas[i],
+                                  posicao: i + 1,
+                                  total: _produtoReceitas.length,
+                                  destaque: registroEmDestaque(_produtoReceitas[i]['produtoreceitaid']),
+                                  onEdit: () => _editProdutoReceita(_produtoReceitas[i]),
+                                  onDelete: () => _deleteProdutoReceita(_produtoReceitas[i]),
+                                ),
                               ),
-                            ),
+                        ],
                       ],
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Produto de revenda: o item comprado que ele vende e o custo dele.
+class _ItemRevendaCard extends StatelessWidget {
+  const _ItemRevendaCard({required this.item});
+
+  /// Nome, custo e unidade do item, no formato de [ProdutoRevenda.comoReceitas].
+  final Map? item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final custo = parsePtBrNumber(item?['custoreceita']) ?? 0;
+    final unidade = ((item?['unidade'] as Map?)?['unidade'] ?? '').toString().trim();
+    return DecoratedBox(
+      decoration: registroCardDecoration(context, destaque: false),
+      child: Padding(
+        padding: AppSpacing.paddingMd,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Item comprado', style: theme.textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              (item?['nome'] ?? 'Item não encontrado').toString(),
+              style: AppDestaque.nomeRegistro(context, theme.textTheme.titleMedium),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            InfoPill(
+              icon: Icons.request_quote_rounded,
+              label: unidade.isEmpty ? 'Custo por unidade' : 'Custo por $unidade',
+              value: formatPtBrCurrency(custo),
+              total: true,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              custo > 0
+                  ? 'Produto de revenda: não tem receita. O custo acompanha o custo do item.'
+                  : 'Este item ainda não tem custo. Abra o item em Cadastros > Item e informe a embalagem de compra dele.',
+              style: theme.textTheme.bodySmall?.copyWith(color: custo > 0 ? cs.onSurfaceVariant : cs.error),
             ),
           ],
         ),
@@ -853,7 +915,8 @@ class _ProdutoHeaderCard extends StatelessWidget {
     final custoTotalReceitasRaw =
         produto['custototalreceita'] ?? produto['custototalreceitas'] ?? produto['custototaldasreceitas'];
     final custoTotalReceitasNum = parsePtBrNumber(custoTotalReceitasRaw);
-    final qtdProduzidaText = _formatPtBrCompactNumber(produto['qtdproduzida']);
+    final revenda = ProdutoRevenda.ehRevenda(produto);
+    final qtdProduzidaText = revenda ? null : _formatPtBrCompactNumber(produto['qtdproduzida']);
     final estreito = MediaQuery.sizeOf(context).width < 600;
     final editar = FilledButton.icon(
       onPressed: onEdit,
@@ -907,10 +970,11 @@ class _ProdutoHeaderCard extends StatelessWidget {
                     backgroundColor: AppStatusColors.categoriaBackground,
                     foregroundColor: AppStatusColors.onCategoria,
                   ),
-                InfoPill(icon: Icons.request_quote_rounded, label: 'Custo de produção', value: formatPtBrCurrency(custoProducao), total: true),
+                if (revenda) const InfoPill(icon: Icons.storefront_rounded, label: 'Tipo', value: 'Revenda'),
+                InfoPill(icon: Icons.request_quote_rounded, label: revenda ? 'Custo do item' : 'Custo de produção', value: formatPtBrCurrency(custoProducao), total: true),
                 if (qtdProduzidaText != null && qtdProduzidaText.trim().isNotEmpty)
                   InfoPill(icon: Icons.inventory_rounded, label: 'Qtd produzida', value: qtdProduzidaText),
-                if (custoTotalReceitasNum != null)
+                if (custoTotalReceitasNum != null && !revenda)
                   InfoPill(icon: Icons.receipt_long_rounded, label: 'Custo total das receitas', value: formatPtBrCurrency(custoTotalReceitasNum), total: true),
               ],
             ),

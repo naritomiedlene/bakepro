@@ -1,3 +1,4 @@
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/relatorios/produto_pdf_report.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
@@ -25,7 +26,7 @@ class CustoPrecoProduto {
   final int? categoriaId;
   final String categoria;
 
-  /// Null: produto sem receita com custo (não dá para calcular).
+  /// Null: produto sem receita (ou item de revenda) com custo (não dá para calcular).
   final double? custoProducao;
   final double qtdProduzida;
 
@@ -93,11 +94,15 @@ class CustoPrecoProdutoReport {
     final ids = [for (final p in produtos) (p['produtoid'] as num).toInt()];
     final receitas = ids.isEmpty
         ? const <Map<String, dynamic>>[]
-        : await client
-            .from('produtoreceita')
-            .select('produtoid,quantidadereceita, receita:receitaid(custoreceita,qtdreceita)')
-            .inFilter('produtoid', ids)
-            .limit(5000);
+        : [
+            ...await client
+                .from('produtoreceita')
+                .select('produtoid,quantidadereceita, receita:receitaid(custoreceita,qtdreceita)')
+                .inFilter('produtoid', ids)
+                .limit(5000),
+            // Revenda: o item comprado entra como uma receita de 1 unidade.
+            ...await ProdutoRevenda.comoReceitas(ids),
+          ];
 
     // Custo da receita / rendimento x quantidade usada no produto.
     final custos = <int, double>{};

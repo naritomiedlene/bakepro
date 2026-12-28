@@ -46,6 +46,8 @@ Para adicionar um cadastro simples: crie a `CadastroDefinition`, crie a função
 
 **Telas "cascade"** — entidades mestre‑detalhe têm páginas próprias: `produto` (+ `produtoreceita`, `ingrediente`, `material`), `kit` (+ `kitproduto`, `kitembalagem`), `compra` (+ `compraitem`, com importação de itens). Receitas reutilizam a lista genérica filtrada por `receitaid`.
 
+**Produto de revenda** — `produto.tipo` `F` = fabricado (custo das receitas), `R` = revenda (custo de 1 unidade de uso do item em `produto.itemid`; tipo de item 5). SQL: `sql/produto_revenda.sql`. Toda conta de custo de produto que lê `produtoreceita` precisa somar também `ProdutoRevenda.comoReceitas(ids)` (`lib/services/produto_revenda_service.dart`), que devolve o item no mesmo formato.
+
 **Acesso a dados** — `SupabaseService` (em `supabase_config.dart`) oferece `select/selectSingle/insert/update/delete` com filtros por igualdade; para joins/consultas complexas o código usa `SupabaseConfig.client.from(...)` diretamente. Services em `lib/services/` concentram cálculos (custos de receita, totais de kit, despesas). Precificação (`lib/pages/listas/precificacao/`) combina custo de produção, `despesafixa`, `despesavariavel` e `empresasetup` (imposto).
 
 **Números** — valores podem vir como texto em formato pt-BR; use `parsePtBrNumber` de `lib/utils/number_parsing.dart` em vez de `double.parse`.

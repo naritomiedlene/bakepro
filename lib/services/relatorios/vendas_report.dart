@@ -1,5 +1,6 @@
 import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -690,13 +691,17 @@ class VendasReport {
     return _calcularCustos(
       kps: kps,
       kes: kes,
-      prs: await _filhos(
-        'produtoreceita',
-        'produtoid,receitaid,quantidadereceita,receita:receitaid(nome,custoreceita,qtdreceita,unidade:unidadeid(unidade))',
-        'produtoid',
-        produtos.toList(),
-        'produtoreceitaid',
-      ),
+      prs: [
+        ...await _filhos(
+          'produtoreceita',
+          'produtoid,receitaid,quantidadereceita,receita:receitaid(nome,custoreceita,qtdreceita,unidade:unidadeid(unidade))',
+          'produtoid',
+          produtos.toList(),
+          'produtoreceitaid',
+        ),
+        // Revenda: o item comprado entra como uma receita de 1 unidade (a foto já traz assim).
+        ...await ProdutoRevenda.comoReceitas(produtos),
+      ],
       taxas: (kitId) => taxas[empresas[kitId]],
       despesas: (kitId) => despesas[empresas[kitId]]!,
       data: DateTime.now(),
