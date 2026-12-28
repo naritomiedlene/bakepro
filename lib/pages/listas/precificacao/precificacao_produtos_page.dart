@@ -439,6 +439,7 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
     // If the web app is opened on a narrow screen, we still prefer horizontal swipe.
     final isNarrowScreen = media.size.width < 650;
     final preferHorizontalPaging = isHandheldPlatform || isNarrowScreen;
+    final estreito = media.size.width < 600;
 
     final String nomeFilter = _nomeFilter.trim().toLowerCase();
     final visibleRows = _rows
@@ -608,30 +609,61 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
                                         if (didSave == true && mounted) await _load(silent: true);
                                       }
 
+                                      Widget quadros(_ProdutoPrecificacaoRow r, double altura) {
+                                        final baseVenda = r.custoUnitario + r.despesaFixaPorUnidade + r.despesaVariavelPorUnidade;
+                                        final precoVendaCalculado = baseVenda * ((r.percentualLucro / 100.0) + 1.0);
+                                        final double? lucroAtualPercent = (r.valorVendaDefinido == null || baseVenda == 0)
+                                            ? null
+                                            : ((r.valorVendaDefinido! / baseVenda) - 1.0) * 100.0;
+                                        final String lucroAtualText = lucroAtualPercent == null
+                                            ? '—'
+                                            : '${lucroAtualPercent >= 0 ? '+' : '-'}${formatPtBrMoney(lucroAtualPercent.abs())}%';
+                                        final Color? lucroAtualColor = lucroAtualPercent == null ? null : sellingPriceDefinedColor;
+                                        final FontWeight? lucroAtualWeight = lucroAtualPercent == null ? null : FontWeight.normal;
+
+                                        return _ProdutoPrecificacaoMetrics(
+                                          availableHeight: altura,
+                                          row: r,
+                                          qtd: r.qtdProduzida,
+                                          precoVendaCalculado: precoVendaCalculado,
+                                          sellingPriceDefinedColor: sellingPriceDefinedColor,
+                                          lucroAtualText: lucroAtualText,
+                                          lucroAtualPercent: lucroAtualPercent,
+                                          lucroAtualColor: lucroAtualColor,
+                                          lucroAtualWeight: lucroAtualWeight,
+                                          isShortViewport: isShortViewport,
+                                        );
+                                      }
+
+                                      Widget cabecalho(_ProdutoPrecificacaoRow r, int index) => _ProdutoPrecificacaoHeader(
+                                        row: r,
+                                        code: (r.codigo.isNotEmpty ? r.codigo : '#${r.produtoId}').toUpperCase(),
+                                        descricao: r.descricao,
+                                        positionText: visibleRows.length <= 0 ? '' : '${index + 1}/${visibleRows.length}',
+                                        pillBackground: cs.tertiaryContainer,
+                                        pillForeground: cs.onTertiaryContainer,
+                                        producaoLabel: 'Produção mensal prevista ${_formatPtBrQty(r.quantidadeProducaoMes)}',
+                                        rateioLabel: '% Rateio de despesa ${formatPtBrMoney(r.percentualRateioDespesa)}%',
+                                        lucroLabel: 'Margem de lucro ${formatPtBrMoney(r.percentualLucro)}%',
+                                        hasCategoria: r.categoriaNome.isNotEmpty,
+                                        onEditProduto: () => onEditProduto(r),
+                                        onEditPrecoVenda: () => onEditPrecoVenda(r),
+                                      );
+
                                       return Padding(
                                         padding: EdgeInsets.symmetric(horizontal: 14, vertical: isShortViewport ? 9 : 11),
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             // Option B: Sticky header (always visible while paging through products)
-                                            _StickyHeaderSwitcher(
-                                              key: ValueKey<int>(row.produtoId),
-                                              child: _ProdutoPrecificacaoHeader(
-                                                row: row,
-                                                code: (row.codigo.isNotEmpty ? row.codigo : '#${row.produtoId}').toUpperCase(),
-                                                descricao: row.descricao,
-                                                positionText: visibleRows.length <= 0 ? '' : '${safeIndex + 1}/${visibleRows.length}',
-                                                pillBackground: cs.tertiaryContainer,
-                                                pillForeground: cs.onTertiaryContainer,
-                                                producaoLabel: 'Produção mensal prevista ${_formatPtBrQty(row.quantidadeProducaoMes)}',
-                                                rateioLabel: '% Rateio de despesa ${formatPtBrMoney(row.percentualRateioDespesa)}%',
-                                                lucroLabel: 'Margem de lucro ${formatPtBrMoney(row.percentualLucro)}%',
-                                                hasCategoria: row.categoriaNome.isNotEmpty,
-                                                onEditProduto: () => onEditProduto(row),
-                                                onEditPrecoVenda: () => onEditPrecoVenda(row),
+                                            // Celular: o cabeçalho vai dentro da página e rola junto com os quadros.
+                                            if (!estreito) ...[
+                                              _StickyHeaderSwitcher(
+                                                key: ValueKey<int>(row.produtoId),
+                                                child: cabecalho(row, safeIndex),
                                               ),
-                                            ),
-                                            SizedBox(height: isShortViewport ? 6 : 8),
+                                              SizedBox(height: isShortViewport ? 6 : 8),
+                                            ],
                                             Expanded(
                                               child: Listener(
                                                 behavior: HitTestBehavior.translucent,
@@ -649,34 +681,22 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
                                                          itemCount: visibleRows.length,
                                                          itemBuilder: (context, index) {
                                                            final r = visibleRows[index];
+                                                           if (estreito) {
+                                                             return SingleChildScrollView(
+                                                               child: Column(
+                                                                 crossAxisAlignment: CrossAxisAlignment.start,
+                                                                 children: [
+                                                                   cabecalho(r, index),
+                                                                   const SizedBox(height: 8),
+                                                                   quadros(r, double.infinity),
+                                                                 ],
+                                                               ),
+                                                             );
+                                                           }
                                                            return Align(
                                                              alignment: Alignment.topCenter,
                                                              child: LayoutBuilder(
-                                                               builder: (context, c) {
-                                                                 final baseVenda = r.custoUnitario + r.despesaFixaPorUnidade + r.despesaVariavelPorUnidade;
-                                                                 final precoVendaCalculado = baseVenda * ((r.percentualLucro / 100.0) + 1.0);
-                                                                 final double? lucroAtualPercent = (r.valorVendaDefinido == null || baseVenda == 0)
-                                                                     ? null
-                                                                     : ((r.valorVendaDefinido! / baseVenda) - 1.0) * 100.0;
-                                                                 final String lucroAtualText = lucroAtualPercent == null
-                                                                     ? '—'
-                                                                     : '${lucroAtualPercent >= 0 ? '+' : '-'}${formatPtBrMoney(lucroAtualPercent.abs())}%';
-                                                                 final Color? lucroAtualColor = lucroAtualPercent == null ? null : sellingPriceDefinedColor;
-                                                                 final FontWeight? lucroAtualWeight = lucroAtualPercent == null ? null : FontWeight.normal;
-
-                                                                 return _ProdutoPrecificacaoMetrics(
-                                                                   availableHeight: c.maxHeight,
-                                                                   row: r,
-                                                                   qtd: r.qtdProduzida,
-                                                                   precoVendaCalculado: precoVendaCalculado,
-                                                                   sellingPriceDefinedColor: sellingPriceDefinedColor,
-                                                                   lucroAtualText: lucroAtualText,
-                lucroAtualPercent: lucroAtualPercent,
-                                                                   lucroAtualColor: lucroAtualColor,
-                                                                   lucroAtualWeight: lucroAtualWeight,
-                                                                   isShortViewport: isShortViewport,
-                                                                 );
-                                                               },
+                                                               builder: (context, c) => quadros(r, c.maxHeight),
                                                              ),
                                                            );
                                                          },
@@ -705,31 +725,7 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
                                                              return Align(
                                                                alignment: Alignment.topCenter,
                                                                child: LayoutBuilder(
-                                                                 builder: (context, c) {
-                                                                   final baseVenda = r.custoUnitario + r.despesaFixaPorUnidade + r.despesaVariavelPorUnidade;
-                                                                   final precoVendaCalculado = baseVenda * ((r.percentualLucro / 100.0) + 1.0);
-                                                                   final double? lucroAtualPercent = (r.valorVendaDefinido == null || baseVenda == 0)
-                                                                       ? null
-                                                                       : ((r.valorVendaDefinido! / baseVenda) - 1.0) * 100.0;
-                                                                   final String lucroAtualText = lucroAtualPercent == null
-                                                                       ? '—'
-                                                                       : '${lucroAtualPercent >= 0 ? '+' : '-'}${formatPtBrMoney(lucroAtualPercent.abs())}%';
-                                                                   final Color? lucroAtualColor = lucroAtualPercent == null ? null : sellingPriceDefinedColor;
-                                                                   final FontWeight? lucroAtualWeight = lucroAtualPercent == null ? null : FontWeight.normal;
-
-                                                                   return _ProdutoPrecificacaoMetrics(
-                                                                     availableHeight: c.maxHeight,
-                                                                     row: r,
-                                                                     qtd: r.qtdProduzida,
-                                                                     precoVendaCalculado: precoVendaCalculado,
-                                                                     sellingPriceDefinedColor: sellingPriceDefinedColor,
-                                                                     lucroAtualText: lucroAtualText,
-                lucroAtualPercent: lucroAtualPercent,
-                                                                     lucroAtualColor: lucroAtualColor,
-                                                                     lucroAtualWeight: lucroAtualWeight,
-                                                                     isShortViewport: isShortViewport,
-                                                                   );
-                                                                 },
+                                                                 builder: (context, c) => quadros(r, c.maxHeight),
                                                                ),
                                                              );
                                                            },
@@ -957,6 +953,13 @@ class _ProdutoPrecificacaoHeader extends StatelessWidget {
       ),
     );
 
+    final etiquetas = [
+      _Pill(text: code, background: pillBackground, foreground: pillForeground, dense: true),
+      if (hasCategoria) _Pill(text: producaoLabel, background: pillBackground, foreground: pillForeground, dense: true),
+      if (hasCategoria) _Pill(text: rateioLabel, background: pillBackground, foreground: pillForeground, dense: true),
+      if (hasCategoria) _Pill(text: lucroLabel, background: pillBackground, foreground: pillForeground, dense: true),
+    ];
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1022,15 +1025,10 @@ class _ProdutoPrecificacaoHeader extends StatelessWidget {
                 Text(descricao, style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.35)),
               ],
               SizedBox(height: isShortViewport ? 6 : 8),
-              _HorizontalScrollRow(
-                spacing: 8,
-                children: [
-                  _Pill(text: code, background: pillBackground, foreground: pillForeground, dense: true),
-                  if (hasCategoria) _Pill(text: producaoLabel, background: pillBackground, foreground: pillForeground, dense: true),
-                  if (hasCategoria) _Pill(text: rateioLabel, background: pillBackground, foreground: pillForeground, dense: true),
-                  if (hasCategoria) _Pill(text: lucroLabel, background: pillBackground, foreground: pillForeground, dense: true),
-                ],
-              ),
+              if (estreito)
+                Wrap(spacing: 8, runSpacing: 6, children: etiquetas)
+              else
+                _HorizontalScrollRow(spacing: 8, children: etiquetas),
             ],
           ),
         ),
@@ -1072,6 +1070,7 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
     required this.isShortViewport,
   });
 
+  /// Altura para as duas linhas de quadros; infinita = grade que rola (celular).
   final double availableHeight;
   final _ProdutoPrecificacaoRow row;
   final double qtd;
@@ -1093,6 +1092,7 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 720;
+        final emGrade = !availableHeight.isFinite;
         final rowGap = isShortViewport ? 4.0 : 6.0;
         // A tiny rounding difference (font metrics, devicePixelRatio, etc.) can trigger
         // RenderFlex overflow by a few pixels even when the math seems exact.
@@ -1103,7 +1103,7 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
         // IMPORTANT: perRowHeight must NEVER exceed the real per-row space.
         // Otherwise even a few pixels can trigger the yellow overflow bar.
         final rawPerRow = (availableHeight - rowGap - safetyPx) / 2;
-        final perRowHeight = (rawPerRow.isFinite ? rawPerRow : 72.0).clamp(0.0, 92.0);
+        final perRowHeight = emGrade ? 58.0 : (rawPerRow.isFinite ? rawPerRow : 72.0).clamp(0.0, 92.0);
         final firstLine = [
           _Metric(height: perRowHeight, label: 'Custo de produção', value: formatPtBrCurrency(row.custoProducao), dense: true, total: true),
           _Metric(
@@ -1157,6 +1157,24 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
             dense: true,
           ),
         ];
+
+        // Celular: dois quadros por linha, todos visíveis sem arrastar para o lado.
+        if (emGrade) {
+          final quadros = [...firstLine, ...secondLine];
+          return Column(
+            spacing: 8,
+            children: [
+              for (var i = 0; i < quadros.length; i += 2)
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: quadros[i]),
+                    if (i + 1 < quadros.length) Expanded(child: quadros[i + 1]),
+                  ],
+                ),
+            ],
+          );
+        }
 
         if (isNarrow) {
           return Column(

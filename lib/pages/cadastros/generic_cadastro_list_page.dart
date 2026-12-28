@@ -4513,8 +4513,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             if (_contextReceitaId != null) ...[
               Text(
                 _contextReceitaNome ?? 'Receita',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                // Celular: nome inteiro, em quantas linhas precisar.
+                maxLines: MediaQuery.sizeOf(context).width < 600 ? null : 1,
+                overflow: MediaQuery.sizeOf(context).width < 600 ? null : TextOverflow.ellipsis,
                 style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge),
               ),
               const SizedBox(height: 2),
@@ -4802,8 +4803,6 @@ class _TotalDespesaVariavelLine extends StatelessWidget {
             Expanded(
               child: Text(
                 'Total de despesas variáveis mensais',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppStatusColors.onCalculatedValue.withValues(alpha: 0.85), fontWeight: FontWeight.normal),
               ),
             ),
@@ -4846,8 +4845,6 @@ class _TotalDespesaFixaLine extends StatelessWidget {
             Expanded(
               child: Text(
                 'Total de despesas fixas mensais',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppStatusColors.onCalculatedValue.withValues(alpha: 0.85), fontWeight: FontWeight.normal),
               ),
             ),
@@ -4896,20 +4893,11 @@ class _ReceitaCostsSummaryCard extends StatelessWidget {
       ],
     );
 
-    Widget cards({required Alignment alinhamento}) => FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: alinhamento,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ReceitaCostMiniCard(icon: Icons.spa, label: 'Ingredientes', value: fmt(custoIngredientes)),
-              const SizedBox(width: 10),
-              _ReceitaCostMiniCard(icon: Icons.all_inbox_rounded, label: 'Materiais', value: fmt(custoMateriais)),
-              const SizedBox(width: 10),
-              _ReceitaCostMiniCard(icon: Icons.summarize, label: 'Total', value: 'R\$ ${_format(total)}', emphasize: true),
-            ],
-          ),
-        );
+    final listaCards = [
+      _ReceitaCostMiniCard(icon: Icons.spa, label: 'Ingredientes', value: fmt(custoIngredientes)),
+      _ReceitaCostMiniCard(icon: Icons.all_inbox_rounded, label: 'Materiais', value: fmt(custoMateriais)),
+      _ReceitaCostMiniCard(icon: Icons.summarize, label: 'Total', value: 'R\$ ${_format(total)}', emphasize: true),
+    ];
 
     // Tela larga: título e cards de totais à esquerda, botões à direita — os
     // cards sobem para a altura dos botões, sem linha própria. No celular os
@@ -4929,7 +4917,14 @@ class _ReceitaCostsSummaryCard extends StatelessWidget {
               children: [
                 titulo,
                 const SizedBox(height: 8),
-                Align(alignment: Alignment.centerLeft, child: cards(alinhamento: Alignment.centerLeft)),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(mainAxisSize: MainAxisSize.min, spacing: 10, children: listaCards),
+                  ),
+                ),
               ],
             ),
           ),
@@ -4959,7 +4954,8 @@ class _ReceitaCostsSummaryCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Center(child: cards(alinhamento: Alignment.center)),
+          // Celular: os cards quebram de linha em vez de encolher.
+          Wrap(spacing: 10, runSpacing: 8, children: listaCards),
         ],
       );
     }
@@ -5213,6 +5209,30 @@ class _TotalCategoriaRateioLine extends StatelessWidget {
   }
 }
 
+/// Cards de quantidade/custos. Em tela larga ([umaLinha]) ficam numa linha só,
+/// ao lado dos botões; no celular quebram para a linha de baixo, sem encolher.
+class _LinhaDeCards extends StatelessWidget {
+  const _LinhaDeCards({required this.children, required this.umaLinha});
+
+  final List<Widget> children;
+  final bool umaLinha;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: umaLinha
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(mainAxisSize: MainAxisSize.min, spacing: AppSpacing.sm, children: children),
+                )
+              : Wrap(spacing: AppSpacing.sm, runSpacing: 6, children: children),
+        ),
+      );
+}
+
 class _IngredienteInlineCostsRow extends StatelessWidget {
   const _IngredienteInlineCostsRow({required this.row, this.alinharEsquerda = false});
 
@@ -5259,26 +5279,14 @@ class _IngredienteInlineCostsRow extends StatelessWidget {
     final custoUnitTxt = custoUnit == null ? '—' : 'R\$ ${_formatCurrencyPtBr(custoUnit, decimals: 4)}';
     final custoIngTxt = custoIng == null ? '—' : 'R\$ ${_formatCurrencyPtBr(custoIng)}';
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Align(
-        alignment: alinharEsquerda ? Alignment.centerLeft : Alignment.center,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtde', value: '$qtyTxt$unitSuffix', colorScheme: cs),
-              const SizedBox(width: 8),
-              // Custo por unidade de uso do item (ex.: "R$ 0,0090/g").
-              _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: (custoUnit == null || unitSuffix.isEmpty) ? custoUnitTxt : '$custoUnitTxt/${unitSuffix.trim()}', colorScheme: cs, calculated: true),
-              const SizedBox(width: 8),
-              _InlineInfoPill(icon: Icons.summarize_rounded, label: 'Custo na receita', value: custoIngTxt, colorScheme: cs, calculated: true),
-            ],
-          ),
-        ),
-      ),
+    return _LinhaDeCards(
+      umaLinha: alinharEsquerda,
+      children: [
+        _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtde', value: '$qtyTxt$unitSuffix', colorScheme: cs),
+        // Custo por unidade de uso do item (ex.: "R$ 0,0090/g").
+        _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: (custoUnit == null || unitSuffix.isEmpty) ? custoUnitTxt : '$custoUnitTxt/${unitSuffix.trim()}', colorScheme: cs, calculated: true),
+        _InlineInfoPill(icon: Icons.summarize_rounded, label: 'Custo na receita', value: custoIngTxt, colorScheme: cs, calculated: true),
+      ],
     );
   }
 
@@ -5348,26 +5356,14 @@ class _MaterialInlineCostsRow extends StatelessWidget {
     final custoUnitTxt = custoUnit == null ? '—' : 'R\$ ${_formatCurrencyPtBr(custoUnit, decimals: 4)}';
     final custoMatTxt = custoMat == null ? '—' : 'R\$ ${_formatCurrencyPtBr(custoMat)}';
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Align(
-        alignment: alinharEsquerda ? Alignment.centerLeft : Alignment.center,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtde', value: '$qtyTxt$unitSuffix', colorScheme: cs),
-              const SizedBox(width: 8),
-              // Custo por unidade de uso do item (ex.: "R$ 0,0090/g").
-              _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: (custoUnit == null || unitSuffix.isEmpty) ? custoUnitTxt : '$custoUnitTxt/${unitSuffix.trim()}', colorScheme: cs, calculated: true),
-              const SizedBox(width: 8),
-              _InlineInfoPill(icon: Icons.summarize_rounded, label: 'Custo na receita', value: custoMatTxt, colorScheme: cs, calculated: true),
-            ],
-          ),
-        ),
-      ),
+    return _LinhaDeCards(
+      umaLinha: alinharEsquerda,
+      children: [
+        _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtde', value: '$qtyTxt$unitSuffix', colorScheme: cs),
+        // Custo por unidade de uso do item (ex.: "R$ 0,0090/g").
+        _InlineInfoPill(icon: Icons.request_quote_rounded, label: 'Custo unit.', value: (custoUnit == null || unitSuffix.isEmpty) ? custoUnitTxt : '$custoUnitTxt/${unitSuffix.trim()}', colorScheme: cs, calculated: true),
+        _InlineInfoPill(icon: Icons.summarize_rounded, label: 'Custo na receita', value: custoMatTxt, colorScheme: cs, calculated: true),
+      ],
     );
   }
 
@@ -5713,27 +5709,14 @@ class _ReceitaInlineCostsRow extends StatelessWidget {
         _InlineInfoPill(icon: icon, label: label, value: value, colorScheme: cs, calculated: true, total: emphasize);
 
     // Sem caixa em volta (economiza espaço), como os cards de ingredientes.
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Align(
-        alignment: alinharEsquerda ? Alignment.centerLeft : Alignment.center,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (qtdTxt != null) _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtd', value: qtdTxt, colorScheme: cs),
-              if (qtdTxt != null && (ingTxt != null || matTxt != null || totalTxt != null)) const SizedBox(width: AppSpacing.sm),
-              if (ingTxt != null) pill(icon: Icons.restaurant_rounded, label: 'Ing', value: 'R\$ $ingTxt'),
-              if (ingTxt != null && (matTxt != null || totalTxt != null)) const SizedBox(width: AppSpacing.sm),
-              if (matTxt != null) pill(icon: Icons.handyman_rounded, label: 'Mat', value: 'R\$ $matTxt'),
-              if (matTxt != null && totalTxt != null) const SizedBox(width: AppSpacing.sm),
-              if (totalTxt != null) pill(icon: Icons.receipt_long_rounded, label: 'Tot', value: 'R\$ $totalTxt', emphasize: true),
-            ],
-          ),
-        ),
-      ),
+    return _LinhaDeCards(
+      umaLinha: alinharEsquerda,
+      children: [
+        if (qtdTxt != null) _InlineInfoPill(icon: Icons.scale_rounded, label: 'Qtd', value: qtdTxt, colorScheme: cs),
+        if (ingTxt != null) pill(icon: Icons.restaurant_rounded, label: 'Ing', value: 'R\$ $ingTxt'),
+        if (matTxt != null) pill(icon: Icons.handyman_rounded, label: 'Mat', value: 'R\$ $matTxt'),
+        if (totalTxt != null) pill(icon: Icons.receipt_long_rounded, label: 'Tot', value: 'R\$ $totalTxt', emphasize: true),
+      ],
     );
   }
 
@@ -6905,9 +6888,9 @@ class _RowCard extends StatelessWidget {
                         Expanded(
                           child: titleWithReceitaCustos(titleWithKitClassificacao(Text(
                             titleText,
-                            // Receita names can be long; allow up to 2 lines.
-                            maxLines: isReceita ? 2 : 1,
-                            overflow: TextOverflow.ellipsis,
+                            // Celular: nome inteiro, em quantas linhas precisar.
+                            maxLines: estreito ? null : (isReceita ? 2 : 1),
+                            overflow: estreito ? null : TextOverflow.ellipsis,
                             style: titleStyle,
                           ))),
                         ),
@@ -6991,9 +6974,10 @@ class _RowCard extends StatelessWidget {
                                      )
                               : titleWithReceitaCustos(titleWithKitClassificacao(Text(
                                   titleText,
-                                  // Receita names can be long; allow up to 2 lines.
-                                  maxLines: isReceita ? 2 : 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  // Celular: nome inteiro, em quantas linhas precisar.
+                                  // Tela larga: receita em até 2 linhas, o resto em 1.
+                                  maxLines: estreito ? null : (isReceita ? 2 : 1),
+                                  overflow: estreito ? null : TextOverflow.ellipsis,
                                   style: titleStyle,
                                 ))),
                         ),
@@ -7026,9 +7010,9 @@ class _RowCard extends StatelessWidget {
                   else
                     Text(
                       titleText,
-                      // Receita names can be long; allow up to 2 lines.
-                      maxLines: isReceita ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
+                      // Celular: nome inteiro, em quantas linhas precisar.
+                      maxLines: estreito ? null : (isReceita ? 2 : 1),
+                      overflow: estreito ? null : TextOverflow.ellipsis,
                       style: titleStyle,
                     ),
                   // Tela estreita: cards abaixo do nome e dos botões, na largura toda.
