@@ -59,7 +59,7 @@ class MenuFuncoesPage extends StatelessWidget {
                           ),
                         ),
                       for (final f in g.value)
-                        Padding(padding: const EdgeInsets.only(bottom: AppSpacing.sm), child: _FuncaoCard(funcao: f)),
+                        Padding(padding: const EdgeInsets.only(bottom: AppSpacing.sm), child: FuncaoCard(funcao: f)),
                     ],
                 ],
               ),
@@ -71,8 +71,9 @@ class MenuFuncoesPage extends StatelessWidget {
   }
 }
 
-class _FuncaoCard extends StatelessWidget {
-  const _FuncaoCard({required this.funcao});
+/// Cartão que abre uma função do sistema.
+class FuncaoCard extends StatelessWidget {
+  const FuncaoCard({super.key, required this.funcao});
 
   final FuncaoAcesso funcao;
 

@@ -1,79 +1,48 @@
-import 'package:flutter/material.dart';
-
+import 'package:bakepro/pages/acesso/menu_funcoes_page.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+/// Tela inicial: saudação e atalhos para o trabalho do dia a dia.
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
+  /// Funções com atalho, na ordem da tela; só aparecem as liberadas no perfil.
+  static const _atalhos = ['pedido', 'compra', 'precificacao_produtos'];
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: AppSpacing.paddingLg,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: cs.surface,
-                  borderRadius: BorderRadius.circular(AppRadius.xl),
-                  border: Border.all(color: cs.outline.withValues(alpha: 0.18)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.xl),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.home_outlined, color: cs.primary, size: 28),
-                          const SizedBox(width: AppSpacing.sm),
-                          Text('Home', style: Theme.of(context).textTheme.titleLarge),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        'Bem-vindo! Esta tela inicial está vazia por enquanto — o objetivo aqui é validar o fluxo de login e o menu lateral.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.5),
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(AppRadius.lg),
-                          border: Border.all(color: cs.outline.withValues(alpha: 0.12)),
-                        ),
-                        child: Padding(
-                          padding: AppSpacing.paddingMd,
-                          child: Row(
-                            children: [
-                              Icon(Icons.menu_rounded, color: cs.onSurfaceVariant),
-                              const SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: Text(
-                                  context.watch<AppSessionController>().menus.isEmpty
-                                      ? 'Nenhuma função está liberada para você. Peça ao administrador da empresa para conferir o seu perfil de acesso.'
-                                      : 'Use o menu para acessar Cadastros e as outras áreas.',
-                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final session = context.watch<AppSessionController>();
+    final menus = session.menus;
+    final funcoes = {
+      for (final m in menus)
+        for (final f in m.funcoes) f.chave: f,
+    };
+    final atalhos = [for (final chave in _atalhos) if (funcoes[chave] case final f?) f];
+    final nome = session.profile?.nome.trim() ?? '';
+    final texto = menus.isEmpty
+        ? 'Nenhuma função está liberada para você. Peça ao administrador da empresa para conferir o seu perfil de acesso.'
+        : atalhos.isEmpty
+            ? 'Abra o menu, no alto da tela, para começar.'
+            : 'O que você quer fazer agora? As outras telas estão no menu, no alto.';
+
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            padding: AppSpacing.paddingLg,
+            children: [
+              Text(nome.isEmpty ? 'Olá!' : 'Olá, $nome!', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
+              const SizedBox(height: AppSpacing.xs),
+              Text(texto, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.35)),
+              const SizedBox(height: AppSpacing.lg),
+              for (final f in atalhos) Padding(padding: const EdgeInsets.only(bottom: AppSpacing.sm), child: FuncaoCard(funcao: f)),
+            ],
           ),
         ),
       ),
