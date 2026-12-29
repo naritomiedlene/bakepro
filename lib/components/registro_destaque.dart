@@ -2,7 +2,8 @@ import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-/// Comportamento padrão das listas do app para o registro editado:
+/// Comportamento padrão das listas do app para o registro editado (nos cards de
+/// pedidos e encomendas, qualquer botão conta como abrir o registro):
 ///
 /// - Ao abrir um registro para edição ([marcarRegistroEditado]) ele passa a
 ///   ficar em destaque (borda laranja) ao voltar para a lista — salvando ou

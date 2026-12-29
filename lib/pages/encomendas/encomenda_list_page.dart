@@ -323,8 +323,24 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
                     total: lista.length,
                     onAbrir: () => _abrir(lista[i].id),
                     comprovantes: _comprovantes[lista[i].id] ?? 0,
-                    onComprovantes: () => _verComprovantes(lista[i]),
-                    onAcao: (acao) => _agir(lista[i], acao),
+                    // Todo botão do card marca a encomenda, como nos pedidos
+                    // (contexto da lista: marcar recria o card).
+                    onComprovantes: () {
+                      marcarRegistroEditado(lista[i].id);
+                      _verComprovantes(lista[i]);
+                    },
+                    onPdf: () {
+                      marcarRegistroEditado(lista[i].id);
+                      abrirOrcamentoEncomenda(this.context, lista[i]);
+                    },
+                    onComanda: () {
+                      marcarRegistroEditado(lista[i].id);
+                      abrirComandaPedido(this.context, lista[i].id);
+                    },
+                    onAcao: (acao) {
+                      marcarRegistroEditado(lista[i].id);
+                      _agir(lista[i], acao);
+                    },
                   ),
                 ),
         ),
@@ -415,6 +431,8 @@ class EncomendaCard extends StatelessWidget {
     this.total,
     this.comprovantes = 0,
     this.onComprovantes,
+    this.onPdf,
+    this.onComanda,
     this.onAcao,
   });
 
@@ -425,6 +443,8 @@ class EncomendaCard extends StatelessWidget {
   final int? total;
   final int comprovantes;
   final VoidCallback? onComprovantes;
+  final VoidCallback? onPdf;
+  final VoidCallback? onComanda;
 
   /// Null (dia da agenda): o card só abre a encomenda.
   final void Function(AcaoEncomenda acao)? onAcao;
@@ -451,8 +471,8 @@ class EncomendaCard extends StatelessWidget {
       if (onAcao != null) ...[
         ...EncomendaAcoes.fluxo(e, onAcao),
         if (e.recebido > 0) AppActionIconButton.comprovante(quantidade: comprovantes, onPressed: onComprovantes),
-        AppActionIconButton.pdf(tooltip: 'PDF do orçamento', onPressed: () => abrirOrcamentoEncomenda(context, e)),
-        if (EncomendaCodigos.ocupaAgenda(e.status)) AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, e.id)),
+        AppActionIconButton.pdf(tooltip: 'PDF do orçamento', onPressed: onPdf),
+        if (EncomendaCodigos.ocupaAgenda(e.status)) AppActionIconButton.comanda(onPressed: onComanda),
       ],
       editavel ? AppActionIconButton.edit(onPressed: onAbrir) : AppActionIconButton.visualizar(onPressed: onAbrir),
       if (onAcao != null && EncomendaAcoes.podeExcluir(e)) AppActionIconButton.delete(onPressed: () => onAcao!(EncomendaAcoes.excluir)),

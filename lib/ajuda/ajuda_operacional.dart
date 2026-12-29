@@ -14,6 +14,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
     campos: [
       AjudaTopico('Em andamento', 'O filtro que abre a tela: todos os pedidos que ainda pedem alguma ação, inclusive os despachados que falta receber. Os outros despachados e os cancelados ficam nos demais filtros.'),
       AjudaTopico('A receber', 'Pedido em que o cliente paga depois da entrega. Quando ele pagar, use o ícone de registrar o pagamento recebido. Se passar do prazo definido em Configurações, o pedido aparece como atrasado e sobe para o topo.'),
+      AjudaTopico('Cor da borda', 'Laranja é o último pedido que você usou, para não perder o lugar na lista. Vermelha é o pedido a receber que está atrasado.'),
       AjudaTopico('Comanda e impressão', 'A comanda é para a cozinha embalar. "Imprimir pedido" é a versão para o cliente, com os preços e sem as taxas.'),
       AjudaTopico('Cupom fiscal', 'O ícone aparece no pedido embalado ou despachado. Na mesma janela você emite, imprime e cancela o cupom (até 30 minutos depois de emitido). "Baixar XML" salva o arquivo da nota para mandar à contabilidade. Cupom de homologação é só um teste: ele não impede mudar o pedido nem emitir o cupom verdadeiro depois.'),
       AjudaTopico('Seta de ordem', 'Mostra primeiro as entregas mais recentes ou as mais antigas.'),
@@ -64,7 +65,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       'Quando estiver pronta, sinalize como embalada e depois como despachada.',
     ],
     campos: [
-      AjudaTopico('Ícones do card', 'São os mesmos dos pedidos: voltar etapa, avançar etapa, registrar pagamento, cancelar, comprovante, orçamento em PDF, comanda, editar e excluir. Só aparecem os que valem para a etapa da encomenda.'),
+      AjudaTopico('Ícones do card', 'São os mesmos dos pedidos: voltar etapa, avançar etapa, registrar pagamento, cancelar, comprovante, orçamento em PDF, comanda, editar e excluir. Só aparecem os que valem para a etapa da encomenda. A borda laranja marca a última encomenda que você usou.'),
       AjudaTopico('Em andamento', 'O filtro que abre a tela: tudo o que ainda pede alguma ação, inclusive as despachadas com saldo a receber.'),
       AjudaTopico('Saldo vencido', 'Encomenda em que a data de quitação passou e ainda falta dinheiro.'),
       AjudaTopico('Devolução pendente', 'Encomenda cancelada em que falta devolver dinheiro ao cliente.'),

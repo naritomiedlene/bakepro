@@ -1093,6 +1093,12 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                               separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
                               itemBuilder: (context, i) {
                                 final row = lista[i];
+                                // Todo botão do card marca o pedido: ele fica em
+                                // destaque, mesmo se a janela for só fechada.
+                                VoidCallback marcando(void Function() acao) => () {
+                                      marcarRegistroEditado(row['pedidoid']);
+                                      acao();
+                                    };
                                 return _PedidoCard(
                                   key: chaveDoRegistro(row['pedidoid']),
                                   row: row,
@@ -1100,31 +1106,34 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   total: lista.length,
                                   destaque: registroEmDestaque(row['pedidoid']),
                                   onOpen: _abrir,
-                                  onDelete: () => _excluir(row),
-                                  onAvancar: () => _avancar(row),
-                                  onVoltar: () => _voltarEtapa(row),
-                                  onCancelar: () => _cancelar(row),
-                                  onReativar: () => _reativar(row),
-                                  onReembolso: () => _registrarReembolso(row),
-                                  onDesfazerReembolso: () => _desfazerReembolso(row),
-                                  onRecebimento: () => _registrarRecebimento(row),
-                                  onDesfazerRecebimento: () => _desfazerRecebimento(row),
-                                  onChamarEntregador: () => _chamarEntregador(row),
-                                  onCancelarEntrega: () => _cancelarEntrega(row),
-                                  onAtualizarEntrega: () => _atualizarEntrega(row),
-                                  onEnviarLink: () => _enviarLink(row),
-                                  onComprovantes: () => _abrirComprovantes(row),
+                                  onDelete: marcando(() => _excluir(row)),
+                                  onAvancar: marcando(() => _avancar(row)),
+                                  onVoltar: marcando(() => _voltarEtapa(row)),
+                                  onCancelar: marcando(() => _cancelar(row)),
+                                  onReativar: marcando(() => _reativar(row)),
+                                  onReembolso: marcando(() => _registrarReembolso(row)),
+                                  onDesfazerReembolso: marcando(() => _desfazerReembolso(row)),
+                                  onRecebimento: marcando(() => _registrarRecebimento(row)),
+                                  onDesfazerRecebimento: marcando(() => _desfazerRecebimento(row)),
+                                  onChamarEntregador: marcando(() => _chamarEntregador(row)),
+                                  onCancelarEntrega: marcando(() => _cancelarEntrega(row)),
+                                  onAtualizarEntrega: marcando(() => _atualizarEntrega(row)),
+                                  onEnviarLink: marcando(() => _enviarLink(row)),
+                                  onComprovantes: marcando(() => _abrirComprovantes(row)),
                                   comprovantes: _comprovantes[row['pedidoid']] ?? 0,
                                   nfceAtivo: _nfceAtivo,
                                   nota: _notas[row['pedidoid']],
                                   diasAtraso: _diasAtraso(row),
-                                  onCupom: () async {
+                                  // Contexto da lista: marcar recria o card.
+                                  onImprimir: marcando(() => abrirImpressaoPedido(this.context, (row['pedidoid'] as num).toInt())),
+                                  onComanda: marcando(() => abrirComandaPedido(this.context, (row['pedidoid'] as num).toInt())),
+                                  onCupom: marcando(() async {
                                     final id = row['pedidoid'];
                                     if (id is! num) return;
-                                    await abrirCupomFiscalPedido(context, id.toInt());
+                                    await abrirCupomFiscalPedido(this.context, id.toInt());
                                     // Emitiu, cancelou ou atualizou: o selo do cupom acompanha.
                                     if (mounted) await _load(silent: true);
-                                  },
+                                  }),
                                 );
                               },
                             ),
@@ -1163,6 +1172,8 @@ class _PedidoCard extends StatelessWidget {
     this.nota,
     this.diasAtraso,
     required this.onCupom,
+    required this.onImprimir,
+    required this.onComanda,
   });
 
   final Map<String, dynamic> row;
@@ -1195,6 +1206,8 @@ class _PedidoCard extends StatelessWidget {
   /// A receber atrasado: dias desde o despacho (null = em dia).
   final int? diasAtraso;
   final VoidCallback onCupom;
+  final VoidCallback onImprimir;
+  final VoidCallback onComanda;
 
   @override
   Widget build(BuildContext context) {
@@ -1314,10 +1327,10 @@ class _PedidoCard extends StatelessWidget {
       if (PedidoCodigos.foiPago(status, statusAntes) || comprovantes > 0)
         AppActionIconButton.comprovante(quantidade: comprovantes, onPressed: onComprovantes),
       // Pedido para o cliente (kits com preços, sem taxas).
-      if (id is num) AppActionIconButton.imprimir(tooltip: 'Imprimir pedido', onPressed: () => abrirImpressaoPedido(context, id.toInt())),
+      if (id is num) AppActionIconButton.imprimir(tooltip: 'Imprimir pedido', onPressed: onImprimir),
       // Comanda de embalagem (menos no cancelado).
       if (status != PedidoCodigos.statusCancelado && id is num)
-        AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, id.toInt())),
+        AppActionIconButton.comanda(onPressed: onComanda),
       // Cupom fiscal (NFC-e): depois de embalado.
       if (nfceAtivo && pedidoPodeTerCupom(status) && id is num)
         AppActionIconButton.cupomFiscal(onPressed: onCupom),
