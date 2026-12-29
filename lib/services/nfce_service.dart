@@ -1,4 +1,6 @@
+import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 
 class NfceException implements Exception {
@@ -200,20 +202,35 @@ class NfceService {
     }
   }
 
-  /// Kits do pedido sem NCM de 8 dígitos no cadastro (a função nfce recusa a
-  /// emissão nesse caso). Null se não deu para conferir.
-  static Future<List<String>?> kitsSemNcm(int pedidoId) async {
+  /// O que falta no cadastro dos produtos do pedido para o cupom sair (a função
+  /// nfce recusa a emissão nesse caso), como "Macaron (NCM)". Null se não deu
+  /// para conferir.
+  static Future<List<String>?> produtosIncompletos(int pedidoId) async {
     try {
-      final rows = await SupabaseConfig.client.from('pedidokit').select('kitid,kit:kitid(nome,ncm)').eq('pedidoid', pedidoId);
-      final nomes = <String>{};
+      final kits = await SupabaseConfig.client.from('pedidokit').select('kitid').eq('pedidoid', pedidoId);
+      final ids = {for (final k in kits) k['kitid']}.whereType<Object>().toList();
+      if (ids.isEmpty) return const [];
+      final rows = await SupabaseConfig.client
+          .from('kitproduto')
+          .select('produto:produtoid(nome,tipo,valorvenda,ncm,cfop,csosn)')
+          .inFilter('kitid', ids);
+      int digitos(Object? v) => (v ?? '').toString().replaceAll(RegExp(r'\D'), '').length;
+      final faltas = <String>{};
       for (final r in rows) {
-        final kit = r['kit'] as Map?;
-        final ncm = (kit?['ncm'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-        if (ncm.length != 8) nomes.add((kit?['nome'] ?? 'kit ${r['kitid']}').toString().trim());
+        final p = r['produto'] as Map?;
+        if (p == null) continue;
+        final revenda = p['tipo']?.toString() == ProdutoRevenda.revenda;
+        final falta = [
+          if (digitos(p['ncm']) != 8) 'NCM',
+          if ((parsePtBrNumber(p['valorvenda']) ?? 0) <= 0) 'valor de venda',
+          if (revenda && digitos(p['cfop']) != 4) 'CFOP',
+          if (revenda && digitos(p['csosn']) != 3) 'CSOSN',
+        ];
+        if (falta.isNotEmpty) faltas.add('${p['nome']} (${falta.join(', ')})');
       }
-      return nomes.toList();
+      return faltas.toList()..sort();
     } catch (e) {
-      debugPrint('NfceService: falha ao conferir o NCM dos kits: $e');
+      debugPrint('NfceService: falha ao conferir os produtos do cupom: $e');
       return null;
     }
   }
@@ -256,6 +273,27 @@ class NfceService {
     } catch (e) {
       debugPrint('NfceService: falha ao buscar o DANFE: $e');
       throw const NfceException('Não foi possível abrir o cupom. Tente de novo.');
+    }
+  }
+
+  /// Arquivo XML da última nota do pedido (autorizada ou cancelada).
+  static Future<String> xml(int pedidoId) async {
+    try {
+      final res = await SupabaseConfig.client.functions.invoke('nfce', body: {'acao': 'xml', 'pedidoId': pedidoId});
+      final data = res.data;
+      if (data is! Map) throw const NfceException('Resposta inesperada da função nfce.');
+      if (data['ok'] != true) {
+        final erro = data['erro']?.toString() ?? 'Não foi possível baixar o XML.';
+        throw NfceException(
+          erro.startsWith('Ação desconhecida') ? 'Publique a versão nova da função "nfce" no Supabase para baixar o XML.' : erro,
+        );
+      }
+      return (data['xml'] ?? '').toString();
+    } on NfceException {
+      rethrow;
+    } catch (e) {
+      debugPrint('NfceService: falha ao buscar o XML: $e');
+      throw const NfceException('Não foi possível baixar o XML. Tente de novo.');
     }
   }
 

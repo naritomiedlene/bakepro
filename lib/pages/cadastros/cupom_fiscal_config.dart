@@ -184,7 +184,7 @@ class _CupomFiscalConfigState extends State<CupomFiscalConfig> {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Confira com o contador. Padrão do Simples Nacional: CFOP 5102 e CSOSN 102.',
+            'Valem para os produtos sem CFOP e CSOSN próprios no cadastro. Confira com o contador.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: AppSpacing.md),

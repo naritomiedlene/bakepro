@@ -16,6 +16,19 @@ const List<CadastroOption> kitCanaisVenda = [
   CadastroOption(value: kitCanalVendaDelivery, label: 'Somente delivery'),
 ];
 
+/// Origem da mercadoria no cupom fiscal (`produto.origemfiscal`).
+const List<CadastroOption> produtoOrigensFiscais = [
+  CadastroOption(value: '0', label: '0 - Nacional'),
+  CadastroOption(value: '1', label: '1 - Importação direta'),
+  CadastroOption(value: '2', label: '2 - Importada por terceiros'),
+  CadastroOption(value: '3', label: '3 - Nacional, 40 a 70% import.'),
+  CadastroOption(value: '4', label: '4 - Nacional, processo básico'),
+  CadastroOption(value: '5', label: '5 - Nacional, até 40% import.'),
+  CadastroOption(value: '6', label: '6 - Direta, sem similar'),
+  CadastroOption(value: '7', label: '7 - Terceiros, sem similar'),
+  CadastroOption(value: '8', label: '8 - Nacional, + de 70% import.'),
+];
+
 /// O kit é vendido só no delivery (sem Site/balcão)?
 bool kitSomenteDelivery(Map<String, dynamic>? kit) => (kit?['canalvenda'] ?? '').toString().trim().toUpperCase() == kitCanalVendaDelivery;
 
@@ -887,8 +900,12 @@ class Cadastros {
         // NOT NULL no BD
         CadastroField(column: 'estoqueminimo', label: 'Estoque mínimo', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'valorvenda', label: 'Valor venda', type: CadastroFieldType.number),
-        // NCM (8 dígitos); opcional. SQL: sql/produto_ncm.sql.
+        // Cupom fiscal: opcionais (só para quem emite). SQL: sql/produto_fiscal.sql.
         CadastroField(column: 'ncm', label: 'NCM', type: CadastroFieldType.text),
+        CadastroField(column: 'cest', label: 'CEST', type: CadastroFieldType.text),
+        CadastroField(column: 'cfop', label: 'CFOP (vazio: o da empresa)', type: CadastroFieldType.text),
+        CadastroField(column: 'csosn', label: 'CSOSN (vazio: o da empresa)', type: CadastroFieldType.text),
+        CadastroField(column: 'origemfiscal', label: 'Origem da mercadoria', type: CadastroFieldType.option, options: produtoOrigensFiscais),
         CadastroField(column: 'status', label: 'Status (A/I)', type: CadastroFieldType.text, required: true),
       ],
     ),
@@ -919,8 +936,6 @@ class Cadastros {
           required: true,
           options: kitCanaisVenda,
         ),
-        // Cupom fiscal (NFC-e): 8 dígitos; opcional (só para quem emite).
-        CadastroField(column: 'ncm', label: 'NCM (cupom fiscal)', type: CadastroFieldType.text),
         CadastroField(column: 'status', label: 'Status (A/I)', type: CadastroFieldType.text, required: true),
       ],
     ),

@@ -1,15 +1,18 @@
 // Função "nfce" (Supabase Edge Function) — BakePro.
 //
 // Emite o cupom fiscal (NFC-e, modelo 65) de um pedido pela Focus NFe:
-//   - emitir:    monta a nota com os kits do pedido e envia (resposta na hora);
+//   - emitir:    monta a nota com os produtos dos kits e envia (resposta na hora);
 //   - consultar: atualiza a última nota do pedido com a situação na Focus;
 //   - cancelar:  cancela a nota autorizada (prazo da SEFAZ: 30 minutos);
 //   - danfe:     devolve a página do cupom (DANFE) da Focus, para o app abrir
 //                com um botão de imprimir (o navegador não deixa o app ler o
-//                site da Focus direto).
+//                site da Focus direto);
+//   - xml:       devolve o arquivo XML da nota, para o app baixar e o usuário
+//                mandar para a contabilidade.
 //
 // Cada empresa tem a sua configuração em empresafiscal (ambiente, CFOP, CSOSN
-// e os tokens da Focus). O app nunca lê os tokens: só esta função (chave de
+// padrão e os tokens da Focus); NCM, CEST, CFOP, CSOSN e origem vêm do produto
+// (sql/produto_fiscal.sql). O app nunca lê os tokens: só esta função (chave de
 // serviço). SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda função.
 //
 // Resposta sempre HTTP 200 com { ok: true, nota } ou { ok: false, erro }.
@@ -208,11 +211,139 @@ function destinatario(p: any, entrega: boolean, ufEmpresa: string): { campos: Re
   return { campos, documento };
 }
 
+// ------------------------------------------------------------ Kits abertos em produtos
+
+type Parte = { produtoid: number; quantidade: number; preco: number };
+
+/**
+ * Divide o valor de um kit (em centavos) entre os produtos dele, na proporção
+ * do preço de venda. Os centavos que sobram vão para as maiores frações, e a
+ * soma fecha sempre com o valor do kit.
+ */
+function dividirKit(centavos: number, partes: Parte[]): number[] {
+  const pesos = partes.map((x) => x.quantidade * x.preco);
+  const soma = pesos.reduce((a, b) => a + b, 0);
+  const exatos = pesos.map((w) => (centavos * w) / soma);
+  const valores = exatos.map((v) => Math.floor(v + 1e-9));
+  const ordem = exatos.map((v, i) => ({ i, resto: v - valores[i] })).sort((a, b) => b.resto - a.resto || a.i - b.i);
+  let sobra = centavos - valores.reduce((a, b) => a + b, 0);
+  for (let k = 0; sobra > 0; k = (k + 1) % ordem.length, sobra--) valores[ordem[k].i]++;
+  return valores;
+}
+
+/** Valor unitário que, vezes a quantidade, dá o valor da linha nos centavos. */
+function unitarioDe(valor: number, quantidade: number): number {
+  for (const casas of [2, 4]) {
+    const u = Number((valor / quantidade).toFixed(casas));
+    if (Math.abs(u * quantidade - valor) < 0.005 - 1e-9) return u;
+  }
+  return Number((valor / quantidade).toFixed(10));
+}
+
+/**
+ * Produtos do pedido para o cupom: a contabilidade pediu os kits abertos, com
+ * descrição, classificação, quantidade e valor de cada produto. O mesmo produto
+ * em kits diferentes sai numa linha só.
+ */
+async function produtosDoPedido(p: any, cfg: Config) {
+  const { data: kits, error } = await db
+    .from("pedidokit")
+    .select("pedidokitid,kitid,quantidade,precounitario,kit:kitid(nome)")
+    .eq("pedidoid", p.pedidoid)
+    .order("pedidokitid");
+  if (error) throw new Falha("Não foi possível ler os kits do pedido.");
+  if (!kits?.length) throw new Falha("O pedido não tem kits.");
+
+  // Composição guardada quando o pedido foi pago; sem ela, a do cadastro.
+  const { data: foto } = await db.from("pedidofoto").select("dados").eq("pedidoid", p.pedidoid).maybeSingle();
+  const daFoto: any[] = Array.isArray((foto as any)?.dados?.kitproduto) ? (foto as any).dados.kitproduto : [];
+  const { data: doCadastro, error: errComp } = await db
+    .from("kitproduto")
+    .select("kitid,produtoid,quantidade")
+    .in("kitid", [...new Set(kits.map((k: any) => k.kitid))])
+    .order("kitprodutoid");
+  if (errComp) throw new Falha("Não foi possível ler os produtos dos kits.");
+  const composicao = (kitId: number) => {
+    const guardada = daFoto.filter((x) => Number(x.kitid) === kitId);
+    return (guardada.length ? guardada : (doCadastro ?? []).filter((x: any) => Number(x.kitid) === kitId))
+      .map((x: any) => ({ produtoid: Number(x.produtoid), quantidade: Number(x.quantidade) }))
+      .filter((x) => x.quantidade > 0);
+  };
+
+  const ids = [...new Set(kits.flatMap((k: any) => composicao(Number(k.kitid)).map((x) => x.produtoid)))];
+  const { data: prods, error: errProd } = await db
+    .from("produto")
+    .select("produtoid,codigo,nome,tipo,valorvenda,ncm,cest,cfop,csosn,origemfiscal")
+    .in("produtoid", ids);
+  if (errProd) {
+    console.error(errProd);
+    throw new Falha("Não foi possível ler os códigos fiscais dos produtos. O script sql/produto_fiscal.sql já foi rodado?");
+  }
+  const produto = new Map<number, any>((prods ?? []).map((x: any) => [Number(x.produtoid), x]));
+
+  const faltas: string[] = [];
+  for (const id of ids) {
+    const x = produto.get(id);
+    if (!x) throw new Falha("Um produto do kit não existe mais no cadastro.");
+    const falta = [
+      soDigitos(x.ncm).length !== 8 && "NCM",
+      !(Number(x.valorvenda) > 0) && "valor de venda",
+      // Na revenda, os códigos da empresa (fabricação própria) não servem.
+      `${x.tipo}` === "R" && soDigitos(x.cfop).length !== 4 && "CFOP",
+      `${x.tipo}` === "R" && soDigitos(x.csosn).length !== 3 && "CSOSN",
+    ].filter(Boolean);
+    if (falta.length) faltas.push(`${x.nome} (${falta.join(", ")})`);
+  }
+  if (faltas.length) throw new Falha(`Complete o cadastro dos produtos: ${faltas.join("; ")}.`);
+
+  const somas = new Map<number, { quantidade: number; centavos: number }>();
+  let totalCentavos = 0;
+  for (const k of kits as any[]) {
+    const qtdKits = Number(k.quantidade);
+    const centavos = Math.round(arred(qtdKits * arred(Number(k.precounitario))) * 100);
+    const partes = composicao(Number(k.kitid)).map((x) => ({
+      produtoid: x.produtoid,
+      quantidade: x.quantidade * qtdKits,
+      preco: Number(produto.get(x.produtoid).valorvenda),
+    }));
+    if (!partes.length) throw new Falha(`O kit ${k.kit?.nome ?? k.kitid} não tem produtos no cadastro.`);
+    totalCentavos += centavos;
+    dividirKit(centavos, partes).forEach((v, i) => {
+      const s = somas.get(partes[i].produtoid) ?? { quantidade: 0, centavos: 0 };
+      s.quantidade += partes[i].quantidade;
+      s.centavos += v;
+      somas.set(partes[i].produtoid, s);
+    });
+  }
+
+  const linhas = [...somas].map(([id, s]) => {
+    const x = produto.get(id);
+    const valor = arred(s.centavos / 100);
+    return {
+      codigo: `${x.codigo ?? ""}`.trim() || `${id}`,
+      nome: `${x.nome ?? "Produto"}`.trim(),
+      ncm: soDigitos(x.ncm),
+      cest: soDigitos(x.cest).length === 7 ? soDigitos(x.cest) : "",
+      cfop: soDigitos(x.cfop) || cfg.cfop,
+      csosn: soDigitos(x.csosn) || cfg.csosn,
+      origem: soDigitos(x.origemfiscal) || "0",
+      quantidade: s.quantidade,
+      valor,
+      unitario: unitarioDe(valor, s.quantidade),
+    };
+  });
+  return { linhas, total: arred(totalCentavos / 100) };
+}
+
 // ------------------------------------------------------------ Ações
 
 async function acaoEmitir(b: any, usuarioId: number | null) {
   const p = await carregarPedido(Number(b.pedidoId));
   if (`${p.status}` === "C") throw new Falha("Pedido cancelado não pode ter cupom fiscal.");
+  if (`${p.tipopedido ?? ""}`.trim().toUpperCase() === "E") {
+    // Tem produtos avulsos, adicionais, desconto e sinal: falta definir com o contador.
+    throw new Falha("O cupom fiscal ainda não está disponível para encomendas.");
+  }
   if (!["D", "X"].includes(`${p.status}`)) throw new Falha("O cupom fiscal é emitido depois que o pedido é embalado.");
   const entrega = `${p.formaentrega ?? "R"}`.trim().toUpperCase();
   if (entrega === "D") {
@@ -230,42 +361,26 @@ async function acaoEmitir(b: any, usuarioId: number | null) {
   const cnpj = soDigitos(emp?.cnpj);
   if (cnpj.length !== 14) throw new Falha("CNPJ da empresa inválido ou não cadastrado.");
 
-  const { data: itens, error } = await db
-    .from("pedidokit")
-    .select("pedidokitid,kitid,quantidade,precounitario,kit:kitid(nome,ncm)")
-    .eq("pedidoid", p.pedidoid)
-    .order("pedidokitid");
-  if (error) throw new Falha("Não foi possível ler os kits do pedido.");
-  if (!itens?.length) throw new Falha("O pedido não tem kits.");
-
-  const semNcm = itens.filter((i: any) => soDigitos(i.kit?.ncm).length !== 8).map((i: any) => i.kit?.nome ?? `kit ${i.kitid}`);
-  if (semNcm.length) throw new Falha(`Kit sem NCM (8 dígitos) no cadastro: ${semNcm.join(", ")}.`);
-
-  let total = 0;
-  const items = itens.map((i: any, n: number) => {
-    const qtd = Number(i.quantidade);
-    const unit = arred(Number(i.precounitario));
-    const bruto = arred(qtd * unit);
-    total = arred(total + bruto);
-    return {
-      numero_item: n + 1,
-      codigo_produto: `${i.kitid}`,
-      descricao: `${i.kit?.nome ?? "Kit"}`.slice(0, 120),
-      codigo_ncm: soDigitos(i.kit.ncm),
-      cfop: cfg.cfop,
-      unidade_comercial: "UN",
-      quantidade_comercial: qtd,
-      valor_unitario_comercial: unit,
-      unidade_tributavel: "UN",
-      quantidade_tributavel: qtd,
-      valor_unitario_tributavel: unit,
-      valor_bruto: bruto,
-      icms_origem: "0",
-      icms_situacao_tributaria: cfg.csosn,
-      pis_situacao_tributaria: "49",
-      cofins_situacao_tributaria: "49",
-    };
-  });
+  const { linhas, total } = await produtosDoPedido(p, cfg);
+  const items = linhas.map((l, n) => ({
+    numero_item: n + 1,
+    codigo_produto: l.codigo,
+    descricao: l.nome.slice(0, 120),
+    codigo_ncm: l.ncm,
+    ...(l.cest ? { cest: l.cest } : {}),
+    cfop: l.cfop,
+    unidade_comercial: "UN",
+    quantidade_comercial: l.quantidade,
+    valor_unitario_comercial: l.unitario,
+    unidade_tributavel: "UN",
+    quantidade_tributavel: l.quantidade,
+    valor_unitario_tributavel: l.unitario,
+    valor_bruto: l.valor,
+    icms_origem: l.origem,
+    icms_situacao_tributaria: l.csosn,
+    pis_situacao_tributaria: "49",
+    cofins_situacao_tributaria: "49",
+  }));
   if (total <= 0) throw new Falha("O total do pedido é zero.");
 
   const forma = PAGAMENTO[`${p.formapagamento ?? ""}`.trim().toUpperCase()];
@@ -369,21 +484,44 @@ async function acaoCancelar(b: any) {
   return { ok: true, nota: data };
 }
 
+/** Endereço de arquivo da nota; só aceita a própria Focus. */
+function enderecoFocus(caminho: unknown, nome: string): URL {
+  let destino: URL;
+  try {
+    destino = new URL(`${caminho ?? ""}`.trim());
+  } catch {
+    throw new Falha(`O cupom não tem o endereço do ${nome}.`);
+  }
+  if (destino.protocol !== "https:" || !/(^|\.)focusnfe\.com\.br$/.test(destino.hostname)) {
+    throw new Falha(`Endereço do ${nome} inesperado.`);
+  }
+  return destino;
+}
+
+/** XML da última nota do pedido (o da cancelada também interessa ao contador). */
+async function acaoXml(b: any) {
+  const p = await carregarPedido(Number(b.pedidoId));
+  const nota = await ultimaNota(p.pedidoid);
+  if (!nota || !["autorizado", "cancelado"].includes(`${nota.status}`)) {
+    throw new Falha("O pedido não tem cupom fiscal autorizado.");
+  }
+  const destino = enderecoFocus(nota.caminhoxml, "XML");
+  let resp = await fetch(destino.href);
+  if (resp.status === 401 || resp.status === 403) {
+    const cfg = await configuracao(Number(p.empresaid));
+    resp = await fetch(destino.href, { headers: { "Authorization": `Basic ${btoa(`${cfg.token}:`)}` } });
+  }
+  if (!resp.ok) throw new Falha(`Não foi possível baixar o XML da Focus NFe (HTTP ${resp.status}).`);
+  const xml = await resp.text();
+  if (!/<(nfeProc|NFe)[\s>]/.test(xml)) throw new Falha("A Focus NFe não devolveu o XML da nota. Tente de novo.");
+  return { ok: true, xml };
+}
+
 async function acaoDanfe(b: any) {
   const p = await carregarPedido(Number(b.pedidoId));
   const nota = await ultimaNota(p.pedidoid);
   if (!nota || `${nota.status}` !== "autorizado") throw new Falha("O pedido não tem cupom fiscal autorizado.");
-  const endereco = `${nota.caminhodanfe ?? ""}`.trim();
-  let destino: URL;
-  try {
-    destino = new URL(endereco);
-  } catch {
-    throw new Falha("O cupom não tem o endereço do DANFE.");
-  }
-  // Só busca na própria Focus.
-  if (destino.protocol !== "https:" || !/(^|\.)focusnfe\.com\.br$/.test(destino.hostname)) {
-    throw new Falha("Endereço do DANFE inesperado.");
-  }
+  const destino = enderecoFocus(nota.caminhodanfe, "DANFE");
   const resp = await fetch(destino.href);
   if (!resp.ok) throw new Falha(`Não foi possível baixar o cupom da Focus NFe (HTTP ${resp.status}).`);
   return { ok: true, html: await resp.text(), url: destino.href };
@@ -423,6 +561,8 @@ Deno.serve(async (req) => {
         return responder(await acaoCancelar(b));
       case "danfe":
         return responder(await acaoDanfe(b));
+      case "xml":
+        return responder(await acaoXml(b));
       default:
         return responder({ ok: false, erro: `Ação desconhecida: ${b.acao ?? "(vazia)"}` });
     }

@@ -473,7 +473,7 @@ ESTE CAMPO NÃO É PERSISTIDO. É CALCULADO EM TEMPO DE EXECUÇÃO.'),
 ESTE CAMPO NÃO É PERSISTIDO. É CALCULADO EM TEMPO DE EXECUÇÃO.'),
       ('kit', 'nome_norm', 'Nome normalizado (minúsculas, sem espaços sobrando). Calculado pelo banco para impedir nomes repetidos.'),
       ('kit', 'classificacaokitid', 'Id do sistema para identificar a classificação do kit.'),
-      ('kit', 'ncm', 'NCM do kit (8 dígitos) para o cupom fiscal (NFC-e).'),
+      ('kit', 'ncm', 'Legado: o cupom fiscal sai com os produtos do kit e usa o NCM de cada um.'),
       ('kit', 'canalvenda', 'Canais de venda do kit: T - Todos os canais (Site e delivery); D - Somente delivery'),
       -- kitembalagem
       ('kitembalagem', NULL, 'Todos os itens de embalagens que são utilizados no kit
@@ -691,7 +691,11 @@ Valor do produto = custo unitário de produção + despesas fixas e variáveis  
 1+ lucro atual/100 = Valor de venda / Valor do produto
 lucro atual = (Valor de venda / Valor do produto - 1)*100'),
       ('produto', 'nome_norm', 'Nome normalizado (minúsculas, sem espaços sobrando). Calculado pelo banco para impedir nomes repetidos.'),
-      ('produto', 'ncm', 'NCM do produto (8 dígitos).'),
+      ('produto', 'ncm', 'NCM do produto (8 dígitos). Obrigatório para emitir o cupom fiscal.'),
+      ('produto', 'cest', 'CEST do produto (7 dígitos), quando houver.'),
+      ('produto', 'cfop', 'CFOP do produto no cupom. Vazio = o da empresa.'),
+      ('produto', 'csosn', 'CSOSN do produto no cupom. Vazio = o da empresa.'),
+      ('produto', 'origemfiscal', 'Origem da mercadoria no cupom: 0 = nacional; 1 a 8 conforme a nota do fornecedor.'),
       ('produto', 'tipo', 'F = fabricado (custo das receitas); R = revenda (custo do item comprado).'),
       ('produto', 'itemid', 'Item comprado que o produto de revenda vende (1 unidade de uso). Vazio no fabricado.'),
       -- produtoimagem

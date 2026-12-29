@@ -260,6 +260,11 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
       'status': 'A',
       'tipo': revenda == null ? 'F' : 'R',
       'itemid': itens[revenda],
+      'ncm': revenda == null ? '19059090' : '22011000',
+      'cest': null,
+      'cfop': null,
+      'csosn': null,
+      'origemfiscal': '0',
       'estoqueminimo': 0,
       'qtdestoqueinicial': 0,
     });

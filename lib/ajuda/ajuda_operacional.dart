@@ -15,6 +15,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       AjudaTopico('Em andamento', 'O filtro que abre a tela: todos os pedidos que ainda pedem alguma ação, inclusive os despachados que falta receber. Os outros despachados e os cancelados ficam nos demais filtros.'),
       AjudaTopico('A receber', 'Pedido em que o cliente paga depois da entrega. Quando ele pagar, use o ícone de registrar o pagamento recebido. Se passar do prazo definido em Configurações, o pedido aparece como atrasado e sobe para o topo.'),
       AjudaTopico('Comanda e impressão', 'A comanda é para a cozinha embalar. "Imprimir pedido" é a versão para o cliente, com os preços e sem as taxas.'),
+      AjudaTopico('Cupom fiscal', 'O ícone aparece no pedido embalado ou despachado. Na mesma janela você emite, imprime e cancela o cupom (até 30 minutos depois de emitido). "Baixar XML" salva o arquivo da nota para mandar à contabilidade.'),
       AjudaTopico('Seta de ordem', 'Mostra primeiro as entregas mais recentes ou as mais antigas.'),
     ],
     duvidas: [

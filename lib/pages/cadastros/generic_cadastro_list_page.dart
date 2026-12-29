@@ -6927,8 +6927,6 @@ class _RowCard extends StatelessWidget {
     final classificacaoJoin = row['classificacao'];
     final kitClassificacaoNome =
         isKit && classificacaoJoin is Map ? classificacaoJoin['nome']?.toString().trim() : null;
-    // Kit: NCM (cupom fiscal) ao lado da classificação; sem NCM, um traço.
-    final kitNcmTexto = isKit ? _ncmTexto(row['ncm']) : '';
     Widget titleWithKitClassificacao(Widget title) {
       if (!isKit) return title;
       final classificacao = (kitClassificacaoNome == null || kitClassificacaoNome.isEmpty)
@@ -6942,12 +6940,7 @@ class _RowCard extends StatelessWidget {
             backgroundColor: AppStatusColors.categoriaBackground,
             foregroundColor: AppStatusColors.onCategoria,
           );
-      final ncm = _InlineInfoPill(
-        icon: Icons.qr_code_2_rounded,
-        label: 'NCM',
-        value: kitNcmTexto,
-        colorScheme: cs,
-      );
+      if (classificacao == null) return title;
       // Celular: os cards descem para baixo do nome (ao lado, não cabiam ao
       // lado dos botões e estouravam a linha).
       if (estreito) {
@@ -6956,27 +6949,17 @@ class _RowCard extends StatelessWidget {
           children: [
             title,
             const SizedBox(height: 4),
-            Wrap(spacing: AppSpacing.xs, runSpacing: 4, children: [if (classificacao != null) classificacao, ncm]),
+            classificacao,
           ],
         );
       }
-      // Tela larga: classificação na linha do nome; NCM logo abaixo do nome.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      // Tela larga: classificação na linha do nome.
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (classificacao == null)
-            title
-          else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Flexible(child: title),
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(child: classificacao),
-              ],
-            ),
-          const SizedBox(height: 4),
-          ncm,
+          Flexible(child: title),
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(child: classificacao),
         ],
       );
     }

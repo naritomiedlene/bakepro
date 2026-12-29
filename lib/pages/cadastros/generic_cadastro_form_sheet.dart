@@ -581,6 +581,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   bool get _isProduto => widget.definition.keyName == 'produto';
 
+  /// Produto: códigos do cupom fiscal e quantos dígitos cada um tem.
+  static const _digitosFiscais = {'ncm': 8, 'cest': 7, 'cfop': 4, 'csosn': 3};
+
   /// Produto de revenda: escolhe o item comprado e não tem quantidade produzida.
   bool get _isProdutoRevenda => _isProduto && _ctrls['tipo']?.text.trim().toUpperCase() == ProdutoRevenda.revenda;
 
@@ -1331,6 +1334,8 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     if (_isProduto) {
       final ctrl = _ctrls['tipo'];
       if (ctrl != null && ctrl.text.trim().isEmpty) ctrl.text = ProdutoRevenda.fabricado;
+      final origem = _ctrls['origemfiscal'];
+      if (origem != null && origem.text.trim().isEmpty) origem.text = '0';
     }
 
     // Item: origem padrão "Comprado" (C) — no novo item e em item antigo sem valor.
@@ -2756,9 +2761,9 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
        inputFormatters = const [_CpfFormatter()];
      }
 
-     if ((widget.definition.keyName == 'kit' || widget.definition.keyName == 'produto') && f.column == 'ncm') {
+     if (_isProduto && _digitosFiscais.containsKey(f.column)) {
        keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
-       inputFormatters = [_DigitsOnlyMaxLengthFormatter(8)];
+       inputFormatters = [_DigitsOnlyMaxLengthFormatter(_digitosFiscais[f.column]!)];
      }
 
      // Cartão de pagamento: só os 4 últimos dígitos.
@@ -3664,6 +3669,12 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           data[f.column] = 1;
           continue;
         }
+        // Origem fiscal: nacional é o padrão do banco; só envia o que muda.
+        if (_isProduto && f.column == 'origemfiscal') {
+          final origem = _ctrls[f.column]!.text.trim();
+          if (origem != '0' || (_isEdit && widget.initialRow!.containsKey(f.column))) data[f.column] = origem;
+          continue;
+        }
         final rawInput = _ctrls[f.column]!.text;
         final raw = _isMultilineField(f)
             ? normalizeMultilineText(rawInput) // mantém as quebras de linha
@@ -3727,16 +3738,17 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
           data[f.column] = null;
           continue;
         }
-        // Kit e produto: NCM opcional; apagado na edição grava null.
-        if ((widget.definition.keyName == 'kit' || widget.definition.keyName == 'produto') && f.column == 'ncm') {
+        // Produto: códigos do cupom fiscal opcionais; apagados na edição gravam null.
+        if (_isProduto && _digitosFiscais.containsKey(f.column)) {
+          final tamanho = _digitosFiscais[f.column]!;
           final digits = raw.replaceAll(RegExp(r'\D'), '');
           if (digits.isEmpty) {
             // Só se a coluna já existe no banco (SQL do cupom fiscal rodado).
-            if (_isEdit && widget.initialRow!.containsKey('ncm')) data[f.column] = null;
+            if (_isEdit && widget.initialRow!.containsKey(f.column)) data[f.column] = null;
             continue;
           }
-          if (digits.length != 8) {
-            _failSave('NCM inválido: informe os 8 dígitos.');
+          if (digits.length != tamanho) {
+            _failSave('${f.column.toUpperCase()} inválido: informe os $tamanho dígitos.');
             return;
           }
           data[f.column] = digits;

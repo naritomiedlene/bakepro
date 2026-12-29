@@ -4,13 +4,15 @@ import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/danfe_frame.dart';
+import 'package:bakepro/utils/web_file_download.dart';
 import 'package:flutter/material.dart';
 
 /// O pedido pode ter cupom fiscal: embalado (aguardando despachar) ou despachado.
 bool pedidoPodeTerCupom(String? status) =>
     status == PedidoCodigos.statusAguardandoDespachar || status == PedidoCodigos.statusDespachado;
 
-/// Cupom fiscal (NFC-e) do pedido [pedidoId]: emitir, imprimir e cancelar.
+/// Cupom fiscal (NFC-e) do pedido [pedidoId]: emitir, imprimir, baixar o XML e
+/// cancelar.
 Future<void> abrirCupomFiscalPedido(BuildContext context, int pedidoId) =>
     showDialog<void>(context: context, builder: (_) => _CupomFiscalDialog(pedidoId: pedidoId));
 
@@ -150,8 +152,8 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
   bool _documentoNaNota = false;
   String? _formaEntrega;
 
-  /// Kits do pedido sem NCM no cadastro: sem ele o cupom não é emitido.
-  List<String> _semNcm = const [];
+  /// Produtos do pedido com o cadastro fiscal incompleto: o cupom não sai.
+  List<String> _incompletos = const [];
 
   /// Entrega em domicílio: o CPF/CNPJ e o endereço do cliente vão sempre.
   bool get _comEntrega =>
@@ -168,7 +170,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
 
   Future<void> _carregar() async {
     final formaEntrega = await NfceService.formaEntrega(widget.pedidoId);
-    final semNcm = await NfceService.kitsSemNcm(widget.pedidoId) ?? const <String>[];
+    final incompletos = await NfceService.produtosIncompletos(widget.pedidoId) ?? const <String>[];
     var nota = await NfceService.ultimaNota(widget.pedidoId);
     // Ficou "processando" (ex.: conexão caiu): pergunta à Focus.
     if (nota != null && nota.processando) {
@@ -182,7 +184,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
     setState(() {
       _nota = nota;
       _formaEntrega = formaEntrega;
-      _semNcm = semNcm;
+      _incompletos = incompletos;
       _carregando = false;
     });
   }
@@ -218,6 +220,23 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
       if (mounted) setState(() => _erro = e.mensagem);
     } finally {
       if (mounted && _ocupado) setState(() => _ocupado = false);
+    }
+  }
+
+  /// Salva o XML da nota na pasta de downloads, para mandar à contabilidade.
+  Future<void> _baixarXml(NotaFiscal nota) async {
+    setState(() {
+      _ocupado = true;
+      _erro = null;
+    });
+    try {
+      final xml = await NfceService.xml(widget.pedidoId);
+      final nome = 'nfce-${nota.chave ?? 'pedido-${widget.pedidoId}'}${nota.homologacao ? '-homologacao' : ''}.xml';
+      downloadWebFileBytes(utf8.encode(xml), fileName: nome, mimeType: 'application/xml');
+    } on NfceException catch (e) {
+      if (mounted) setState(() => _erro = e.mensagem);
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
     }
   }
 
@@ -275,7 +294,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
     final cs = Theme.of(context).colorScheme;
     final nota = _nota;
     final podeEmitir = nota == null || nota.comErro || nota.cancelada;
-    final faltaNcm = _semNcm.isNotEmpty && !_doDelivery;
+    final faltaCadastro = _incompletos.isNotEmpty && !_doDelivery;
 
     Widget linha(String rotulo, String? valor) => (valor == null || valor.isEmpty)
         ? const SizedBox.shrink()
@@ -342,7 +361,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
           ),
-        if (faltaNcm) ...[
+        if (faltaCadastro) ...[
           const SizedBox(height: AppSpacing.sm),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -351,9 +370,8 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'O cupom não pode ser emitido: falta o NCM (8 dígitos) no cadastro '
-                  '${_semNcm.length == 1 ? 'do kit' : 'dos kits'} ${_semNcm.join(', ')}. '
-                  'Preencha o NCM no cadastro de kits e abra o cupom de novo.',
+                  'O cupom não pode ser emitido. Complete no cadastro de Produto: ${_incompletos.join('; ')}. '
+                  'Depois, abra o cupom de novo.',
                   style: t.bodyMedium?.copyWith(color: cs.error),
                 ),
               ),
@@ -387,6 +405,12 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
           ),
         if (!_carregando && nota != null && nota.autorizada && nota.podeCancelar)
           OutlinedButton(onPressed: _ocupado ? null : _cancelar, child: const Text('Cancelar cupom')),
+        if (webFileDownloadAvailable && !_carregando && nota != null && (nota.autorizada || nota.cancelada) && nota.xml != null)
+          OutlinedButton.icon(
+            onPressed: _ocupado ? null : () => _baixarXml(nota),
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Baixar XML'),
+          ),
         if (!_carregando && nota != null && nota.autorizada && nota.danfe != null)
           FilledButton.icon(
             onPressed: _ocupado ? null : _imprimir,
@@ -395,7 +419,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
           ),
         if (!_carregando && podeEmitir && !_doDelivery)
           FilledButton.icon(
-            onPressed: _ocupado || faltaNcm
+            onPressed: _ocupado || faltaCadastro
                 ? null
                 : () => _executar(() => NfceService.emitir(widget.pedidoId, documentoNaNota: _documentoNaNota)),
             icon: _ocupado

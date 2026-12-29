@@ -102,7 +102,8 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
       AjudaTopico('Qtde produzida', 'Quantas unidades saem com as receitas informadas. Exemplo: se 600 g de massa fazem 30 brigadeiros, informe 30 aqui e 600 na receita.'),
       AjudaTopico('Quantidade da receita utilizada', 'Quanto da receita é usado para fazer toda a quantidade produzida, e não uma unidade.'),
       AjudaTopico('Item comprado', 'Só na revenda. O produto usa o custo de 1 unidade de uso do item, que precisa ser do tipo Revenda.'),
-      AjudaTopico('NCM', 'Código fiscal de 8 dígitos. É opcional; confirme com o contador.'),
+      AjudaTopico('NCM, CEST, CFOP e CSOSN', 'Códigos do cupom fiscal, informados pelo contador. O NCM é obrigatório para emitir o cupom. CFOP e CSOSN vazios usam os da empresa; na revenda, preencha os do produto.'),
+      AjudaTopico('Origem da mercadoria', 'O que você fabrica é "Nacional". Na revenda, veja a origem na nota do fornecedor.'),
     ],
     duvidas: [
       AjudaTopico(
@@ -231,7 +232,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
       AjudaTopico('Pedidos', 'O papel das impressões, o prazo para um pedido não pago ficar em vermelho e a margem somada ao frete cotado.'),
       AjudaTopico('Encomendas', 'Quantas encomendas aceitas cabem em um dia. Um dia diferente é ajustado na agenda de Encomendas.'),
       AjudaTopico('Área de entrega', 'As cidades atendidas e o raio máximo. Sem cidade cadastrada, a entrega é aceita em qualquer uma. O raio só vale depois de localizar a confeitaria.'),
-      AjudaTopico('Cupom fiscal', 'Os dados da emissão. Em homologação, os cupons são de teste e não têm valor fiscal. Preencha com o seu contador.'),
+      AjudaTopico('Cupom fiscal', 'Os dados da emissão. O cupom sai com os produtos de cada kit, e o preço do kit é dividido entre eles pelo preço de venda. Em homologação, os cupons são de teste e não têm valor fiscal. Preencha com o seu contador.'),
     ],
   ),
 };
