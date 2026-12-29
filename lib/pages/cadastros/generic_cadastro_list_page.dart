@@ -1523,8 +1523,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         filters['empresaid'] = empresaId;
       }
 
-      // Classificação de Kit e Tipo de Endereço: sempre somente da empresa logada (inclusive para o tipo A).
-      if (widget.definition.keyName == 'classificacaokit' || widget.definition.keyName == 'tipoendereco') {
+      // Classificação de Kit, Tipo de Endereço e Tipo de Encomenda: sempre somente da empresa logada (inclusive para o tipo A).
+      if (const {'classificacaokit', 'tipoendereco', 'tipoencomenda'}.contains(widget.definition.keyName)) {
         filters['empresaid'] = empresaId ?? -1;
       }
 
@@ -7754,6 +7754,8 @@ class _RowCard extends StatelessWidget {
 
   String _pretty(String col) {
     if (col == 'quantidadegrama') return 'Quantidade';
+    if (col == 'percentualsinalsugerido') return 'Sinal (%)';
+    if (col == 'antecedenciaminimadias') return 'Antecedência (dias)';
     if (col.endsWith('id')) return col;
     return col.replaceAll('_', ' ');
   }

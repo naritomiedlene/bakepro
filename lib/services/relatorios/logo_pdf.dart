@@ -37,6 +37,22 @@ Future<pw.ImageProvider?> logoParaPdf(ImageProvider origem) async {
   }
 }
 
+/// Foto para o PDF, colorida e reduzida (as do celular têm vários MB). Null se
+/// a imagem não abrir.
+Future<pw.ImageProvider?> fotoParaPdf(ImageProvider origem) async {
+  try {
+    final imagem = await _abrir(ResizeImage(origem, width: 480)).timeout(const Duration(seconds: 8));
+    final w = imagem.width, h = imagem.height;
+    final dados = await imagem.toByteData(format: ui.ImageByteFormat.rawRgba);
+    imagem.dispose();
+    if (dados == null) return null;
+    return pw.RawImage(bytes: Uint8List.fromList(dados.buffer.asUint8List(dados.offsetInBytes, dados.lengthInBytes)), width: w, height: h);
+  } catch (e) {
+    debugPrint('fotoParaPdf: não foi possível preparar a foto: $e');
+    return null;
+  }
+}
+
 void _cinzaComContraste(Uint8List px, int w, int h) {
   final luz = Uint8List(w * h);
   for (var i = 0, p = 0; i < luz.length; i++, p += 4) {

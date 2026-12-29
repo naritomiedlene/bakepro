@@ -56,6 +56,12 @@ class ConfiguracaoService {
   /// Configuração numérica; padrão 0 (sem margem).
   static const freteMargemPct = 'pedido.frete_margem_pct';
 
+  /// Encomendas por dia de entrega: passando disto, o app avisa. Dias com
+  /// limite próprio ou bloqueados ficam em `agendaencomenda`.
+  /// Configuração numérica; padrão [encomendaLimiteDiaPadrao].
+  static const encomendaLimiteDia = 'encomenda.limite_dia';
+  static const encomendaLimiteDiaPadrao = 3;
+
   static const Map<String, bool> _padroes = {
     fornecedorCnpjObrigatorio: true,
     fornecedorRazaoSocialObrigatoria: true,
@@ -121,6 +127,13 @@ class ConfiguracaoService {
   static Future<num> lerFreteMargemPct(int? empresaId, {bool forcar = false}) async {
     final n = parsePtBrNumber(await lerTexto(empresaId, freteMargemPct, forcar: forcar));
     return (n == null || n < 0 || n > 100) ? 0 : n;
+  }
+
+  /// Limite de encomendas por dia (padrão [encomendaLimiteDiaPadrao] se não
+  /// gravado ou inválido).
+  static Future<int> lerEncomendaLimiteDia(int? empresaId, {bool forcar = false}) async {
+    final n = int.tryParse((await lerTexto(empresaId, encomendaLimiteDia, forcar: forcar))?.trim() ?? '');
+    return (n == null || n < 1) ? encomendaLimiteDiaPadrao : n;
   }
 
   /// Grava uma configuração de texto da empresa.

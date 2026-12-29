@@ -25,7 +25,7 @@ enum VendasBaseData {
 enum VendasPagamento {
   pagos('Pagos', 'pedidos pagos', 'Não pagos', 'Entram só os pedidos com o pagamento recebido.'),
   naoPagos('Não pagos', 'pedidos não pagos', 'Pagos',
-      'Entram só os pedidos ainda não pagos: a receber (pagar depois) e aguardando pagamento.'),
+      'Entram só os pedidos ainda não pagos: a receber (pagar depois ou encomenda com saldo) e aguardando pagamento.'),
   todos('Todos', 'pedidos pagos e não pagos', 'Fora do filtro',
       'Entram os pedidos pagos e os não pagos (a receber e aguardando pagamento).');
 
@@ -128,8 +128,20 @@ class VendasPedido {
 
 /// Kit de um pedido, com a quantidade e o preço de venda do pedido.
 class VendasKit {
-  const VendasKit(this.kitId, this.nome, this.quantidade, this.preco, {this.classificacao});
+  const VendasKit(this.kitId, this.nome, this.quantidade, this.preco, {this.classificacao, this.custo, this.linhaId, this.desconto = false});
+
+  /// Produto avulso da encomenda: negativo ([VendasReport.kitDoProdutoAvulso]).
+  /// Null no adicional e no desconto.
   final int? kitId;
+
+  /// Adicional da encomenda: custo de uma unidade, gravado nela.
+  final num? custo;
+
+  /// Adicional: a linha de `pedidoadicional`.
+  final int? linhaId;
+
+  /// Linha do desconto da encomenda (preço negativo, sem custo).
+  final bool desconto;
   final String nome;
 
   /// Nome da classificação do kit (null = kit sem classificação).
@@ -464,6 +476,17 @@ class FaturamentoDados {
     }
     final c = VendasCusto();
     for (final k in p.kits) {
+      if (k.desconto) continue;
+      // Adicional da encomenda: entra com as embalagens, sem taxa administrativa.
+      if (k.custo case final num unitario) {
+        if (unitario <= 0) c.semCusto.add(k.nome);
+        c.embalagens += unitario * k.quantidade;
+        // Chave negativa: não se mistura com os itens das embalagens.
+        c.itensEmbalagem.putIfAbsent(-(k.linhaId ?? 0), () => VendasCustoItem(k.nome, unitario))
+          ..quantidade += k.quantidade
+          ..valor += unitario * k.quantidade;
+        continue;
+      }
       final custo = porKit[k.kitId];
       if (custo == null) {
         c.semCusto.add(k.nome);
@@ -550,7 +573,8 @@ class DocesVendidosDados {
 
 /// Relatórios de vendas por período: "Faturamento" e "Doces vendidos".
 class VendasReport {
-  static const notaBruto = 'Bruto: kits + frete cobrado do cliente. Cancelados não entram.';
+  static const notaBruto = 'Bruto: kits + frete cobrado do cliente. Nas encomendas entram também os produtos e os adicionais, '
+      'já com o desconto. Orçamentos e cancelados não entram.';
   static const notaFaturamento = '$notaBruto Líquido: bruto menos imposto, taxa do app de delivery (a gravada no pedido), '
       'taxa de PIX ou cartão e, quando há entrega, o motoboy: o valor cobrado pelo app de entrega ou, sem ele, a taxa motoboy '
       'sobre os kits. Não desconta os custos.';
@@ -576,9 +600,56 @@ class VendasReport {
   static const notaSemLiquido = 'Líquido não calculado: falta cadastrar o imposto da empresa (Imposto e taxas da empresa) '
       'ou a taxa do app de delivery.';
   static const notaDoces = 'Entram os pedidos já pagos. Doces = kits vendidos × produtos de cada kit, '
-      'pela composição atual do cadastro do kit.';
+      'pela composição atual do cadastro do kit, mais os produtos avulsos das encomendas.';
 
   static const _pagina = 1000;
+
+  /// Produto avulso da encomenda nas contas dos kits: um "kit" de número
+  /// negativo com 1 unidade do produto. A foto dos custos grava igual
+  /// (app_gravar_pedidofoto, sql/encomendas_telas.sql).
+  static int kitDoProdutoAvulso(int produtoId) => -produtoId;
+
+  /// Nomes das ligações explícitos: o adicional também aponta para o produto.
+  static const _selectEncomenda = 'encomenda!fk_encomenda_pedido(valordesconto), '
+      'pedidoproduto!fk_pedidoproduto_pedido(produtoid,quantidade,precounitario,produto:produtoid(nome,categoria:categoriaid(nome))), '
+      'pedidoadicional!fk_pedidoadicional_pedido(pedidoadicionalid,descricao,quantidade,custounitario,precounitario), '
+      'pedidopagamento!fk_pedidopagamento_pedido(valor,datapagamento,formapagamento)';
+
+  static List<Map> _linhas(Object? v) => [
+        for (final r in (v as List? ?? const []))
+          if (r is Map) r,
+      ];
+
+  /// Itens da encomenda que não são kits: produtos, adicionais e o desconto.
+  static List<VendasKit> _itensDaEncomenda(Map<String, dynamic> r) {
+    final e = r['encomenda'];
+    final desconto = parsePtBrNumber(((e is List ? e.firstOrNull : e) as Map?)?['valordesconto']) ?? 0;
+    return [
+      for (final p in _linhas(r['pedidoproduto']))
+        VendasKit(
+          kitDoProdutoAvulso((p['produtoid'] as num).toInt()),
+          _nome(p['produto'], 'Produto #${p['produtoid']}'),
+          parsePtBrNumber(p['quantidade']) ?? 0,
+          parsePtBrNumber(p['precounitario']) ?? 0,
+        ),
+      for (final a in _linhas(r['pedidoadicional']))
+        VendasKit(
+          null,
+          (a['descricao'] ?? 'Adicional').toString(),
+          parsePtBrNumber(a['quantidade']) ?? 0,
+          parsePtBrNumber(a['precounitario']) ?? 0,
+          custo: parsePtBrNumber(a['custounitario']) ?? 0,
+          linhaId: (a['pedidoadicionalid'] as num).toInt(),
+        ),
+      if (desconto > 0) VendasKit(null, 'Desconto', 1, -desconto, desconto: true),
+    ];
+  }
+
+  /// Pagamentos já recebidos da encomenda.
+  static List<Map> _recebidos(Map<String, dynamic> r) => [
+        for (final p in _linhas(r['pedidopagamento']))
+          if (p['datapagamento'] != null) p,
+      ];
 
   static const _statusPagos = [
     PedidoCodigos.statusAguardandoEmbalar,
@@ -677,8 +748,15 @@ class VendasReport {
   /// kit → empresa).
   static Future<Map<int, VendasCusto>> custoDosKits(Map<int, int> empresas) async {
     if (empresas.isEmpty) return const {};
-    final ids = empresas.keys.toList();
-    final (kps, kes, taxas) = await (
+    final ids = [
+      for (final k in empresas.keys)
+        if (k > 0) k,
+    ];
+    final avulsos = [
+      for (final k in empresas.keys)
+        if (k < 0) -k,
+    ];
+    final (dosKits, produtosAvulsos, kes, taxas) = await (
       _filhos(
         'kitproduto',
         'kitid,produtoid,quantidade,produto:produtoid(nome,qtdproduzida,categoria:categoriaid(categoriaid,nome,percentualrateiodespesa,quantidadeproducaomes))',
@@ -686,9 +764,21 @@ class VendasReport {
         ids,
         'kitprodutoid',
       ),
+      _filhos(
+        'produto',
+        'produtoid,nome,qtdproduzida,categoria:categoriaid(categoriaid,nome,percentualrateiodespesa,quantidadeproducaomes)',
+        'produtoid',
+        avulsos,
+        'produtoid',
+      ),
       _filhos('kitembalagem', 'kitid,itemid,quantidade,item:itemid(nome,custounitario)', 'kitid', ids, 'kitembalagemid'),
       _taxas(null),
     ).wait;
+    final kps = [
+      ...dosKits,
+      for (final p in produtosAvulsos)
+        {'kitid': kitDoProdutoAvulso((p['produtoid'] as num).toInt()), 'produtoid': p['produtoid'], 'quantidade': 1, 'produto': p},
+    ];
     final despesas = {
       for (final e in empresas.values.toSet()) e: await TotalDespesasService.listarAtivas(e),
     };
@@ -839,12 +929,13 @@ class VendasReport {
       percentualDe('Taxa de delivery (${_nome(app?['delivery'], 'app')})', taxaApp, bruto);
       return lista;
     }
-    switch (r['formapagamento']?.toString()) {
-      case PedidoCodigos.pagamentoPix:
-        percentualDe('Taxa de PIX', parsePtBrNumber(taxas?['taxapix']) ?? 0, bruto);
-      case PedidoCodigos.pagamentoCartao:
-        percentualDe('Taxa de cartão', parsePtBrNumber(taxas?['taxacartaocredito']) ?? 0, bruto);
-    }
+    final encomenda = r['tipopedido']?.toString() == PedidoCodigos.tipoEncomenda;
+    // Na encomenda, a taxa é de cada pagamento recebido, pela forma dele.
+    num pagoEm(String forma) => encomenda
+        ? _recebidos(r).where((p) => p['formapagamento'] == forma).fold<num>(0, (s, p) => s + (parsePtBrNumber(p['valor']) ?? 0))
+        : (r['formapagamento']?.toString() == forma ? bruto : 0);
+    percentualDe('Taxa de PIX', parsePtBrNumber(taxas?['taxapix']) ?? 0, pagoEm(PedidoCodigos.pagamentoPix));
+    percentualDe('Taxa de cartão', parsePtBrNumber(taxas?['taxacartaocredito']) ?? 0, pagoEm(PedidoCodigos.pagamentoCartao));
     final forma = r['formaentrega']?.toString();
     if (PedidoCodigos.usaEndereco(forma)) {
       final app = forma == PedidoCodigos.entregaApp ? AppEntrega.doNome((r['entregarapida'] as Map?)?['nome']?.toString()) : null;
@@ -869,7 +960,7 @@ class VendasReport {
       'pedidoid,empresaid,status,tipopedido,formapagamento,formaentrega,valorfrete,taxadelivery,entregavalor,entregastatus,'
       'pagardepois,datarecebimento,datapedido,dataentrega,nomeclienteapp, cliente:clienteid(nome), '
       'pedidokit(kitid,quantidade,precounitario,kit:kitid(nome,classificacao:classificacaokitid(nome))), '
-      'empresadelivery:empresadeliveryid(taxadelivery,delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
+      'empresadelivery:empresadeliveryid(taxadelivery,delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome), $_selectEncomenda',
     );
     // Pedido pago: taxas e custos de quando ele foi pago.
     final fotos = comLucro
@@ -895,15 +986,22 @@ class VendasReport {
               parsePtBrNumber(k['precounitario']) ?? 0,
               classificacao: _classificacaoDoKit(k['kit']),
             ),
+        ..._itensDaEncomenda(r),
       ];
       final kits = kitsDoPedido.fold<num>(0, (s, k) => s + k.total);
       final frete = parsePtBrNumber(r['valorfrete']) ?? 0;
       final foto = fotos?[(r['pedidoid'] as num).toInt()];
+      final encomenda = r['tipopedido']?.toString() == PedidoCodigos.tipoEncomenda;
+      final recebidos = _recebidos(r);
+      final falta = kits + frete - recebidos.fold<num>(0, (s, p) => s + (parsePtBrNumber(p['valor']) ?? 0));
       final pedido = VendasPedido._(r, f.base)
         ..foto = foto
         ..dataPedido = lerDataHora(r['datapedido'])
         ..dataEntrega = lerDataHora(r['dataentrega'])
-        ..aReceber = PedidoCodigos.aReceber(r['pagardepois'], r['datarecebimento'], r['status']?.toString())
+        // Encomenda: a receber enquanto houver saldo.
+        ..aReceber = encomenda
+            ? _statusPagos.contains(r['status']) && falta >= 0.005
+            : PedidoCodigos.aReceber(r['pagardepois'], r['datarecebimento'], r['status']?.toString())
         ..retirada = r['formaentrega'] == PedidoCodigos.entregaRetirada
         ..bruto = kits + frete
         ..frete = frete
@@ -930,7 +1028,12 @@ class VendasReport {
       final app = (((r['empresadelivery'] as Map?)?['delivery'] as Map?)?['nome'] ?? '').toString().trim();
       final canal = tipo == PedidoCodigos.tipoDelivery && app.isNotEmpty ? 'Delivery: $app' : PedidoCodigos.tipoLabel(tipo);
       canais.putIfAbsent(canal, () => VendasGrupo(canal)).somar(pedido, kits, frete);
-      final rotuloPag = PedidoCodigos.pagamentoLabel(r['formapagamento']?.toString());
+      final formas = {for (final p in recebidos) p['formapagamento']?.toString()};
+      final rotuloPag = !encomenda
+          ? PedidoCodigos.pagamentoLabel(r['formapagamento']?.toString())
+          : formas.length > 1
+              ? 'Mais de uma forma (encomenda)'
+              : PedidoCodigos.pagamentoLabel(formas.firstOrNull);
       final pag = rotuloPag.isEmpty ? 'Não informado' : rotuloPag;
       pagamentos.putIfAbsent(pag, () => VendasGrupo(pag)).somar(pedido, kits, frete);
     }
@@ -946,13 +1049,24 @@ class VendasReport {
       f,
       empresaId,
       'pedidoid,status,${f.base.coluna},nomeclienteapp, cliente:clienteid(nome), '
-      'pedidokit(kitid,quantidade,precounitario,kit:kitid(nome,classificacao:classificacaokitid(nome)))',
+      'pedidokit(kitid,quantidade,precounitario,kit:kitid(nome,classificacao:classificacaokitid(nome))), $_selectEncomenda',
       soPagos: true,
     );
     final d = DocesVendidosDados()..pedidos = rows.length;
     final kits = <int, VendasItem>{};
+    final doces = <int, VendasItem>{};
     for (final r in rows) {
       final pedido = VendasPedido._(r, f.base);
+      // Produtos avulsos das encomendas.
+      for (final p in _linhas(r['pedidoproduto'])) {
+        final id = (p['produtoid'] as num).toInt();
+        doces
+            .putIfAbsent(
+              id,
+              () => VendasItem(nome: _nome(p['produto'], 'Produto #$id'), grupo: _nome((p['produto'] as Map?)?['categoria'], 'Sem categoria')),
+            )
+            .somar(pedido, parsePtBrNumber(p['quantidade']) ?? 0);
+      }
       for (final k in (r['pedidokit'] as List? ?? const [])) {
         if (k is! Map) continue;
         final id = (k['kitid'] as num?)?.toInt();
@@ -964,7 +1078,6 @@ class VendasReport {
       }
     }
 
-    final doces = <int, VendasItem>{};
     final comProduto = <int>{};
     final ids = kits.keys.toList();
     // Em blocos de kits (endereço da consulta curto) e em páginas.
@@ -1175,7 +1288,7 @@ class VendasReport {
           _juntoDaTabela,
           RelatorioPdfBase.tituloGrupo(titulo),
           RelatorioPdfBase.tabela(
-            headers: [coluna, 'Pedidos', 'Kits', 'Frete', 'Bruto', if (comLucro) 'Líquido', '%'],
+            headers: [coluna, 'Pedidos', 'Itens', 'Frete', 'Bruto', if (comLucro) 'Líquido', '%'],
             larguras: {0: const pw.FlexColumnWidth(2), 1: const pw.FlexColumnWidth(0.8), (comLucro ? 6 : 5): const pw.FlexColumnWidth(0.7)},
             linhasDestaque: {grupos.length},
             data: [
@@ -1197,7 +1310,7 @@ class VendasReport {
     final taxasOk = comLucro && dados.taxasPorNome != null;
     final somaTaxas = todasTaxas.values.fold<num>(0, (a, b) => a + b);
     final formulas = <(String, String, String?)>[
-      ('Kits', 'soma de (quantidade x preço) dos kits dos ${dados.pagamento?.descricao ?? 'pedidos'}', formatPtBrCurrency(total.kits)),
+      ('Itens', 'soma de (quantidade x preço) dos kits e dos itens das encomendas, já com o desconto, dos ${dados.pagamento?.descricao ?? 'pedidos'}', formatPtBrCurrency(total.kits)),
       (
         'Bruto',
         'kits + frete cobrado do cliente = ${formatPtBrCurrency(total.kits)} + ${formatPtBrCurrency(total.frete)}',

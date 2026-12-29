@@ -19,13 +19,14 @@ String nomeClienteDoPedido(Map<String, dynamic> pedido) {
 /// Códigos e rótulos do Pedido (colunas char(1) da tabela `pedido`).
 ///
 /// Tipos (`tipopedido`): B = Balcão via WhatsApp, D = Delivery (aplicativo).
-/// O tipo E (Encomenda de produtos) ainda não é usado nesta tela.
+/// E = Encomenda: tem tela e lista próprias (ver `encomenda_service.dart`).
 /// Tipo D sempre tem forma de entrega D (entregador do aplicativo).
 class PedidoCodigos {
   PedidoCodigos._();
 
   static const tipoBalcao = 'B';
   static const tipoDelivery = 'D';
+  static const tipoEncomenda = 'E';
 
   static const entregaRetirada = 'R';
   static const entregaPropria = 'P';
@@ -44,6 +45,8 @@ class PedidoCodigos {
   /// Delivery: o cliente paga na plataforma do app (iFood, Keeta, 99).
   static const pagamentoApp = 'A';
 
+  /// Só na encomenda (tipo E): ainda não aceita pelo cliente.
+  static const statusOrcamento = 'O';
   static const statusAguardandoPagamento = 'A';
   static const statusAguardandoEmbalar = 'E';
   static const statusAguardandoDespachar = 'D';
@@ -147,7 +150,7 @@ class PedidoCodigos {
   static String tipoLabel(String? c) => switch (c) {
         tipoBalcao => 'Balcão / WhatsApp',
         tipoDelivery => 'Delivery',
-        'E' => 'Encomenda',
+        tipoEncomenda => 'Encomenda',
         _ => c ?? '',
       };
 

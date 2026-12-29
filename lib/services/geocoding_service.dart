@@ -15,6 +15,16 @@ enum GeoPrecisao {
 
   /// Centro aproximado do CEP.
   cep,
+
+  /// Centro da cidade (só para quem aceita, como o local de evento).
+  cidade;
+
+  String get descricao => switch (this) {
+        GeoPrecisao.endereco => 'Localização pelo endereço (rua e número).',
+        GeoPrecisao.rua => 'Localização aproximada: número não encontrado no mapa, usada a rua.',
+        GeoPrecisao.cep => 'Localização aproximada: usado o centro do CEP.',
+        GeoPrecisao.cidade => 'Localização aproximada: rua não encontrada no mapa, usado o centro da cidade.',
+      };
 }
 
 class GeoCoordenadas {
@@ -28,17 +38,14 @@ class GeoCoordenadas {
   String get latitudeTexto => latitude.toStringAsFixed(7);
   String get longitudeTexto => longitude.toStringAsFixed(7);
 
-  String get descricaoPrecisao => switch (precisao) {
-        GeoPrecisao.endereco => 'Localização pelo endereço (rua e número).',
-        GeoPrecisao.rua => 'Localização aproximada: número não encontrado no mapa, usada a rua.',
-        GeoPrecisao.cep => 'Localização aproximada: usado o centro do CEP.',
-      };
+  String get descricaoPrecisao => precisao.descricao;
 }
 
 /// Latitude/longitude de um endereço, sem chave nem custo:
 /// 1) OpenStreetMap (Nominatim) com rua e número;
 /// 2) Nominatim só com a rua;
-/// 3) BrasilAPI (CEP v2), que às vezes traz as coordenadas do CEP.
+/// 3) BrasilAPI (CEP v2), que às vezes traz as coordenadas do CEP;
+/// 4) com `aceitarCidade`, o centro da cidade no Nominatim.
 ///
 /// O Nominatim pede no máximo 1 consulta por segundo: as tentativas são
 /// sequenciais com uma pausa entre elas, e só rodam quando o usuário salva ou
@@ -56,6 +63,7 @@ class GeocodingService {
     required String cidade,
     required String uf,
     required String cep,
+    bool aceitarCidade = false,
     http.Client? client,
   }) async {
     final c = client ?? http.Client();
@@ -75,6 +83,11 @@ class GeocodingService {
       }
       final r = await _brasilApiCep(c, cep);
       if (r != null) return GeoCoordenadas(latitude: r.$1, longitude: r.$2, precisao: GeoPrecisao.cep);
+      if (aceitarCidade && cidadeUf.isNotEmpty) {
+        await Future<void>.delayed(_pausaNominatim);
+        final centro = await _nominatim(c, cidade: cidadeUf, uf: uf);
+        if (centro != null) return GeoCoordenadas(latitude: centro.$1, longitude: centro.$2, precisao: GeoPrecisao.cidade);
+      }
       return null;
     } finally {
       if (client == null) c.close();
@@ -83,13 +96,13 @@ class GeocodingService {
 
   static Future<(double, double)?> _nominatim(
     http.Client c, {
-    required String street,
+    String? street,
     required String cidade,
     required String uf,
   }) async {
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-        'street': street,
+        if (street != null) 'street': street,
         'city': cidade,
         if (uf.trim().isNotEmpty) 'state': uf.trim(),
         'country': 'Brasil',

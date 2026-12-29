@@ -40,10 +40,19 @@ class ServidorExemplo {
     List<Linha> buscar(String tabela, String select, bool Function(Linha) onde) =>
         [for (final l in _banco[tabela]!.where(onde)) _projetar(tabela, l, _partes(select))!];
     final kits = {for (final k in _banco['pedidokit']!.where((k) => k['pedidoid'] == pedidoId)) k['kitid']};
-    final kps = buscar(
+    // Encomenda: cada produto avulso é um "kit" negativo com 1 unidade dele.
+    final avulsos = {for (final x in _banco['pedidoproduto']!.where((x) => x['pedidoid'] == pedidoId)) x['produtoid']};
+    final kps = [
+      ...buscar(
         'kitproduto',
         'kitid,produtoid,quantidade,produto:produtoid(nome,qtdproduzida,categoria:categoriaid(categoriaid,nome,percentualrateiodespesa,quantidadeproducaomes))',
-        (l) => kits.contains(l['kitid']));
+        (l) => kits.contains(l['kitid'])),
+      for (final p in buscar(
+          'produto',
+          'produtoid,nome,qtdproduzida,categoria:categoriaid(categoriaid,nome,percentualrateiodespesa,quantidadeproducaomes)',
+          (l) => avulsos.contains(l['produtoid'])))
+        {'kitid': -(p['produtoid'] as int), 'produtoid': p['produtoid'], 'quantidade': 1, 'produto': p},
+    ];
     final produtos = {for (final kp in kps) kp['produtoid']};
     return {
       'kitproduto': kps,

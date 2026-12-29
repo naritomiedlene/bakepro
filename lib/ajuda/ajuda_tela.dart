@@ -52,6 +52,7 @@ class AjudaTextos {
     'material': ['receita'],
     'clienteendereco': ['cliente'],
     'pedido_tela': ['pedido'],
+    'encomenda_tela': ['encomenda'],
     'compraitem': ['compra'],
     'preco_venda': ['precificacao_produtos', 'produto', 'kit'],
   };

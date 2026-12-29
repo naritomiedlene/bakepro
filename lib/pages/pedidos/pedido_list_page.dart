@@ -151,6 +151,8 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
             '*, cliente:clienteid(nome,dddcel,cel), pedidokit(quantidade,precounitario), '
             'empresadelivery:empresadeliveryid(delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome)',
           );
+      // Encomendas têm lista própria.
+      q = q.neq('tipopedido', PedidoCodigos.tipoEncomenda);
       if (empresaId != null && !session.todasEmpresas) q = q.eq('empresaid', empresaId);
       final rows = await q.order('pedidoid', ascending: false).limit(300);
       final nfce = await NfceService.carregarConfig(empresaId);

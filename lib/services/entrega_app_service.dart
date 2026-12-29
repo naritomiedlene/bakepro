@@ -155,18 +155,21 @@ class EntregaAppService {
     }
   }
 
-  /// Preço estimado da confeitaria até o endereço [clienteEnderecoId]. Com
-  /// [entregaEm] no futuro, cota para esse horário.
+  /// Preço estimado da confeitaria até o endereço [clienteEnderecoId] ou até um
+  /// ponto do mapa ([ponto], só no Lalamove). Com [entregaEm] no futuro, cota
+  /// para esse horário.
   static Future<ResultadoCotacaoEntrega> cotar(
     AppEntrega app, {
     required int empresaId,
-    required int clienteEnderecoId,
+    int? clienteEnderecoId,
+    ({String latitude, String longitude, String endereco})? ponto,
     DateTime? entregaEm,
   }) async {
     final m = await _chamar(app, {
       'acao': 'cotar',
       'empresaId': empresaId,
-      'clienteEnderecoId': clienteEnderecoId,
+      if (clienteEnderecoId != null) 'clienteEnderecoId': clienteEnderecoId,
+      if (ponto != null) 'ponto': {'lat': ponto.latitude, 'lng': ponto.longitude, 'endereco': ponto.endereco},
       if (entregaEm != null) 'agendadoPara': entregaEm.toUtc().toIso8601String(),
     });
     final lista = [

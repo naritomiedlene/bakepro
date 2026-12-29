@@ -66,7 +66,7 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
     for (final (nome, tipo) in const [('Administração', 'A'), ('Atendimento', 'U'), ('Produção', 'U')])
       add('perfil', {'empresaid': _empresa, 'nome': nome, 'tipo': tipo, 'status': 'A'}),
   ];
-  const atendimento = {'cliente', 'pedido', 'kit', 'rel_doces_vendidos', 'tipoendereco'};
+  const atendimento = {'cliente', 'pedido', 'encomenda', 'kit', 'rel_doces_vendidos', 'tipoendereco'};
   const producao = {'item', 'receita', 'lista_itens', 'compra', 'rel_composicao_kits', 'fornecedor', 'marca'};
   for (final (i, (chave, nome, funcoes)) in menus.indexed) {
     final menuId = add('menu', {'chave': chave, 'nome': nome, 'ordem': i + 1});
@@ -442,8 +442,138 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
   pedido(0, 5, {4: 10}, 'P', 'C', 'E', frete: 10);
   pedido(0, 1, {2: 2, 1: 1}, 'R', 'P', 'A');
 
+  // Encomendas -----------------------------------------------------------------------------
+  for (final (n, minimo, sugerido, antes, quita, cancela, retem) in const [
+    ('Encomenda pequena', 30, 50, 3, 0, 2, 50),
+    ('Festa ou evento', 50, 50, 15, 3, 10, 50),
+    ('Casamento', 30, 50, 60, 15, 30, 50),
+    ('Produto personalizado', 50, 50, 7, 0, 5, 50),
+  ]) {
+    add('tipoencomenda', {
+      'empresaid': _empresa,
+      'nome': n,
+      'percentualsinalminimo': minimo,
+      'percentualsinalsugerido': sugerido,
+      'antecedenciaminimadias': antes,
+      'validadeorcamentodias': 7,
+      'diasquitacaosaldo': quita,
+      'diascancelamento': cancela,
+      'percentualretencao': retem,
+      'status': 'A',
+    });
+  }
+  b['pedidoimagem'] = [];
+  b['agendaencomenda'] = [];
+  // [daqui]: dias até a entrega. [adicional]: (descrição, custo, preço).
+  void encomenda(int daqui, int cliente, int tipo, String evento, String status, Map<String, (int, double, String?)> avulsos,
+      {Map<int, int> kits = const {}, (String, double, double)? adicional, double desconto = 0, double frete = 0, bool quitada = false, bool noEvento = false}) {
+    final t = b['tipoencomenda']![tipo - 1];
+    final cancelada = status == 'C';
+    add('pedido', {
+      'empresaid': _empresa,
+      'clienteid': cliente,
+      'tipopedido': 'E',
+      'datapedido': dia(12, 10 + daqui.abs() % 7),
+      'dataentrega': dia(-daqui, 14 + daqui.abs() % 4),
+      'dataenvio': status == 'X' ? dia(-daqui, 15) : null,
+      'usuarioid': 1,
+      'status': status,
+      'formaentrega': frete > 0 ? 'P' : 'R',
+      'formapagamento': 'P',
+      'clienteenderecoid': frete > 0 && !noEvento ? cliente : null,
+      'valorfrete': frete,
+      'pagardepois': false,
+      'motivocancelamento': cancelada ? 'O cliente adiou a festa' : null,
+      'datacancelamento': cancelada ? dia(2, 11) : null,
+      'statuscancelamento': cancelada ? 'E' : null,
+    });
+    final pedidoId = b['pedido']!.length;
+    var total = frete - desconto;
+    avulsos.forEach((nome, v) {
+      total += v.$1 * v.$2;
+      add('pedidoproduto', {'empresaid': _empresa, 'pedidoid': pedidoId, 'produtoid': produtos[nome], 'quantidade': v.$1, 'precounitario': v.$2, 'personalizacao': v.$3});
+    });
+    kits.forEach((k, q) {
+      total += precos[k]!.$1 * q;
+      add('pedidokit', {'empresaid': _empresa, 'pedidoid': pedidoId, 'kitid': k, 'quantidade': q, 'precounitario': precos[k]!.$1, 'personalizacao': 'Caixa branca com fita dourada'});
+    });
+    if (adicional != null) {
+      total += adicional.$3;
+      add('pedidoadicional', {
+        'empresaid': _empresa,
+        'pedidoid': pedidoId,
+        'pedidoprodutoid': null,
+        'itemid': null,
+        'descricao': adicional.$1,
+        'quantidade': 1,
+        'custounitario': adicional.$2,
+        'precounitario': adicional.$3,
+      });
+    }
+    final limite = data(-daqui + (t['diasquitacaosaldo'] as int));
+    final aceita = status != 'O';
+    final e = add('encomenda', {
+      'empresaid': _empresa,
+      'pedidoid': pedidoId,
+      'tipoencomendaid': tipo,
+      'nomeevento': evento,
+      'dataevento': dia(-daqui, 19),
+      'localevento': 'Salão Modelo',
+      'cep': '13300000',
+      'logradouro': 'Rua Modelo',
+      'numero': '100',
+      'complemento': null,
+      'bairro': 'Centro',
+      'cidade': 'Itu',
+      'ufid': 1,
+      'latitude': '-23.2642000',
+      'longitude': '-47.2992000',
+      'precisaolocalizacao': 'M',
+      'observacaolocal': 'Entrada de serviço pela rua de trás',
+      'qtdconvidados': 60,
+      'datavalidadeorcamento': data(-5),
+      'dataaceite': aceita ? dia(9, 15) : null,
+      'valordesconto': desconto,
+      'percentualsinal': t['percentualsinalsugerido'],
+      'usuarioautorizacaoid': null,
+      'datalimitesaldo': limite,
+      'diascancelamento': t['diascancelamento'],
+      'percentualretencao': t['percentualretencao'],
+    });
+    final sinal = _r(total * (t['percentualsinalsugerido'] as int) / 100);
+    final pagouSinal = aceita && status != 'A';
+    for (final (tp, valor, vence, pago) in [('S', sinal, data(8), pagouSinal), ('Q', _r(total - sinal), limite, quitada)]) {
+      add('pedidopagamento', {
+        'empresaid': _empresa,
+        'pedidoid': pedidoId,
+        'tipo': tp,
+        'valor': valor,
+        'datavencimento': vence,
+        'datapagamento': pago ? dia(tp == 'S' ? 8 : 1, 16) : null,
+        'formapagamento': pago ? 'P' : null,
+        'usuarioid': pago ? 1 : null,
+        'observacao': null,
+      });
+    }
+    final passos = [('O', 12), if (aceita) ('A', 9), if (pagouSinal) ('E', 8), if (status == 'D' || status == 'X') ('D', 1), if (status == 'X') ('X', 1), if (cancelada) ('C', 2)];
+    for (final (s, atras) in passos) {
+      add('statusencomenda', {'encomendaid': e, 'datastatus': dia(atras, 15), 'status': s, 'usuarioid': 1});
+    }
+  }
+
+  encomenda(-1, 2, 1, 'Café da equipe', 'X', {'Brownie tradicional': (30, 7.50, null)}, quitada: true);
+  encomenda(1, 5, 1, 'Reunião anual', 'D', {'Brownie com ganache': (24, 8.90, null)}, kits: {4: 6}, frete: 15, quitada: true);
+  encomenda(2, 1, 2, 'Aniversário da Bia', 'E', {
+    'Brigadeiro tradicional': (150, 2.40, 'Forminhas lilás e confeito prateado'),
+    'Beijinho': (100, 2.20, 'Forminhas brancas'),
+  }, kits: {2: 5}, adicional: ('Topo de bolo com nome', 18, 35), desconto: 20, frete: 25, noEvento: true);
+  encomenda(10, 4, 4, 'Formatura do Caio', 'A', {'Brownie com ganache': (40, 9.50, 'Logo da turma na embalagem')});
+  encomenda(10, 3, 2, 'Chá de bebê', 'O', {'Beijinho': (120, 2.20, 'Forminhas verdes')});
+  encomenda(75, 3, 3, 'Casamento Joana e Leo', 'E', {'Brigadeiro tradicional': (400, 2.40, null), 'Beijinho': (300, 2.20, null)}, frete: 40);
+  encomenda(14, 2, 2, 'Festa junina', 'C', {'Brigadeiro tradicional': (100, 2.40, null)});
+
   // Preferências ------------------------------------------------------------------------------
-  for (final (c, v) in const [('pedido.frete_margem_pct', '10'), ('pedido.receber_atraso_dias', '7'), ('item.custo_medio_dias', '90')]) {
+  for (final (c, v) in const [('pedido.frete_margem_pct', '10'), ('pedido.receber_atraso_dias', '7'), ('item.custo_medio_dias', '90'), ('entrega.origem_lat', '-23.5505000'), ('entrega.origem_lon', '-46.6333000')]) {
     add('configuracao', {'empresaid': _empresa, 'chave': c, 'valor': v});
   }
   return b;

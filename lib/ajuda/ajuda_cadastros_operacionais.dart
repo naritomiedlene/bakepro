@@ -205,6 +205,22 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
       AjudaTopico('Qual a diferença para o Delivery?', 'No Delivery, o aplicativo vende por você (ex.: iFood). Na Entrega Rápida, você já vendeu e só precisa de alguém para entregar.'),
     ],
   ),
+  'tipoencomenda': AjudaTela(
+    titulo: 'Tipo de Encomenda',
+    resumo: 'As regras de cada tipo: quanto pedir de sinal, com quanta antecedência e o que acontece no cancelamento. Elas já vêm preenchidas em cada encomenda nova.',
+    campos: [
+      AjudaTopico('Sinal mínimo e sugerido', 'O sugerido já vem na encomenda. Abaixo do mínimo, só com a autorização de um administrador.'),
+      AjudaTopico('Antecedência mínima', 'Quantos dias antes da entrega o cliente precisa encomendar.'),
+      AjudaTopico('Validade do orçamento', 'Por quantos dias os preços do orçamento valem.'),
+      AjudaTopico('Quitação do saldo', 'Quantos dias antes da entrega tudo precisa estar pago. Zero é no próprio dia.'),
+      AjudaTopico('Cancelamento sem retenção', 'Cancelando até esses dias antes da entrega, o cliente recebe tudo de volta.'),
+      AjudaTopico('Retenção do sinal', 'A parte do sinal que fica com a empresa quando o cancelamento é fora do prazo.'),
+    ],
+    duvidas: [
+      AjudaTopico('Mudei o tipo e a encomenda antiga não mudou', 'Cada encomenda guarda as regras combinadas com o cliente. A mudança vale para as próximas.'),
+      AjudaTopico('Não consigo excluir um tipo', 'Ele já foi usado em alguma encomenda. Mude o status para inativo e ele deixa de aparecer nas novas.'),
+    ],
+  ),
   'configuracoes': AjudaTela(
     titulo: 'Configurações',
     resumo: 'Como o sistema se comporta na sua empresa. As opções de ligar e escolher são salvas na hora. Onde há um campo para digitar, clique no botão de salvar ao lado.',
@@ -213,6 +229,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
       AjudaTopico('Custo dos itens', 'Quantos dias de compras entram no custo médio.'),
       AjudaTopico('Controle de estoque', 'Escolhe se a falta de estoque impede produzir ou vender. Voltar para "Sem controle" pede o email e a senha de um administrador.'),
       AjudaTopico('Pedidos', 'O papel das impressões, o prazo para um pedido não pago ficar em vermelho e a margem somada ao frete cotado.'),
+      AjudaTopico('Encomendas', 'Quantas encomendas aceitas cabem em um dia. Um dia diferente é ajustado na agenda de Encomendas.'),
       AjudaTopico('Área de entrega', 'As cidades atendidas e o raio máximo. Sem cidade cadastrada, a entrega é aceita em qualquer uma. O raio só vale depois de localizar a confeitaria.'),
       AjudaTopico('Cupom fiscal', 'Os dados da emissão. Em homologação, os cupons são de teste e não têm valor fiscal. Preencha com o seu contador.'),
     ],

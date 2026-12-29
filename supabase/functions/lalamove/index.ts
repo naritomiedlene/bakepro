@@ -1,7 +1,8 @@
 // Função "lalamove" (Supabase Edge Function) — BakePro.
 //
 // Guarda as chaves do Lalamove (fora do app) e faz as chamadas à API v3:
-//   - cotar:     preço estimado da entrega (confeitaria → endereço do cliente);
+//   - cotar:     preço estimado da entrega (confeitaria → endereço do cliente
+//                ou, na encomenda, um ponto do mapa: o local do evento);
 //   - chamar:    cria a entrega de um pedido em "Aguardando despachar";
 //   - consultar: atualiza status e link de acompanhamento da entrega;
 //   - cancelar:  cancela a entrega no Lalamove;
@@ -250,18 +251,29 @@ const FINAIS = ["COMPLETED", "CANCELED", "EXPIRED"];
 
 // ------------------------------------------------------------ Ações
 
+/** Ponto do mapa mandado pelo app (local do evento, que pode não estar gravado). */
+function pontoInformado(p: any): Parada {
+  const lat = Number(p?.lat);
+  const lng = Number(p?.lng);
+  const endereco = `${p?.endereco ?? ""}`.trim().slice(0, 200);
+  if (!p?.lat || !p?.lng || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180) || !endereco) {
+    throw new Falha("Localização do evento inválida. Localize o endereço de novo.");
+  }
+  return { lat: `${lat}`, lng: `${lng}`, endereco };
+}
+
 async function acaoCotar(b: any) {
   const empresaId = Number(b.empresaId);
   const enderecoId = Number(b.clienteEnderecoId);
-  if (!empresaId || !enderecoId) throw new Falha("Informe a empresa e o endereço de entrega.");
+  if (!empresaId || (!enderecoId && !b.ponto)) throw new Falha("Informe a empresa e o endereço de entrega.");
   const o = await origem(empresaId);
-  const d = await destino(enderecoId, empresaId);
+  const chegada = b.ponto ? pontoInformado(b.ponto) : (await destino(enderecoId, empresaId)).parada;
   const agendado = agendamentoValido(b.agendadoPara);
   const pedidos: string[] = Array.isArray(b.servicos) && b.servicos.length ? b.servicos : SERVICOS;
   const cotacoes = [];
   for (const s of pedidos) {
     try {
-      cotacoes.push(resumoCotacao(s, await cotacao(s, [o.parada, d.parada], agendado)));
+      cotacoes.push(resumoCotacao(s, await cotacao(s, [o.parada, chegada], agendado)));
     } catch (e) {
       cotacoes.push({ servico: s, erro: (e as Error).message });
     }

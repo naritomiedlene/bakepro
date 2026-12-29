@@ -2788,6 +2788,14 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       } else if (f.type == CadastroFieldType.number) {
         keyboardType = const TextInputType.numberWithOptions(decimal: true, signed: false);
 
+        if (widget.definition.table == 'tipoencomenda') {
+          if (f.column.startsWith('percentual')) {
+            inputFormatters = const [_PtBrDecimalFormatter(maxIntDigits: 3, decimalDigits: 2, useThousandsSeparator: false)];
+          } else {
+            keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
+            inputFormatters = [_DigitsOnlyMaxLengthFormatter(3)];
+          }
+        } else
         if (widget.definition.table == 'categoria' && f.column == 'percentualrateiodespesa') {
           // Mask: 0,00 .. 999,99 (pt-BR). Limite >100 é validado no _save().
           inputFormatters = const [
@@ -3807,6 +3815,24 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
             }
           }
 
+          // Tipo de encomenda: percentuais até 100 e o sinal sugerido nunca
+          // menor que o mínimo (o banco também confere).
+          if (widget.definition.table == 'tipoencomenda') {
+            if (parsed == null || parsed < 0) {
+              _failSave('Valor inválido: ${f.label}');
+              return;
+            }
+            if (f.column.startsWith('percentual') && parsed > 100) {
+              _failSave('O campo "${f.label}" não pode ser maior que 100.');
+              return;
+            }
+            final minimo = _parsePtBrNumber(_ctrls['percentualsinalminimo']?.text ?? '');
+            if (f.column == 'percentualsinalsugerido' && minimo != null && parsed < minimo) {
+              _failSave('O sinal sugerido não pode ser menor que o sinal mínimo.');
+              return;
+            }
+          }
+
           // Imposto e taxas: percentuais (imposto/taxa adm/PIX/cartão) devem ficar entre 0 e 100.
           // Imposto = 100% inviabiliza o cálculo do "Valor de lista do site".
           if (_isEmpresaTaxas &&
@@ -4104,6 +4130,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       final nomeUnicoMsg = const {
         'classificacaokit': 'Já existe uma classificação de kit com este nome para esta empresa.',
         'tipoendereco': 'Já existe um tipo de endereço com este nome para esta empresa.',
+        'tipoencomenda': 'Já existe um tipo de encomenda com este nome para esta empresa.',
       }[widget.definition.keyName];
       if (nomeUnicoMsg != null) {
         final table = widget.definition.table;

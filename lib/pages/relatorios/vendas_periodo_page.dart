@@ -377,8 +377,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         bruto.$1,
         bruto.$2,
         cor: _corBruto(context),
-        formula: 'Kits + frete cobrado do cliente, nos ${_pagamento.descricao}.',
-        partes: [('Kits', formatPtBrCurrency(total.kits)), ('+ Frete', formatPtBrCurrency(total.frete))],
+        formula: 'Itens (kits e encomendas) + frete cobrado do cliente, nos ${_pagamento.descricao}.',
+        partes: [('Itens', formatPtBrCurrency(total.kits)), ('+ Frete', formatPtBrCurrency(total.frete))],
       ),
       if (d.comLucro) ...[
         _CartaoResumo(
@@ -438,10 +438,11 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
         partes: [bruto, ('÷ Pedidos', '${total.pedidos}')],
       ),
       _CartaoResumo(
-        'Kits',
+        'Itens',
         formatPtBrCurrency(total.kits),
-        formula: 'Soma de quantidade × preço de cada kit, pelo preço gravado no pedido.',
-        partes: _parcelas(_kitsPorPreco(total), 'Demais kits'),
+        formula: 'Soma de quantidade × preço de cada kit, pelo preço gravado no pedido. Nas encomendas entram também '
+            'os produtos e os adicionais, menos o desconto.',
+        partes: _parcelas(_kitsPorPreco(total), 'Demais itens'),
       ),
       _CartaoResumo(
         'Frete',
@@ -561,8 +562,8 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           'Faturamento Bruto',
           formatPtBrCurrency(d.bruto),
           cor: _corBruto(context),
-          formula: 'Tudo o que foi cobrado dos clientes, antes de taxas e custos: kits + frete, nos ${d.pagamento.descricao}.',
-          partes: [('Kits', formatPtBrCurrency(d.kits)), ('+ Frete', formatPtBrCurrency(d.frete))],
+          formula: 'Tudo o que foi cobrado dos clientes, antes de taxas e custos: itens + frete, nos ${d.pagamento.descricao}.',
+          partes: [('Itens', formatPtBrCurrency(d.kits)), ('+ Frete', formatPtBrCurrency(d.frete))],
         ),
         _CartaoResumo(
           _rotuloLucro(lucro),
@@ -615,7 +616,7 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
           children: [
             Text('Total do período (${d.pagamento.contar(d.somados.length)})',
                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-            _conta(context, 'Kits', formatPtBrCurrency(d.kits)),
+            _conta(context, 'Itens', formatPtBrCurrency(d.kits)),
             _conta(context, '+ Frete cobrado do cliente', formatPtBrCurrency(d.frete)),
             _conta(context, 'Faturamento Bruto', formatPtBrCurrency(d.bruto), total: true, cor: _corBruto(context)),
             if (taxas != null)
@@ -1780,13 +1781,13 @@ class _PedidoDaLinhaState extends State<_PedidoDaLinha> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      '${VendasReport.qtd(k.quantidade)} × ${k.nome}',
+                      k.desconto ? k.nome : '${VendasReport.qtd(k.quantidade)} × ${k.nome}',
                       style: theme.textTheme.bodySmall?.copyWith(color: _corKit(context), fontWeight: FontWeight.w600),
                     ),
                     if (classificacao != null) _SeloClassificacao(classificacao),
                   ],
                 ),
-                Text('${formatPtBrCurrency(k.preco)} cada', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                Text(k.desconto ? 'Desconto da encomenda' : '${formatPtBrCurrency(k.preco)} cada', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ],
             ),
           ),

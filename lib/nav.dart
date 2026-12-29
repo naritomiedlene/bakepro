@@ -23,6 +23,8 @@ import 'package:bakepro/pages/cadastros/produto/produto_cascade_page.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_cascade_page.dart';
 import 'package:bakepro/pages/cadastros/cliente/cliente_cascade_page.dart';
 import 'package:bakepro/pages/compras/compras_router_page.dart';
+import 'package:bakepro/pages/encomendas/encomenda_list_page.dart';
+import 'package:bakepro/pages/encomendas/encomenda_page.dart';
 import 'package:bakepro/pages/pedidos/pedido_list_page.dart';
 import 'package:bakepro/pages/pedidos/pedido_page.dart';
 import 'package:bakepro/pages/compras/compra/compra_cascade_page.dart';
@@ -329,6 +331,24 @@ class AppRouter {
             ],
           ),
           GoRoute(
+            path: AppRoutes.encomendas,
+            name: 'encomendas',
+            pageBuilder: (context, state) => const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: EncomendaListPage())),
+            routes: [
+              // "novo" = inclusão.
+              GoRoute(
+                path: ':id',
+                name: 'encomenda',
+                pageBuilder: (context, state) {
+                  final raw = state.pathParameters['id'] ?? '';
+                  return NoTransitionPage(
+                    child: EncomendaPage(key: ValueKey('encomenda-$raw'), pedidoId: int.tryParse(raw), dataInicial: state.extra is DateTime ? state.extra as DateTime : null),
+                  );
+                },
+              ),
+            ],
+          ),
+          GoRoute(
             path: AppRoutes.pcp,
             name: 'pcp',
             pageBuilder: (context, state) => const NoTransitionPage(child: PlaceholderPage(title: 'PCP')),
@@ -466,6 +486,7 @@ class AppRoutes {
   static const String estoqueProducao = '/estoque-producao';
   static const String estoqueProdutos = '/estoque-produtos';
   static const String pedidos = '/pedidos';
+  static const String encomendas = '/encomendas';
   static const String pcp = '/pcp';
   static const String vendas = '/vendas';
   static const String relatorios = '/relatorios';

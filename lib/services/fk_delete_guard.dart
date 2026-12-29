@@ -59,6 +59,15 @@ class FkDeleteGuard {
     'receita': [
       FkReference(referencingTable: 'item', referencingColumn: 'receitaid', referencingTitle: 'Item feito pela receita'),
     ],
+    'produto': [
+      FkReference(referencingTable: 'pedidoproduto', referencingColumn: 'produtoid', referencingTitle: 'Encomenda'),
+    ],
+    'item': [
+      FkReference(referencingTable: 'pedidoadicional', referencingColumn: 'itemid', referencingTitle: 'Adicional de encomenda'),
+    ],
+    'tipoencomenda': [
+      FkReference(referencingTable: 'encomenda', referencingColumn: 'tipoencomendaid', referencingTitle: 'Encomenda'),
+    ],
   };
 
   static List<FkReference> _buildInboundReferences({required String table}) {

@@ -128,7 +128,8 @@ class PedidoComprovanteService {
   }
 
   /// Envia o arquivo e grava a linha. Se a linha falhar, apaga o arquivo.
-  static Future<void> enviar({required int pedidoId, required int empresaId, required PickedFileBytes arquivo}) async {
+  /// [pedidoPagamentoId]: pagamento da encomenda (sinal, parcela ou saldo).
+  static Future<void> enviar({required int pedidoId, required int empresaId, required PickedFileBytes arquivo, int? pedidoPagamentoId}) async {
     final ext = _extensaoPeloConteudo(arquivo.bytes);
     if (ext == null) throw const ComprovanteInvalido('Use uma imagem (JPG, PNG ou WEBP) ou um PDF.');
     final sufixo = Random().nextInt(0x7fffffff).toRadixString(16);
@@ -140,6 +141,7 @@ class PedidoComprovanteService {
         'pedidoid': pedidoId,
         'caminho': caminho,
         'nomearquivo': arquivo.name,
+        if (pedidoPagamentoId != null) 'pedidopagamentoid': pedidoPagamentoId,
       });
     } catch (_) {
       await removerArquivos([caminho]);

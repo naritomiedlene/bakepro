@@ -9,7 +9,7 @@ class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   /// Funções com atalho, na ordem da tela; só aparecem as liberadas no perfil.
-  static const _atalhos = ['pedido', 'compra', 'precificacao_produtos'];
+  static const _atalhos = ['pedido', 'encomenda', 'compra', 'precificacao_produtos'];
 
   @override
   Widget build(BuildContext context) {

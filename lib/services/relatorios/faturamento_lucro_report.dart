@@ -251,7 +251,7 @@ class FaturamentoLucroReport {
     final taxasNome = dados.taxasPorNome;
     final demo = <(String, String, String, String)>[
       // (tipo, conta, valor, % do faturamento). Tipo: '' normal, '=' resultado, 'adm' destaque.
-      ('', 'Kits', formatPtBrCurrency(dados.kits), pct(dados.kits)),
+      ('', 'Itens', formatPtBrCurrency(dados.kits), pct(dados.kits)),
       ('', '+ Frete cobrado do cliente', formatPtBrCurrency(dados.frete), pct(dados.frete)),
       ('=', 'Faturamento bruto', formatPtBrCurrency(bruto), pct(bruto)),
       if (taxasNome != null)

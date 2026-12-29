@@ -48,7 +48,7 @@ const Map<String, AjudaTela> ajudaRelatorios = {
       'Toque em um canal, um pagamento ou um dia para ver os pedidos.',
     ],
     campos: [
-      AjudaTopico('Faturamento Bruto', 'Kits + frete cobrado do cliente.'),
+      AjudaTopico('Faturamento Bruto', 'Kits + frete cobrado do cliente. Nas encomendas entram também os produtos e os adicionais, já com o desconto. A encomenda fica em "Não pagos" até o cliente pagar tudo, e entra com o valor inteiro.'),
       AjudaTopico('Faturamento Líquido', 'O bruto menos o imposto e as taxas de aplicativo, PIX, cartão e motoboy. Ainda não desconta os custos. Só aparece para administradores.'),
       AjudaTopico('Lucro', 'O líquido menos o custo dos doces e das embalagens. Só aparece para administradores.'),
       AjudaTopico('Lucro Líquido', 'O lucro menos a parte das despesas fixas e variáveis que cabe aos doces vendidos. Só aparece para administradores.'),

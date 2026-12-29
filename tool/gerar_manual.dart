@@ -110,6 +110,9 @@ const _capitulos = <(String, String, List<_Secao>)>[
     [
       _Secao('pedido', 'Operacional > Pedidos'),
       _Secao('pedido_tela', 'Operacional > Pedidos, dentro do pedido'),
+      _Secao('tipoencomenda', 'Cadastros > Tipo de Encomenda'),
+      _Secao('encomenda', 'Operacional > Encomendas'),
+      _Secao('encomenda_tela', 'Operacional > Encomendas, dentro da encomenda'),
       _Secao('compra', 'Operacional > Compras'),
       _Secao('compraitem', 'Operacional > Compras, dentro da compra'),
     ]

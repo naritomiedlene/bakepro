@@ -1,6 +1,7 @@
 import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cupom_fiscal_config.dart';
+import 'package:bakepro/pages/encomendas/encomenda_limite_config.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -796,6 +797,12 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
               _atrasoReceber(context),
               _margemDoFrete(context),
             ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          const _SecaoConfiguracao(
+            icon: Icons.cake_rounded,
+            titulo: 'Encomendas',
+            opcoes: [EncomendaLimiteConfig()],
           ),
           const SizedBox(height: AppSpacing.md),
           _SecaoConfiguracao(

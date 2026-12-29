@@ -71,12 +71,14 @@ class FuncoesApp {
       FuncaoApp('kit', 'Kit', '$_operacional/kit', Icons.card_giftcard_rounded, grupo: _grupoOperacional),
       FuncaoApp('classificacaokit', 'Classificação de Kit', '$_operacional/classificacaokit', Icons.label_rounded, grupo: _grupoOperacional),
       FuncaoApp('cliente', 'Cliente', '$_operacional/cliente', Icons.person_pin_circle_rounded, grupo: _grupoOperacional),
+      FuncaoApp('tipoencomenda', 'Tipo de Encomenda', '$_operacional/tipoencomenda', Icons.cake_rounded, grupo: _grupoOperacional),
       FuncaoApp('empresadelivery', 'Delivery da Empresa', '$_operacional/empresadelivery', Icons.handshake_rounded, nivel: NivelFuncao.admin, grupo: _grupoOperacional),
       FuncaoApp('entregarapida', 'Entrega Rápida', '$_operacional/entregarapida', Icons.moped_rounded, nivel: NivelFuncao.admin, grupo: _grupoOperacional),
       FuncaoApp('configuracoes', 'Configurações', '$_operacional/configuracoes', Icons.settings_rounded, nivel: NivelFuncao.admin, grupo: _grupoOperacional),
     ]),
     MenuApp('operacional', 'Operacional', Icons.storefront_outlined, rota: '/menu/operacional', [
       FuncaoApp('pedido', 'Pedidos', '/pedidos', Icons.receipt_long_outlined),
+      FuncaoApp('encomenda', 'Encomendas', '/encomendas', Icons.cake_outlined),
       FuncaoApp('compra', 'Compras', '/compras', Icons.shopping_cart_outlined),
       FuncaoApp('vendas', 'Vendas', '/vendas', Icons.point_of_sale_outlined),
       FuncaoApp('pcp', 'PCP', '/pcp', Icons.factory_outlined),
@@ -125,7 +127,7 @@ class FuncoesApp {
           // Abertos também de dentro de outras telas (editar produto na
           // Precificação, cadastrar cliente no Pedido).
           'produto' when detalhe => const {'produto', 'precificacao_produtos'},
-          'cliente' when detalhe => const {'cliente', 'pedido'},
+          'cliente' when detalhe => const {'cliente', 'pedido', 'encomenda'},
           final entidade => {entidade},
         };
       case 'listas':
@@ -135,7 +137,7 @@ class FuncoesApp {
         return {_chavePorRota['/listas/${s[1]}'] ?? s[1]};
       case 'relatorios':
         return s.length == 1 ? null : {_chavePorRota['/relatorios/${s[1]}'] ?? s[1]};
-      case 'compras' || 'pedidos' || 'pcp' || 'vendas' || 'estoque-producao' || 'estoque-produtos':
+      case 'compras' || 'pedidos' || 'encomendas' || 'pcp' || 'vendas' || 'estoque-producao' || 'estoque-produtos':
         return {_chavePorRota['/${s.first}']!};
       default:
         return null;

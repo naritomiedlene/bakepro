@@ -27,7 +27,7 @@ class CadastroRouterPage extends StatelessWidget {
     if (const {'unidade', 'delivery'}.contains(def.keyName)) return lista;
     return FiltroEmpresa(
       // Estas listas trabalham sempre com uma empresa por vez.
-      permiteTodas: !const {'classificacaokit', 'tipoendereco'}.contains(def.keyName),
+      permiteTodas: !const {'classificacaokit', 'tipoendereco', 'tipoencomenda'}.contains(def.keyName),
       child: lista,
     );
   }

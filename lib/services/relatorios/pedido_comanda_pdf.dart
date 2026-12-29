@@ -1,3 +1,4 @@
+import 'package:bakepro/services/encomenda_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -24,9 +25,12 @@ class PedidoComandaPdf {
         .from('pedido')
         .select(
           '*, cliente:clienteid(nome,dddcel,cel), '
-          'pedidokit(pedidokitid,quantidade,precounitario,kit:kitid(nome)), '
+          'pedidokit(pedidokitid,quantidade,precounitario,personalizacao,kit:kitid(nome)), '
+          'pedidoproduto!fk_pedidoproduto_pedido(quantidade,personalizacao,produto:produtoid(nome)), '
+          'pedidoadicional!fk_pedidoadicional_pedido(quantidade,descricao), '
           'empresadelivery:empresadeliveryid(delivery:deliveryid(nome)), entregarapida:entregarapidaid(nome), '
-          'endereco:clienteenderecoid(logradouro,numero,complemento,bairro,cidade,nomecontato,uf:ufid(sigla))',
+          'endereco:clienteenderecoid(logradouro,numero,complemento,bairro,cidade,nomecontato,uf:ufid(sigla)), '
+          'encomenda!fk_encomenda_pedido(localevento,logradouro,numero,complemento,bairro,cidade,observacaolocal,uf:ufid(sigla))',
         )
         .eq('pedidoid', pedidoId)
         .single();
@@ -55,32 +59,49 @@ class PedidoComandaPdf {
     final cel = cli?['cel']?.toString().trim() ?? '';
     final fone = delivery || cel.isEmpty || ehClienteAplicativo(cli?['nome']) ? '' : '(${cli?['dddcel'] ?? ''}) $cel';
 
+    String comPersonalizacao(Object nome, Object? personalizacao) =>
+        [nome, personalizacao ?? ''].map((s) => s.toString().trim()).where((s) => s.isNotEmpty).join(' - ');
     final kits = [
       for (final k in (p['pedidokit'] as List? ?? const []))
         if (k is Map)
           (
             qtd: parsePtBrNumber(k['quantidade']) ?? 0,
-            nome: ((k['kit'] as Map?)?['nome'] ?? 'Kit').toString().trim(),
+            nome: comPersonalizacao((k['kit'] as Map?)?['nome'] ?? 'Kit', k['personalizacao']),
           ),
+      // Encomenda: produtos avulsos (com a personalização) e adicionais.
+      for (final k in (p['pedidoproduto'] as List? ?? const []))
+        if (k is Map)
+          (
+            qtd: parsePtBrNumber(k['quantidade']) ?? 0,
+            nome: comPersonalizacao((k['produto'] as Map?)?['nome'] ?? 'Produto', k['personalizacao']),
+          ),
+      for (final k in (p['pedidoadicional'] as List? ?? const []))
+        if (k is Map) (qtd: parsePtBrNumber(k['quantidade']) ?? 0, nome: (k['descricao'] ?? 'Adicional').toString().trim()),
     ];
+    final rotuloItens = tipo == PedidoCodigos.tipoEncomenda ? 'Itens' : 'Kits';
     final totalKits = kits.fold<num>(0, (s, k) => s + k.qtd);
 
-    final e = p['endereco'] as Map?;
+    // Encomenda entregue no local do evento: vale o endereço da festa.
+    final encomenda = tipo == PedidoCodigos.tipoEncomenda ? Encomenda.deRow(p) : null;
+    final noEvento = encomenda?.entregaNoEvento ?? false;
+    final Map? e = noEvento ? encomenda!.dados : p['endereco'] as Map?;
     final endereco = e == null
         ? <String>[]
         : [
+            if (noEvento) (e['localevento'] ?? '').toString().trim(),
             [e['logradouro'], e['numero']].map((v) => v?.toString().trim() ?? '').where((s) => s.isNotEmpty).join(', '),
             [e['complemento'], e['bairro']].map((v) => v?.toString().trim() ?? '').where((s) => s.isNotEmpty).join(' • '),
             [e['cidade']?.toString().trim() ?? '', ((e['uf'] as Map?)?['sigla'] ?? '').toString().trim()]
                 .where((s) => s.isNotEmpty)
                 .join(' - '),
             if ((e['nomecontato']?.toString().trim() ?? '').isNotEmpty) 'Contato: ${e['nomecontato'].toString().trim()}',
+            if (noEvento && encomenda!.localEvento.observacao.isNotEmpty) 'Obs. do local: ${encomenda.localEvento.observacao}',
           ].where((s) => s.isNotEmpty).toList();
 
     final formaTexto = switch (forma) {
       PedidoCodigos.entregaDelivery => 'Delivery${app.isEmpty ? '' : ' • $app'}',
       PedidoCodigos.entregaApp => 'Entregador de app${app.isEmpty ? '' : ' • $app'}',
-      _ => PedidoCodigos.entregaLabel(forma),
+      _ => '${PedidoCodigos.entregaLabel(forma)}${noEvento ? ' no local do evento' : ''}',
     };
     final rotuloData = forma == PedidoCodigos.entregaRetirada ? 'Retirada prevista' : 'Entrega prevista';
 
@@ -141,7 +162,7 @@ class PedidoComandaPdf {
                   style: const pw.TextStyle(fontSize: 9)),
               for (final l in endereco) pw.Text(l, style: const pw.TextStyle(fontSize: 8)),
               tracejado(),
-              rotuloB('Kits (${_qtd(totalKits)} ${totalKits == 1 ? 'unidade' : 'unidades'})'),
+              rotuloB('$rotuloItens (${_qtd(totalKits)} ${totalKits == 1 ? 'unidade' : 'unidades'})'),
               pw.SizedBox(height: 2),
               for (final k in kits)
                 pw.Padding(
@@ -152,14 +173,14 @@ class PedidoComandaPdf {
                       pw.Padding(padding: const pw.EdgeInsets.only(top: 1.5), child: caixaB),
                       pw.SizedBox(width: 5),
                       pw.SizedBox(
-                        width: 26,
+                        width: kits.any((k) => k.qtd >= 100) ? 36 : 26,
                         child: pw.Text('${_qtd(k.qtd)} x', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
                       ),
                       pw.Expanded(child: pw.Text(k.nome, style: const pw.TextStyle(fontSize: 11))),
                     ],
                   ),
                 ),
-              if (kits.isEmpty) pw.Text('Nenhum kit no pedido.', style: const pw.TextStyle(fontSize: 9)),
+              if (kits.isEmpty) pw.Text('Nenhum item no pedido.', style: const pw.TextStyle(fontSize: 9)),
               tracejado(),
               pw.Center(child: pw.Text('Emitida em ${RelatorioPdfBase.dataHoraAgora()}', style: const pw.TextStyle(fontSize: 7))),
               // Sobra para o corte do papel.
@@ -270,7 +291,7 @@ class PedidoComandaPdf {
               ),
             ),
             bloco(
-              'Kits (${_qtd(totalKits)} ${totalKits == 1 ? 'unidade' : 'unidades'})',
+              '$rotuloItens (${_qtd(totalKits)} ${totalKits == 1 ? 'unidade' : 'unidades'})',
               pw.Column(
                 children: [
                   for (final k in kits)
@@ -281,14 +302,14 @@ class PedidoComandaPdf {
                           caixa,
                           pw.SizedBox(width: 10),
                           pw.SizedBox(
-                            width: 44,
+                            width: kits.any((k) => k.qtd >= 100) ? 54 : 44,
                             child: pw.Text('${_qtd(k.qtd)} x', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
                           ),
                           pw.Expanded(child: pw.Text(k.nome, style: const pw.TextStyle(fontSize: 14))),
                         ],
                       ),
                     ),
-                  if (kits.isEmpty) pw.Text('Nenhum kit no pedido.', style: const pw.TextStyle(fontSize: 11)),
+                  if (kits.isEmpty) pw.Text('Nenhum item no pedido.', style: const pw.TextStyle(fontSize: 11)),
                 ],
               ),
             ),

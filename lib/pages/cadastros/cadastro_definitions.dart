@@ -948,6 +948,37 @@ class Cadastros {
       ],
     ),
 
+    // Tipos de encomenda (Casamento, Festa...) com as regras de sinal, prazo e
+    // cancelamento, copiadas para cada encomenda. SQL: sql/encomendas.sql.
+    CadastroDefinition(
+      keyName: 'tipoencomenda',
+      title: 'Tipo de Encomenda',
+      table: 'tipoencomenda',
+      idColumn: 'tipoencomendaid',
+      scopedByEmpresa: true,
+      displayColumns: ['nome', 'percentualsinalsugerido', 'antecedenciaminimadias', 'status'],
+      fields: [
+        CadastroField(column: 'nome', label: 'Nome', type: CadastroFieldType.text, required: true),
+        CadastroField(column: 'percentualsinalminimo', label: 'Sinal mínimo (%)', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'percentualsinalsugerido', label: 'Sinal sugerido (%)', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'antecedenciaminimadias', label: 'Antecedência mínima (dias)', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'validadeorcamentodias', label: 'Validade do orçamento (dias)', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'diasquitacaosaldo', label: 'Quitar o saldo (dias antes da entrega)', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'diascancelamento', label: 'Prazo de cancelamento (dias antes da entrega)', type: CadastroFieldType.number, required: true),
+        CadastroField(column: 'percentualretencao', label: 'Retenção fora do prazo (% do sinal)', type: CadastroFieldType.number, required: true),
+        CadastroField(
+          column: 'status',
+          label: 'Status',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'A', label: 'Ativo'),
+            CadastroOption(value: 'I', label: 'Inativo'),
+          ],
+        ),
+      ],
+    ),
+
     // Tipos de endereço de entrega do cliente (Residencial, Comercial, ...),
     // sempre da empresa logada.
     CadastroDefinition(
@@ -1215,6 +1246,7 @@ class Cadastros {
     'kit': Icons.card_giftcard_rounded,
     'classificacaokit': Icons.label_rounded,
     'tipoendereco': Icons.home_work_rounded,
+    'tipoencomenda': Icons.cake_rounded,
     'cliente': Icons.person_pin_circle_rounded,
     'produtoreceita': Icons.link_rounded,
     'receita': Icons.receipt_long_rounded,

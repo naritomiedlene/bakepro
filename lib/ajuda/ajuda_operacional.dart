@@ -1,6 +1,6 @@
 import 'package:bakepro/ajuda/ajuda_tela.dart';
 
-/// Ajuda das telas de Pedidos e Compras.
+/// Ajuda das telas de Pedidos, Encomendas e Compras.
 const Map<String, AjudaTela> ajudaOperacional = {
   'pedido': AjudaTela(
     titulo: 'Pedidos',
@@ -50,6 +50,56 @@ const Map<String, AjudaTela> ajudaOperacional = {
       AjudaTopico('Um kit não aparece na lista', 'Ele pode estar inativo, em outra classificação ou ser vendido só no delivery.'),
       AjudaTopico('Um campo não deixa alterar', 'O pedido já foi pago ou despachado. Toque no campo para ver o motivo.'),
       AjudaTopico('A comanda e o PDF estão apagados', 'Salve o pedido primeiro. Eles usam o que está gravado.'),
+    ],
+  ),
+  'encomenda': AjudaTela(
+    titulo: 'Encomendas',
+    resumo: 'Pedidos feitos com antecedência, com orçamento, sinal e data marcada. A lista mostra cada encomenda e a agenda mostra quantas cabem em cada dia.',
+    passos: [
+      'Clique em Nova para montar o orçamento do cliente.',
+      'Quando ele aceitar, abra a encomenda e registre o aceite. Ela passa a aguardar o sinal.',
+      'Registre o sinal recebido. A encomenda fica confirmada.',
+      'Receba o saldo até a data combinada.',
+      'Quando estiver pronta, sinalize como embalada e depois como despachada.',
+    ],
+    campos: [
+      AjudaTopico('Em andamento', 'O filtro que abre a tela: tudo o que ainda pede alguma ação, inclusive as despachadas com saldo a receber.'),
+      AjudaTopico('Saldo vencido', 'Encomenda em que a data de quitação passou e ainda falta dinheiro.'),
+      AjudaTopico('Devolução pendente', 'Encomenda cancelada em que falta devolver dinheiro ao cliente.'),
+      AjudaTopico('Agenda', 'Mostra quantas encomendas aceitas cada dia tem e quantas cabem, como "2 de 3". Orçamentos aparecem no dia, mas não ocupam vaga.'),
+      AjudaTopico('Limite do dia', 'O limite de todos os dias fica em Configurações. Para mudar ou bloquear um dia, toque nele na agenda. Só administradores podem.'),
+    ],
+    duvidas: [
+      AjudaTopico('Encomenda ou pedido?', 'Use Encomendas quando o cliente reserva uma data e paga um sinal. Para a venda do dia, use Pedidos.'),
+      AjudaTopico('A encomenda não aparece em Pedidos', 'As encomendas ficam só nesta tela. Nos relatórios, elas entram junto com os pedidos.'),
+      AjudaTopico('Emite cupom fiscal?', 'Ainda não. O cupom fiscal só sai pela tela de Pedidos.'),
+    ],
+  ),
+  'encomenda_tela': AjudaTela(
+    titulo: 'Dados da encomenda',
+    resumo: 'Tudo da encomenda em um lugar: cliente, evento, itens, pagamentos, fotos de referência e as etapas até a entrega.',
+    passos: [
+      'Escolha o cliente e o tipo de encomenda. O tipo preenche o sinal e os prazos.',
+      'Informe a data e a hora da entrega. A tela mostra se o dia ainda tem vaga.',
+      'Adicione os produtos, os kits e os adicionais, como topo de bolo ou montagem.',
+      'Confira o sinal e as datas de pagamento e salve. Envie o orçamento em PDF ao cliente.',
+      'Avance as etapas pelos botões do alto: aceite, sinal, embalada e despachada.',
+    ],
+    campos: [
+      AjudaTopico('Endereço do evento', 'Onde a festa acontece, que pode ser em outra cidade. O CEP preenche o endereço, e o mapa mostra a distância da confeitaria em linha reta (pela estrada é mais). Se a rua não estiver no mapa, vale o centro da cidade. A observação do local (referência, portão, horário de montagem) sai na comanda quando a entrega é no evento; no orçamento ela não aparece.'),
+      AjudaTopico('Entregar no evento ou no cliente', 'Na Entrega própria, escolha para onde vai a encomenda: o endereço do evento ou um dos endereços do cadastro do cliente, como casa ou trabalho. O escolhido é o que sai na comanda.'),
+      AjudaTopico('Cotar Lalamove', 'Estimativa do frete até o evento ou até o cliente. Para entregas a mais de 29 dias, o preço é o de uma entrega agora. "Usar no frete" copia o valor para o frete cobrado, sem margem nem imposto.'),
+      AjudaTopico('Personalização', 'O que torna o produto ou o kit único: sabor, cor, nome, tema. Fica na janela que abre em + Produto ou + Kit. Se o item já está na encomenda, clique no lápis dele. Sai no orçamento e na comanda.'),
+      AjudaTopico('Adicional', 'O que não está no cadastro de produtos. Informe também o custo, para o lucro sair certo.'),
+      AjudaTopico('Sinal', 'Abaixo do mínimo do tipo, precisa da autorização de um administrador.'),
+      AjudaTopico('Pagamentos', 'Sinal, parcelas e saldo, cada um com a sua data. Se o cliente pagar menos que o combinado, a diferença continua em aberto.'),
+      AjudaTopico('Validade do orçamento', 'Até quando os preços valem. Depois disso, a lista mostra "Orçamento vencido".'),
+    ],
+    duvidas: [
+      AjudaTopico('Mudei os itens de uma encomenda confirmada', 'A diferença do valor vai para o saldo. O que já foi recebido não muda.'),
+      AjudaTopico('Registrei um recebimento por engano', 'Use o ícone de desfazer no pagamento. Se era o sinal, a encomenda volta a aguardar o sinal.'),
+      AjudaTopico('O cliente desistiu', 'Use Cancelar. O sistema calcula quanto devolver: dentro do prazo do tipo, tudo. Fora do prazo, uma parte do sinal fica com a empresa.'),
+      AjudaTopico('O dia está cheio ou bloqueado', 'Um administrador pode aumentar o limite do dia na agenda. O melhor é combinar outra data com o cliente.'),
     ],
   ),
   'compra': AjudaTela(
