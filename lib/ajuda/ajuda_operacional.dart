@@ -63,6 +63,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       'Quando estiver pronta, sinalize como embalada e depois como despachada.',
     ],
     campos: [
+      AjudaTopico('Ícones do card', 'São os mesmos dos pedidos: voltar etapa, avançar etapa, registrar pagamento, cancelar, comprovante, orçamento em PDF, comanda, editar e excluir. Só aparecem os que valem para a etapa da encomenda.'),
       AjudaTopico('Em andamento', 'O filtro que abre a tela: tudo o que ainda pede alguma ação, inclusive as despachadas com saldo a receber.'),
       AjudaTopico('Saldo vencido', 'Encomenda em que a data de quitação passou e ainda falta dinheiro.'),
       AjudaTopico('Devolução pendente', 'Encomenda cancelada em que falta devolver dinheiro ao cliente.'),
@@ -83,7 +84,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       'Informe a data e a hora da entrega. A tela mostra se o dia ainda tem vaga.',
       'Adicione os produtos, os kits e os adicionais, como topo de bolo ou montagem.',
       'Confira o sinal e as datas de pagamento e salve. Envie o orçamento em PDF ao cliente.',
-      'Avance as etapas pelos botões do alto: aceite, sinal, embalada e despachada.',
+      'Avance as etapas pelos ícones do alto, os mesmos do card na lista: aceite, sinal, embalada e despachada.',
     ],
     campos: [
       AjudaTopico('Endereço do evento', 'Onde a festa acontece, que pode ser em outra cidade. O CEP preenche o endereço, e o mapa mostra a distância da confeitaria em linha reta (pela estrada é mais). Se a rua não estiver no mapa, vale o centro da cidade. A observação do local (referência, portão, horário de montagem) sai na comanda quando a entrega é no evento; no orçamento ela não aparece.'),

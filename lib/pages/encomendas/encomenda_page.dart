@@ -1,12 +1,11 @@
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/ajuda_botao.dart';
-import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/cotacao_entrega_sheet.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart' show kitSomenteDelivery;
 import 'package:bakepro/pages/cadastros/cliente/cliente_endereco_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
-import 'package:bakepro/pages/encomendas/encomenda_cancelar_dialog.dart';
+import 'package:bakepro/pages/encomendas/encomenda_acoes.dart';
 import 'package:bakepro/pages/encomendas/encomenda_item_dialog.dart';
 import 'package:bakepro/pages/encomendas/encomenda_local_dialog.dart';
 import 'package:bakepro/pages/encomendas/encomenda_orcamento.dart';
@@ -19,6 +18,7 @@ import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/encomenda_imagem_service.dart';
 import 'package:bakepro/services/encomenda_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
+import 'package:bakepro/services/pedido_comprovante_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/relatorios/vendas_report.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -115,6 +115,9 @@ class _EncomendaPageState extends State<EncomendaPage> {
   /// Entrega no local do evento, e não em um endereço do cliente.
   bool _entregaNoEvento = false;
   ({int ocupadas, DiaAgenda dia})? _dia;
+
+  /// Quantos comprovantes de pagamento estão carregados.
+  int _comprovantes = 0;
 
   // Itens
   final List<ItemEncomenda> _itens = [];
@@ -223,6 +226,7 @@ class _EncomendaPageState extends State<EncomendaPage> {
       _instantaneo = _fotografar();
       setState(() {});
       _conferirDia();
+      _contarComprovantes();
       _carregarCustos();
       _baixarFotos();
     } catch (err) {
@@ -523,19 +527,7 @@ class _EncomendaPageState extends State<EncomendaPage> {
   List<String> get _avisos {
     final entrega = _entrega;
     if (entrega == null || !_editavel) return const [];
-    final dias = EncomendaContas.diasAte(entrega, DateTime.now());
-    final t = _tipo;
-    final dia = _dia;
-    return [
-      if (dias < 0)
-        'A data de entrega já passou.'
-      else if (t != null && _status != EncomendaCodigos.confirmada && dias < t.antecedencia)
-        '${dias == 0 ? 'Entrega hoje' : 'Entrega em $dias ${dias == 1 ? 'dia' : 'dias'}'}: a antecedência mínima de "${t.nome}" é de ${t.antecedencia} dias.',
-      if (dia != null && dia.dia.bloqueado)
-        'Dia bloqueado na agenda${(dia.dia.motivo ?? '').trim().isEmpty ? '' : ' (${dia.dia.motivo!.trim()})'}.'
-      else if (dia != null && dia.ocupadas >= dia.dia.limite)
-        'Dia cheio: já ${dia.ocupadas == 1 ? 'tem 1 encomenda' : 'tem ${dia.ocupadas} encomendas'} e o limite é ${dia.dia.limite}.',
-    ];
+    return EncomendaService.avisosDaEntrega(entrega, status: _status, tipo: _tipo, situacao: _dia);
   }
 
   // Ações do formulário --------------------------------------------------------
@@ -1039,25 +1031,6 @@ class _EncomendaPageState extends State<EncomendaPage> {
     }
   }
 
-  Future<void> _aceitar() => _agir((e) async {
-        await _conferirDia();
-        if (!mounted) return null;
-        final avisos = [if (e.orcamentoVencido(DateTime.now())) 'A validade do orçamento já passou.', ..._avisos];
-        final sinal = e.pagamentos.where((p) => p['tipo'] == EncomendaCodigos.pagSinal && p['datapagamento'] == null);
-        final ok = await confirmarEncomenda(
-          context,
-          titulo: 'O cliente aceitou?',
-          texto: [
-            ...avisos,
-            sinal.isEmpty ? 'Sem sinal a receber: a encomenda já fica confirmada.' : 'A encomenda passa a aguardar o sinal e ocupa uma vaga na agenda.',
-          ].join('\n\n'),
-          confirmar: 'Cliente aceitou',
-        );
-        if (!ok) return null;
-        final novo = await EncomendaService.aceitar(e);
-        return 'Encomenda nº ${e.id}: ${EncomendaCodigos.statusLabel(novo)}.';
-      });
-
   Future<void> _receber(Map<String, dynamic> pagamento) => _agir((e) => mostrarReceberPagamento(context, e, pagamento));
 
   Future<void> _desfazerRecebimento(Map<String, dynamic> pagamento) => _agir((e) async {
@@ -1074,87 +1047,28 @@ class _EncomendaPageState extends State<EncomendaPage> {
         return 'Recebimento desfeito.';
       });
 
-  Future<void> _mudarEtapa(String novo, {required String titulo, String? texto, bool voltando = false}) => _agir((e) async {
-        final ok = await confirmarEncomenda(
-          context,
-          titulo: titulo,
-          texto: [if (texto != null) texto, 'A encomenda nº ${e.id} passa para "${EncomendaCodigos.statusLabel(novo)}".'].join('\n\n'),
-        );
-        if (!ok) return null;
-        await EncomendaService.mudarStatus(e.id, e.status!, {
-          'status': novo,
-          if (novo == EncomendaCodigos.despachada) 'dataenvio': gravarDataHora(DateTime.now()),
-          if (voltando && e.status == EncomendaCodigos.despachada) 'dataenvio': null,
-        });
-        if (voltando && novo == EncomendaCodigos.orcamento) {
-          await SupabaseService.update('encomenda', {'dataaceite': null}, filters: {'pedidoid': e.id});
-        }
-        return 'Encomenda nº ${e.id}: ${EncomendaCodigos.statusLabel(novo)}.';
-      });
-
-  Future<void> _cancelar() => _agir((e) async {
-        final r = await mostrarCancelarEncomenda(context, e, podeAlterarValor: _admin);
-        if (r == null) return null;
-        await EncomendaService.mudarStatus(e.id, e.status!, {
-          'status': EncomendaCodigos.cancelada,
-          'statuscancelamento': e.status,
-          'datacancelamento': gravarDataHora(DateTime.now()),
-          'motivocancelamento': r.motivo,
-          'valorreembolso': r.devolucao,
-          'datareembolso': r.dataDevolucao == null ? null : gravarDataHora(r.dataDevolucao!),
-        });
-        return 'Encomenda nº ${e.id} cancelada.${e.recebido > 0 && r.devolucao == null ? ' Devolução pendente.' : ''}';
-      });
-
-  Future<void> _registrarDevolucao() => _agir((e) async {
-        final r = await mostrarCancelarEncomenda(context, e, podeAlterarValor: _admin, soDevolucao: true);
-        if (r == null) return null;
-        await EncomendaService.mudarStatus(e.id, EncomendaCodigos.cancelada, {
-          'valorreembolso': r.devolucao,
-          'datareembolso': gravarDataHora(r.dataDevolucao!),
-        });
-        return 'Devolução registrada.';
-      });
-
-  Future<void> _reativar() => _agir((e) async {
-        final antes = e.row['statuscancelamento']?.toString();
-        if (antes == null) return null;
-        final ok = await confirmarEncomenda(
-          context,
-          titulo: 'Reativar encomenda?',
-          texto: 'Ela volta para "${EncomendaCodigos.statusLabel(antes)}".',
-          confirmar: 'Reativar',
-        );
-        if (!ok) return null;
-        await EncomendaService.mudarStatus(e.id, EncomendaCodigos.cancelada,
-            {'status': antes, 'statuscancelamento': null, 'datacancelamento': null, 'motivocancelamento': null});
-        return 'Encomenda nº ${e.id} reativada.';
-      });
-
   Future<void> _excluir() async {
     final e = _salva;
-    if (e == null) return;
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => ConfirmDeleteSheet(
-        title: 'Excluir orçamento?',
-        recordIdentifier: 'Encomenda nº ${e.id}${e.cliente.isEmpty ? '' : ' • ${e.cliente}'}',
-        message: 'Os itens, os pagamentos previstos e as fotos também serão excluídos.\n\nEsta ação não poderá ser desfeita.',
-        confirmColor: Theme.of(context).colorScheme.error,
-      ),
-    );
-    if (ok != true || !mounted) return;
+    if (e == null || _agindo || _salvando) return;
     setState(() => _agindo = true);
     try {
-      await EncomendaService.excluir(e.id);
-      if (mounted) _fechar();
+      if (await EncomendaAcoes.excluir(context, e) != null && mounted) return _fechar();
     } catch (err) {
       debugPrint('Encomenda: excluir falhou: $err');
       _avisar('Não foi possível excluir a encomenda.');
-      if (mounted) setState(() => _agindo = false);
     }
+    if (mounted) setState(() => _agindo = false);
+  }
+
+  Future<void> _verComprovantes(Encomenda e) async {
+    if (await mostrarComprovantesPedido(context, pedidoId: e.id, empresaId: e.empresaId)) await _contarComprovantes();
+  }
+
+  Future<void> _contarComprovantes() async {
+    final id = _pedidoId;
+    if (id == null) return;
+    final n = (await PedidoComprovanteService.contarPorPedido([id]))[id] ?? 0;
+    if (mounted) setState(() => _comprovantes = n);
   }
 
   void _fechar() => context.canPop() ? context.pop() : context.go('/encomendas');
@@ -1848,16 +1762,25 @@ class _EncomendaPageState extends State<EncomendaPage> {
     final cs = Theme.of(context).colorScheme;
     final livre = !_alterada && !_agindo && !_salvando;
     final status = e.status;
-    final sinal = e.pagamentos.where((p) => p['tipo'] == EncomendaCodigos.pagSinal && p['datapagamento'] == null).firstOrNull;
-    Widget principal(String rotulo, IconData icon, VoidCallback f) =>
-        FilledButton.icon(onPressed: livre ? f : null, icon: Icon(icon), label: Text(rotulo));
-    Widget outro(String rotulo, IconData icon, VoidCallback f, {Color? cor}) => OutlinedButton.icon(
-          onPressed: livre ? f : null,
-          style: cor == null ? null : OutlinedButton.styleFrom(foregroundColor: cor),
-          icon: Icon(icon),
-          label: Text(rotulo),
-        );
-    final antes = e.row['statuscancelamento']?.toString();
+    final selos = Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SeloEncomenda.status(context, status),
+        if (e.saldoVencido(DateTime.now())) SeloEncomenda(icon: Icons.warning_rounded, texto: 'Saldo vencido', cor: corAtraso(context)),
+        if (e.devolucaoPendente) SeloEncomenda(icon: Icons.replay_rounded, texto: 'Devolução pendente', cor: corAtraso(context)),
+        if (e.orcamentoVencido(DateTime.now())) SeloEncomenda(icon: Icons.timer_off_rounded, texto: 'Orçamento vencido', cor: corAviso(context)),
+      ],
+    );
+    final botoes = Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        ...EncomendaAcoes.fluxo(e, livre ? (acao) => _agir((e) => acao(context, e)) : null),
+        if (EncomendaAcoes.podeExcluir(e)) AppActionIconButton.delete(onPressed: livre ? _excluir : null),
+      ],
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
       padding: AppSpacing.paddingMd,
@@ -1869,17 +1792,7 @@ class _EncomendaPageState extends State<EncomendaPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SeloEncomenda.status(context, status),
-              if (e.saldoVencido(DateTime.now())) SeloEncomenda(icon: Icons.warning_rounded, texto: 'Saldo vencido', cor: corAtraso(context)),
-              if (e.devolucaoPendente) SeloEncomenda(icon: Icons.replay_rounded, texto: 'Devolução pendente', cor: corAtraso(context)),
-              if (e.orcamentoVencido(DateTime.now())) SeloEncomenda(icon: Icons.timer_off_rounded, texto: 'Orçamento vencido', cor: corAviso(context)),
-            ],
-          ),
+          if (telaEstreita(context)) ...[selos, const SizedBox(height: AppSpacing.sm), botoes] else Row(children: [Expanded(child: selos), botoes]),
           if (e.cancelada)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -1890,50 +1803,6 @@ class _EncomendaPageState extends State<EncomendaPage> {
               padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: Text('Salve as alterações para usar os botões.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
             ),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              ...switch (status) {
-                EncomendaCodigos.orcamento => [
-                    principal('Cliente aceitou', Icons.thumb_up_rounded, _aceitar),
-                    outro('Gerar orçamento', Icons.picture_as_pdf_rounded, () => abrirOrcamentoEncomenda(context, e)),
-                  ],
-                EncomendaCodigos.aguardandoSinal => [
-                    if (sinal != null) principal('Receber sinal', Icons.payments_rounded, () => _receber(sinal)),
-                    if (e.recebido == 0)
-                      outro('Voltar para orçamento', Icons.undo_rounded,
-                          () => _mudarEtapa(EncomendaCodigos.orcamento, titulo: 'Voltar para orçamento?', voltando: true)),
-                  ],
-                EncomendaCodigos.confirmada => [
-                    principal('Embalada', Icons.inventory_2_rounded,
-                        () => _mudarEtapa(EncomendaCodigos.aguardandoDespachar, titulo: 'Encomenda embalada?', texto: 'Depois disso, itens e valores não mudam mais.')),
-                  ],
-                EncomendaCodigos.aguardandoDespachar => [
-                    principal(
-                        'Despachada',
-                        Icons.local_shipping_rounded,
-                        () => _mudarEtapa(EncomendaCodigos.despachada,
-                            titulo: e.saldo > 0 ? 'Despachar com saldo em aberto?' : 'Encomenda despachada?',
-                            texto: e.saldo > 0 ? 'O cliente ainda deve ${formatPtBrCurrency(e.saldo)}.' : null)),
-                    outro('Voltar etapa', Icons.undo_rounded,
-                        () => _mudarEtapa(EncomendaCodigos.confirmada, titulo: 'Desfazer "Embalada"?', voltando: true)),
-                  ],
-                EncomendaCodigos.despachada => [
-                    outro('Voltar etapa', Icons.undo_rounded,
-                        () => _mudarEtapa(EncomendaCodigos.aguardandoDespachar, titulo: 'Desfazer "Despachada"?', voltando: true)),
-                  ],
-                EncomendaCodigos.cancelada => [
-                    if (e.devolucaoPendente) principal('Registrar devolução', Icons.replay_rounded, _registrarDevolucao),
-                    if (e.valorReembolso == null && antes != null) outro('Reativar', Icons.restart_alt_rounded, _reativar),
-                  ],
-                _ => const <Widget>[],
-              },
-              if (EncomendaCodigos.podeCancelar(status)) outro('Cancelar encomenda', Icons.block_rounded, _cancelar, cor: cs.error),
-              if (status == EncomendaCodigos.orcamento && e.recebido == 0) outro('Excluir', Icons.delete_outline_rounded, _excluir, cor: cs.error),
-            ],
-          ),
         ],
       ),
     );
@@ -2035,8 +1904,8 @@ class _EncomendaPageState extends State<EncomendaPage> {
                   if (pronta && e != null) ...[
                     if (e.recebido > 0)
                       AppActionIconButton.comprovante(
-                        quantidade: 0,
-                        onPressed: () => mostrarComprovantesPedido(context, pedidoId: e.id, empresaId: e.empresaId),
+                        quantidade: _comprovantes,
+                        onPressed: () => _verComprovantes(e),
                       ),
                     if (EncomendaCodigos.ocupaAgenda(e.status))
                       AppActionIconButton.comanda(

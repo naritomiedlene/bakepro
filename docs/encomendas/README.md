@@ -59,7 +59,7 @@ Lista e formulário genéricos. Campos: nome, sinal mínimo e sugerido, anteced�
 4. **Pagamentos:** sinal já calculado pelo tipo, parcelas livres e saldo. A soma tem de fechar com o total.
 5. **Histórico:** mudanças de status, com data e usuário.
 
-Botões conforme o status: Gerar orçamento (PDF), Cliente aceitou, Receber sinal, Embalado, Despachado e Cancelar.
+Ícones conforme o status, iguais na lista e na tela e no padrão dos pedidos (`encomenda_acoes.dart`): voltar etapa, avançar etapa (aceite, sinal, embalada, despachada), registrar pagamento, devolução, reativar, cancelar, comprovante, orçamento em PDF, comanda e excluir.
 
 ### 4. Receber pagamento (janela)
 Valor, forma, data e comprovante. Se o cliente pagar menos, o app divide: o recebido e outro com o que falta. Quando todo o sinal for recebido, a encomenda é confirmada.

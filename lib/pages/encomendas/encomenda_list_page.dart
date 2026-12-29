@@ -4,9 +4,14 @@ import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
+import 'package:bakepro/pages/encomendas/encomenda_acoes.dart';
 import 'package:bakepro/pages/encomendas/encomenda_agenda.dart';
+import 'package:bakepro/pages/encomendas/encomenda_orcamento.dart';
 import 'package:bakepro/pages/encomendas/encomenda_widgets.dart';
+import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
+import 'package:bakepro/pages/pedidos/pedido_comprovantes.dart';
 import 'package:bakepro/services/encomenda_service.dart';
+import 'package:bakepro/services/pedido_comprovante_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
@@ -60,6 +65,12 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
   bool _loading = true;
   String? _error;
   List<Encomenda> _rows = const [];
+
+  /// Quantos comprovantes de pagamento cada encomenda tem.
+  Map<int, int> _comprovantes = const {};
+
+  /// Uma ação do card está em andamento.
+  bool _agindo = false;
   bool _agenda = false;
 
   /// Muda a cada recarga: a agenda lê de novo.
@@ -97,9 +108,11 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
     });
     try {
       final rows = await EncomendaService.listar(context.read<AppSessionController>().empresaId);
+      final comprovantes = await PedidoComprovanteService.contarPorPedido([for (final e in rows) if (e.recebido > 0) e.id]);
       if (!mounted) return;
       setState(() {
         _rows = rows;
+        _comprovantes = comprovantes;
         _versao++;
       });
     } catch (e) {
@@ -116,6 +129,38 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
     if (!mounted) return;
     await _load(silent: true);
     mostrarRegistroEditado();
+  }
+
+  /// Faz a ação do card sobre a encomenda como está no banco agora.
+  Future<void> _agir(Encomenda e, AcaoEncomenda acao) async {
+    if (_agindo) return;
+    setState(() => _agindo = true);
+    String? aviso;
+    try {
+      final atual = await EncomendaService.carregar(e.id);
+      if (!mounted) return;
+      if (atual == null || atual.status != e.status) throw const EncomendaMudou();
+      aviso = await acao(context, atual);
+      if (aviso == null) return;
+      marcarRegistroEditado(e.id);
+    } on EncomendaMudou {
+      aviso = 'A encomenda nº ${e.id} foi alterada em outro lugar. A lista foi atualizada: confira e repita.';
+    } catch (err) {
+      debugPrint('Encomendas: ação falhou: $err');
+      aviso = 'Não foi possível concluir. Confira a encomenda e tente de novo.';
+    } finally {
+      if (mounted) setState(() => _agindo = false);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(aviso)));
+    await _load(silent: true);
+    mostrarRegistroEditado();
+  }
+
+  Future<void> _verComprovantes(Encomenda e) async {
+    if (await mostrarComprovantesPedido(context, pedidoId: e.id, empresaId: e.empresaId) && mounted) await _load(silent: true);
   }
 
   Future<void> _nova([DateTime? dia]) async {
@@ -277,6 +322,9 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
                     posicao: i + 1,
                     total: lista.length,
                     onAbrir: () => _abrir(lista[i].id),
+                    comprovantes: _comprovantes[lista[i].id] ?? 0,
+                    onComprovantes: () => _verComprovantes(lista[i]),
+                    onAcao: (acao) => _agir(lista[i], acao),
                   ),
                 ),
         ),
@@ -358,13 +406,28 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
 
 /// Encomenda na lista e no dia da agenda.
 class EncomendaCard extends StatelessWidget {
-  const EncomendaCard({super.key, required this.encomenda, required this.onAbrir, this.destaque = false, this.posicao, this.total});
+  const EncomendaCard({
+    super.key,
+    required this.encomenda,
+    required this.onAbrir,
+    this.destaque = false,
+    this.posicao,
+    this.total,
+    this.comprovantes = 0,
+    this.onComprovantes,
+    this.onAcao,
+  });
 
   final Encomenda encomenda;
   final VoidCallback onAbrir;
   final bool destaque;
   final int? posicao;
   final int? total;
+  final int comprovantes;
+  final VoidCallback? onComprovantes;
+
+  /// Null (dia da agenda): o card só abre a encomenda.
+  final void Function(AcaoEncomenda acao)? onAcao;
 
   @override
   Widget build(BuildContext context) {
@@ -383,7 +446,28 @@ class EncomendaCard extends StatelessWidget {
             ),
           ]),
         );
-    final botao = editavel ? AppActionIconButton.edit(onPressed: onAbrir) : AppActionIconButton.visualizar(onPressed: onAbrir);
+    // Mesma ordem dos pedidos: etapas primeiro, depois os documentos e o registro.
+    final botoes = <Widget>[
+      if (onAcao != null) ...[
+        ...EncomendaAcoes.fluxo(e, onAcao),
+        if (e.recebido > 0) AppActionIconButton.comprovante(quantidade: comprovantes, onPressed: onComprovantes),
+        AppActionIconButton.pdf(tooltip: 'PDF do orçamento', onPressed: () => abrirOrcamentoEncomenda(context, e)),
+        if (EncomendaCodigos.ocupaAgenda(e.status)) AppActionIconButton.comanda(onPressed: () => abrirComandaPedido(context, e.id)),
+      ],
+      editavel ? AppActionIconButton.edit(onPressed: onAbrir) : AppActionIconButton.visualizar(onPressed: onAbrir),
+      if (onAcao != null && EncomendaAcoes.podeExcluir(e)) AppActionIconButton.delete(onPressed: () => onAcao!(EncomendaAcoes.excluir)),
+    ];
+    // No celular, em linhas de dois, para não espremer o card.
+    final porLinha = telaEstreita(context) ? 2 : botoes.length;
+    final acoes = Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        for (var i = 0; i < botoes.length; i += porLinha) ...[
+          if (i > 0) const SizedBox(height: 4),
+          Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: botoes.skip(i).take(porLinha).toList()),
+        ],
+      ],
+    );
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -393,6 +477,7 @@ class EncomendaCard extends StatelessWidget {
           decoration: registroCardDecoration(context, destaque: destaque),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
@@ -443,7 +528,8 @@ class EncomendaCard extends StatelessWidget {
                   ],
                 ),
               ),
-              posicao == null ? botao : AcoesComPosicao(acoes: [botao], posicao: posicao!, total: total!),
+              const SizedBox(width: AppSpacing.sm),
+              posicao == null ? acoes : AcoesComPosicao(acoes: [acoes], posicao: posicao!, total: total!),
             ],
           ),
         ),

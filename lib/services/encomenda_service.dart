@@ -445,6 +445,21 @@ class EncomendaService {
     );
   }
 
+  /// Avisos que não impedem a encomenda: prazo curto, dia bloqueado ou cheio.
+  static List<String> avisosDaEntrega(DateTime entrega, {String? status, TipoEncomenda? tipo, ({int ocupadas, DiaAgenda dia})? situacao}) {
+    final dias = EncomendaContas.diasAte(entrega, DateTime.now());
+    return [
+      if (dias < 0)
+        'A data de entrega já passou.'
+      else if (tipo != null && status != EncomendaCodigos.confirmada && dias < tipo.antecedencia)
+        '${dias == 0 ? 'Entrega hoje' : 'Entrega em $dias ${dias == 1 ? 'dia' : 'dias'}'}: a antecedência mínima de "${tipo.nome}" é de ${tipo.antecedencia} dias.',
+      if (situacao != null && situacao.dia.bloqueado)
+        'Dia bloqueado na agenda${(situacao.dia.motivo ?? '').trim().isEmpty ? '' : ' (${situacao.dia.motivo!.trim()})'}.'
+      else if (situacao != null && situacao.ocupadas >= situacao.dia.limite)
+        'Dia cheio: já ${situacao.ocupadas == 1 ? 'tem 1 encomenda' : 'tem ${situacao.ocupadas} encomendas'} e o limite é ${situacao.dia.limite}.',
+    ];
+  }
+
   // Status ---------------------------------------------------------------------
 
   /// Muda o pedido, só se ele ainda estiver em [de]: outra pessoa pode ter
