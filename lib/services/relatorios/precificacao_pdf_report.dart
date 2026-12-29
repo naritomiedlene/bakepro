@@ -1,5 +1,6 @@
 import 'package:bakepro/services/relatorios/produto_pdf_report.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
+import 'package:bakepro/utils/lucro_liquido.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
@@ -22,6 +23,8 @@ class PrecificacaoPdfLinha {
     required this.precoCalculado,
     this.precoDefinido,
     this.lucroAtualPct,
+    this.lucroLiquidoPix,
+    this.lucroLiquidoCartao,
     this.precoAtualizadoEm,
   });
   final String codigo;
@@ -41,6 +44,10 @@ class PrecificacaoPdfLinha {
   final double precoCalculado;
   final double? precoDefinido;
   final double? lucroAtualPct;
+
+  /// Venda avulsa pelo preço definido, descontados imposto e taxas.
+  final LucroLiquido? lucroLiquidoPix;
+  final LucroLiquido? lucroLiquidoCartao;
   final DateTime? precoAtualizadoEm;
 }
 
@@ -57,6 +64,7 @@ class PrecificacaoPdfReport {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
     String pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v)}%';
     String pctSinal(num? v) => v == null ? '-' : '${v >= 0 ? '+' : '-'}${formatPtBrMoney(v.abs())}%';
+    String lucro(LucroLiquido? l) => l == null ? '-' : '${money(l.valor)}\n${l.percentualTexto}';
     String qtd(num? v) => v == null ? '-' : (v == v.roundToDouble() ? v.toInt().toString() : formatPtBrMoney(v));
     String data(DateTime? dt) {
       if (dt == null) return '-';
@@ -105,6 +113,8 @@ class PrecificacaoPdfReport {
                   money(l.precoCalculado),
                   money(l.precoDefinido),
                   pctSinal(l.lucroAtualPct),
+                  lucro(l.lucroLiquidoPix),
+                  lucro(l.lucroLiquidoCartao),
                   data(l.precoAtualizadoEm),
                 ],
             ],
@@ -130,15 +140,24 @@ class PrecificacaoPdfReport {
         'Preço venda calculado / un.',
         'Preço venda definido / un.',
         'Lucro atual',
+        'Lucro líquido avulso PIX',
+        'Lucro líquido avulso cartão',
         'Preço atualizado em',
       ],
       grupos: grupos,
       colunasEsquerda: const {0, 1},
-      larguras: {0: const pw.FlexColumnWidth(0.9), 1: const pw.FlexColumnWidth(2.6)},
+      larguras: {0: const pw.FlexColumnWidth(0.95), 1: const pw.FlexColumnWidth(2.4), 12: const pw.FlexColumnWidth(1.2)},
       mensagemVazio: 'Nenhum produto encontrado para o filtro selecionado.',
       // Fórmulas no alto, as mesmas do PDF "Custos e preços".
       antes: [
-        RelatorioPdfBase.quadroFormulas(ProdutoPdfReport.formulasPlanilha),
+        RelatorioPdfBase.quadroFormulas([
+          ...ProdutoPdfReport.formulasPlanilha,
+          (
+            'Lucro líquido avulso / un.',
+            'preço definido - imposto e taxas do site (PIX ou cartão) - custo produção/un. - despesas/un.; % sobre o custo com despesas. Vale para o produto vendido fora de kit',
+            null,
+          ),
+        ]),
         pw.SizedBox(height: 2),
       ],
     );

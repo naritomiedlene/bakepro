@@ -4,6 +4,7 @@ import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
+import 'package:bakepro/utils/lucro_liquido.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
@@ -293,6 +294,13 @@ class VendasCusto {
   /// despesas só entra no lucro líquido, e a [taxaAdm] fica no lucro.
   num get total => producao + embalagens;
 
+  /// Lucro líquido de um kit vendido a [preco], descontados os [percentuais]
+  /// (imposto e taxas do canal). A [taxaAdm] fica no lucro. Null se falta o
+  /// preço ou se há item sem custo (o lucro sairia maior que o real).
+  LucroLiquido? lucroLiquido(num? preco, List<num?> percentuais) => semCusto.isNotEmpty
+      ? null
+      : LucroLiquido.calcular(preco: preco, percentuais: percentuais, custo: producao + despesas + embalagens);
+
   void somar(VendasCusto c, num qtd) {
     producao += c.producao * qtd;
     embalagens += c.embalagens * qtd;
@@ -443,7 +451,7 @@ class FaturamentoDados {
       porKit = VendasReport._custosDaFoto(p);
     } else {
       try {
-        porKit = await (_custos ??= VendasReport._custoDosKits({
+        porKit = await (_custos ??= VendasReport.custoDosKits({
           for (final (x, _) in [...total.lista, ...foraDoTotal.lista])
             if (x.foto == null)
               for (final k in x.kits)
@@ -667,7 +675,7 @@ class VendasReport {
 
   /// Custo de uma unidade de cada kit pelos cadastros de hoje ([empresas]:
   /// kit → empresa).
-  static Future<Map<int, VendasCusto>> _custoDosKits(Map<int, int> empresas) async {
+  static Future<Map<int, VendasCusto>> custoDosKits(Map<int, int> empresas) async {
     if (empresas.isEmpty) return const {};
     final ids = empresas.keys.toList();
     final (kps, kes, taxas) = await (

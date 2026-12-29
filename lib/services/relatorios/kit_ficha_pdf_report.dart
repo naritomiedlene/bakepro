@@ -1,5 +1,7 @@
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
 import 'package:bakepro/services/relatorios/relatorio_pdf_base.dart';
+import 'package:bakepro/services/relatorios/vendas_report.dart' show VendasCusto;
+import 'package:bakepro/utils/lucro_liquido.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
@@ -58,6 +60,8 @@ class KitFichaPdfReport {
     num? precoPraticadoSiteCartao,
     /// Deliveries ativos, com os preços praticados (os valores de lista são calculados aqui).
     List<KitPdfDelivery> deliveries = const [],
+    /// Custo do kit, para o lucro líquido por canal; null = não foi possível calcular.
+    VendasCusto? custo,
   }) {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
     String pct(num? v) => v == null ? '-' : '${formatPtBrMoney(v, decimalDigits: 2)}%';
@@ -84,6 +88,15 @@ class KitFichaPdfReport {
     num? listaSite(num? taxaForma) => calcularValorDeLista(totalKit, [impostoPct, taxaMotoboyPct ?? 0, taxaForma ?? 0]);
     // Delivery: preço único, pago no app (a taxa de pagamento já está na taxa total do app).
     num? listaDelivery(KitPdfDelivery d) => calcularValorDeLista(totalKit, [d.taxaPct, impostoPct]);
+
+    // Lucro líquido de cada canal, pelo preço praticado (mesma conta da lista de kits).
+    final lucros = <(String, LucroLiquido?)>[
+      if (!somenteDelivery) ...[
+        ('Site PIX', custo?.lucroLiquido(precoPraticadoSitePix, [impostoPct, taxaMotoboyPct ?? 0, taxaPixPct ?? 0])),
+        ('Site cartão', custo?.lucroLiquido(precoPraticadoSiteCartao, [impostoPct, taxaMotoboyPct ?? 0, taxaCartaoPct ?? 0])),
+      ],
+      for (final d in deliveries) (d.nome, custo?.lucroLiquido(d.precoPraticado, [d.taxaPct, impostoPct])),
+    ];
 
     pw.Widget bloco(String label, String valor, {bool destaque = false}) => pw.Expanded(
           child: pw.Container(
@@ -137,6 +150,7 @@ class KitFichaPdfReport {
         ],
         for (final d in deliveries)
           lista('Lista ${d.nome}', 'taxa do app - imposto', '${pct(d.taxaPct)} - ${pct(impostoPct)}', listaDelivery(d)),
+        KitPdfReport.formulaLucroLiquido,
       ]);
     }
 
@@ -226,6 +240,43 @@ class KitFichaPdfReport {
         'Praticado = preço digitado para o canal ("-" quando não informado).',
         style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
       ),
+      if (lucros.isNotEmpty)
+        pw.Inseparable(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              RelatorioPdfBase.tituloGrupo('Lucro líquido por canal'),
+              RelatorioPdfBase.tabela(
+                headers: const ['Canal', 'Preço praticado', 'Imposto e taxas', 'Custo dos produtos', 'Despesas', 'Embalagens', 'Lucro líquido', '% sobre o custo'],
+                data: [
+                  for (final (canal, l) in lucros)
+                    l == null
+                        ? [canal, '-', '-', '-', '-', '-', '-', '-']
+                        : [
+                            canal,
+                            money(l.preco),
+                            '${money(l.taxas)}\n(${pct(l.taxasPct)})',
+                            money(custo!.producao),
+                            money(custo.despesas),
+                            money(custo.embalagens),
+                            money(l.valor),
+                            l.percentualTexto,
+                          ],
+                ],
+                larguras: {0: const pw.FlexColumnWidth(1.4)},
+              ),
+              pw.SizedBox(height: 4),
+              pw.Text(
+                [
+                  KitPdfReport.notaLucroLiquido,
+                  if (custo != null && custo.semCusto.isNotEmpty) 'Sem custo: ${custo.semCusto.join(', ')}.',
+                  if (custo != null && custo.semRateio.isNotEmpty) 'Sem despesas no rateio: ${custo.semRateio.join(', ')}.',
+                ].join(' '),
+                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
+              ),
+            ],
+          ),
+        ),
     ];
 
     return RelatorioPdfBase.gerarDocumento(

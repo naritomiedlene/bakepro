@@ -127,8 +127,10 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
       AjudaTopico('Valor total do kit', 'Produtos + embalagens com a taxa administrativa. Ainda sem imposto e taxas de venda.'),
       AjudaTopico('Valor de lista', 'O preço sugerido em cada canal para que, descontados o imposto e as taxas, sobre o valor total do kit.'),
       AjudaTopico('Preço praticado', 'O que você cobra de verdade. Só muda quando você edita. Se deixar em branco ao salvar, grava o valor de lista do momento.'),
+      AjudaTopico('Lucro líquido', 'O que sobra do preço praticado em cada canal depois do imposto, das taxas, do custo dos produtos com as despesas e das embalagens. O percentual é sobre o custo. Para ver a conta, passe o mouse no valor (no celular, toque nele). Em vermelho escuro, a venda dá prejuízo.'),
     ],
     duvidas: [
+      AjudaTopico('O lucro líquido mostra um traço', 'Falta o preço praticado do canal, ou algum produto ou embalagem do kit está sem custo. Passe o mouse ou toque no traço para ver o motivo.'),
       AjudaTopico('O valor de lista não aparece', 'Falta preencher "Imposto e taxas da empresa" ou, nos aplicativos, a taxa em "Delivery da Empresa".'),
       AjudaTopico('Um aplicativo não aparece', 'Ele precisa estar ativo em "Delivery da Empresa".'),
       AjudaTopico('A embalagem não aparece', 'Só aparecem itens do tipo usado em embalagens. Confira o Tipo de Item no cadastro do item.'),

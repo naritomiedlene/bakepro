@@ -10,6 +10,7 @@ import 'package:bakepro/services/relatorios/precificacao_pdf_report.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
+import 'package:bakepro/utils/lucro_liquido.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:flutter/foundation.dart';
@@ -209,6 +210,24 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
         categoriaIds: categoriaIds.toList(growable: false),
       );
 
+      // 3.3) Imposto e taxas, para o lucro líquido da venda avulsa (mesmas taxas
+      // do canal Site no kit). Sem o cadastro, o lucro líquido fica "—".
+      Map<String, dynamic>? taxas;
+      try {
+        taxas = await SupabaseService.selectSingle(
+          'empresasetup',
+          select: 'imposto,taxamotoboy,taxapix,taxacartaocredito',
+          filters: {'empresaid': empresaId},
+        );
+      } catch (e) {
+        debugPrint('PrecificacaoProdutos: imposto e taxas falharam: $e');
+      }
+      List<num?> percentuais(String taxaForma) => [
+            parsePtBrNumber(taxas?['imposto']),
+            parsePtBrNumber(taxas?['taxamotoboy']) ?? 0,
+            parsePtBrNumber(taxas?[taxaForma]) ?? 0,
+          ];
+
       // 4) Montar rows para render
       final rows = <_ProdutoPrecificacaoRow>[];
       for (final p in produtos) {
@@ -230,6 +249,13 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
         final despesaFixaUnidade = categoriaId == null ? 0.0 : (despesaFixaPorUnidade[categoriaId] ?? 0.0);
         final despesaVariavelUnidade = categoriaId == null ? 0.0 : (despesaVariavelPorUnidade[categoriaId] ?? 0.0);
 
+        // Sem o custo de produção o lucro sairia maior que o real.
+        LucroLiquido? lucroLiquido(String taxaForma) => LucroLiquido.calcular(
+              preco: valorVendaDefinido,
+              percentuais: percentuais(taxaForma),
+              custo: custoUnitario <= 0 ? null : custoUnitario + despesaFixaUnidade + despesaVariavelUnidade,
+            );
+
         rows.add(
           _ProdutoPrecificacaoRow(
             produtoId: produtoId,
@@ -249,6 +275,8 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
             despesaVariavelPorUnidade: despesaVariavelUnidade,
             valorVendaDefinido: valorVendaDefinido,
             dataAtualizacaoValorVenda: dataAtualizacaoValorVenda,
+            lucroLiquidoPix: lucroLiquido('taxapix'),
+            lucroLiquidoCartao: lucroLiquido('taxacartaocredito'),
           ),
         );
       }
@@ -294,6 +322,8 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
             precoCalculado: base * ((r.percentualLucro / 100.0) + 1.0),
             precoDefinido: r.valorVendaDefinido,
             lucroAtualPct: (r.valorVendaDefinido == null || base == 0) ? null : ((r.valorVendaDefinido! / base) - 1.0) * 100.0,
+            lucroLiquidoPix: r.lucroLiquidoPix,
+            lucroLiquidoCartao: r.lucroLiquidoCartao,
             precoAtualizadoEm: r.dataAtualizacaoValorVenda,
           );
         }(),
@@ -1094,6 +1124,16 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
   final FontWeight? lucroAtualWeight;
   final bool isShortViewport;
 
+  /// Quadro do lucro líquido da venda avulsa: "R\$ 1,92 (+109,20%)".
+  static Widget _lucroLiquido(String label, LucroLiquido? l, double altura) => _Metric(
+        height: altura,
+        label: label,
+        value: l == null ? '—' : '${formatPtBrCurrency(l.valor)} (${l.percentualTexto})',
+        dense: true,
+        calculated: true,
+        backgroundColor: l != null && l.valor < 0 ? AppStatusColors.lucroPrejuizoBackground : null,
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1160,6 +1200,8 @@ class _ProdutoPrecificacaoMetrics extends StatelessWidget {
               _ => null,
             },
           ),
+          _lucroLiquido('Lucro líquido avulso PIX', row.lucroLiquidoPix, perRowHeight),
+          _lucroLiquido('Lucro líquido avulso cartão', row.lucroLiquidoCartao, perRowHeight),
           _Metric(
             height: perRowHeight,
             label: 'Preço venda atualizado em',
@@ -1485,6 +1527,8 @@ class _ProdutoPrecificacaoRow {
     required this.despesaVariavelPorUnidade,
     required this.valorVendaDefinido,
     required this.dataAtualizacaoValorVenda,
+    this.lucroLiquidoPix,
+    this.lucroLiquidoCartao,
   });
 
   final int produtoId;
@@ -1504,4 +1548,8 @@ class _ProdutoPrecificacaoRow {
   final double despesaVariavelPorUnidade;
   final double? valorVendaDefinido;
   final DateTime? dataAtualizacaoValorVenda;
+
+  /// Venda avulsa pelo preço definido, descontados imposto e taxas.
+  final LucroLiquido? lucroLiquidoPix;
+  final LucroLiquido? lucroLiquidoCartao;
 }

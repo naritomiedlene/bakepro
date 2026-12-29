@@ -17,7 +17,8 @@ const Map<String, AjudaTela> ajudaPrecificacao = {
       AjudaTopico('Despesa fixa e variável / un.', 'A parte das despesas do mês que cada unidade paga: total das despesas ativas × rateio da categoria ÷ produção mensal prevista.'),
       AjudaTopico('Preço venda calculado', 'Custo por unidade + despesas por unidade + a margem de lucro da categoria.'),
       AjudaTopico('Preço venda definido', 'O que você decidiu cobrar. Só muda quando você edita.'),
-      AjudaTopico('Lucro atual - %', 'Quanto o preço definido fica acima do custo com despesas. Ainda não desconta imposto, cartão nem taxa de aplicativo.'),
+      AjudaTopico('Lucro atual - %', 'Quanto o preço definido fica acima do custo com despesas, antes do imposto e das taxas. É o lucro do produto vendido em kit: lá, o imposto e as taxas são somados no preço.'),
+      AjudaTopico('Lucro líquido avulso', 'Só para vender o produto fora de um kit, pelo preço definido. Mostra o que sobra no PIX e no cartão depois do imposto, das taxas (as mesmas do Site), do custo e das despesas.'),
     ],
     duvidas: [
       AjudaTopico(
@@ -31,8 +32,9 @@ const Map<String, AjudaTela> ajudaPrecificacao = {
       AjudaTopico('O preço calculado mudou sozinho', 'Mudou o custo de um item, uma receita, uma despesa ou a categoria. O preço definido continua igual: confira se ele ainda serve.'),
       AjudaTopico('A despesa por unidade está zerada', 'Falta o rateio ou a produção mensal na Categoria de Produto, ou não há despesas ativas.'),
       AjudaTopico('E se eu não definir o preço?', 'O produto não soma no valor dos kits. Defina o preço de todos os que você vende em kit.'),
+      AjudaTopico('O lucro líquido avulso mostra um traço', 'Falta o preço definido, o custo do produto ou o cadastro de "Imposto e taxas da empresa".'),
       AjudaTopico('Um produto não aparece', 'Só os produtos ativos aparecem. Confira também os filtros.'),
-      AjudaTopico('Onde entram o imposto e as taxas?', 'No Kit. Lá o sistema calcula um preço para cada canal de venda, já com imposto e taxas.'),
+      AjudaTopico('Onde entram o imposto e as taxas?', 'No Kit, eles são somados no preço de cada canal, e a lista de kits mostra o lucro líquido. No produto avulso, eles saem do preço definido.'),
     ],
   ),
   'preco_venda': AjudaTela(

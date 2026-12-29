@@ -13,6 +13,7 @@ import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/produto_revenda_service.dart';
 import 'package:bakepro/services/relatorios/kit_ficha_pdf_report.dart';
 import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
+import 'package:bakepro/services/relatorios/vendas_report.dart' show VendasCusto, VendasReport;
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
@@ -722,6 +723,17 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
       } catch (e) {
         debugPrint('Kit PDF: load extras failed: $e');
       }
+      // Custos para o lucro líquido; se falharem, ele sai como "-".
+      VendasCusto? custo;
+      try {
+        final kitId = widget.kitId;
+        final empresaKit = kit['empresaid'] ?? empresaId;
+        if (kitId != null && empresaKit is num) {
+          custo = (await VendasReport.custoDosKits({kitId: empresaKit.toInt()}))[kitId];
+        }
+      } catch (e) {
+        debugPrint('Kit PDF: custos para o lucro líquido falharam: $e');
+      }
       return KitFichaPdfReport.build(
         format: format,
         empresa: empresa,
@@ -740,6 +752,7 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
         precoPraticadoSitePix: praticados[kitPrecoChave(null, KitFormaPagamento.pix)]?.valor,
         precoPraticadoSiteCartao: praticados[kitPrecoChave(null, KitFormaPagamento.cartao)]?.valor,
         deliveries: deliveries,
+        custo: custo,
       );
     }
 

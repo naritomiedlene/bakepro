@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/components/observacao_dialog.dart';
@@ -25,6 +27,7 @@ import 'package:bakepro/services/relatorios/kit_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_lista_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_pdf_report.dart';
 import 'package:bakepro/services/relatorios/receita_uso_pdf_report.dart';
+import 'package:bakepro/services/relatorios/vendas_report.dart' show VendasCusto, VendasReport;
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:bakepro/components/info_pill.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
@@ -38,6 +41,7 @@ import 'package:bakepro/theme.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/utils/documento_br.dart';
+import 'package:bakepro/utils/lucro_liquido.dart';
 import 'package:bakepro/utils/number_parsing.dart';
 import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/foundation.dart';
@@ -118,6 +122,27 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   // Kit: preços praticados por kit, canal e forma de pagamento (tabela `kitpreco`;
   // chave de [kitPrecoChave]).
   Map<int, Map<String, KitPrecoPraticado>> _kitPrecos = const {};
+
+  /// Kit: custo de cada kit (produtos, despesas e embalagens), para o lucro
+  /// líquido por canal. Chega depois da lista, sem segurar a abertura dela.
+  Map<int, VendasCusto> _kitCustos = const {};
+  int _kitCustosCarga = 0;
+
+  Future<void> _carregarKitCustos(List<Map<String, dynamic>> rows, int? empresaId) async {
+    final carga = ++_kitCustosCarga;
+    try {
+      final custos = await VendasReport.custoDosKits({
+        for (final r in rows)
+          if (r['kitid'] is num && (r['empresaid'] ?? empresaId) is num)
+            (r['kitid'] as num).toInt(): ((r['empresaid'] ?? empresaId) as num).toInt(),
+      });
+      if (mounted && carga == _kitCustosCarga) setState(() => _kitCustos = custos);
+    } catch (e) {
+      debugPrint('Kit: custos para o lucro líquido falharam: $e');
+      // Sem custo atualizado, melhor não mostrar lucro ("—").
+      if (mounted && carga == _kitCustosCarga) setState(() => _kitCustos = const {});
+    }
+  }
   // Controlador compartilhado entre o Scrollbar e a lista (no navegador o Scrollbar
   // não encontra a lista sozinho e gera erros no console).
   final ScrollController _listScrollController = ScrollController();
@@ -1719,6 +1744,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
       final rows = results.last as List<Map<String, dynamic>>;
 
+      // Com todas as empresas não há taxas nem valor de lista: não calcula lucro.
+      if (widget.definition.keyName == 'kit' && empresaId != null) unawaited(_carregarKitCustos(rows, empresaId));
+
       // Produto (lista principal): calcular e anexar o custo de produção para cada produto.
       // Fórmula (por receita no produto): (receita.custoreceita / receita.qtdreceita) * produtoreceita.quantidadereceita.
       if (widget.definition.keyName == 'produto') {
@@ -1956,9 +1984,9 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                   opcao('lista', Icons.format_list_bulleted_rounded, 'Lista por classificação',
                       'Nome e descrição dos kits, agrupados por classificação.'),
                 opcao('totais', Icons.table_chart_outlined, 'Totais dos kits',
-                    'Total de produtos, valor total embalagem, valor total do kit e valor de lista e preço praticado do site (PIX e cartão).'),
+                    'Total de produtos, valor total embalagem, valor total do kit e valor de lista, preço praticado e lucro líquido do site (PIX e cartão).'),
                 opcao('precos', Icons.delivery_dining_rounded, 'Preços dos kits',
-                    'Valor total do kit e valor de lista do site e de cada delivery (PIX e cartão).'),
+                    'Valor total do kit e valor de lista, preço praticado e lucro líquido do site (PIX e cartão) e de cada delivery.'),
               ],
             ),
           ),
@@ -2011,6 +2039,17 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
 
     Future<Uint8List> build(PdfPageFormat format) async {
       num? taxaAdmEmbalagem;
+      // Custos para o lucro líquido; se falharem, ele sai como "-".
+      var custos = const <int, VendasCusto>{};
+      try {
+        custos = await VendasReport.custoDosKits({
+          for (final r in kits)
+            if (r['kitid'] is num && (r['empresaid'] ?? session.empresaId) is num)
+              (r['kitid'] as num).toInt(): ((r['empresaid'] ?? session.empresaId) as num).toInt(),
+        });
+      } catch (e) {
+        debugPrint('KitPdf: custos para o lucro líquido falharam: $e');
+      }
       final linhas = await Future.wait(kits.map((row) async {
         final kitId = row['kitid'];
         final empresaRaw = row['empresaid'];
@@ -2031,6 +2070,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             kitId is num ? (precos[kitId.toInt()] ?? const {})[kitPrecoChave(deliveryId, f)]?.valor : null;
         final classificacao = row['classificacao'];
         final soDelivery = kitSomenteDelivery(row);
+        final custo = kitId is num ? custos[kitId.toInt()] : null;
+        LucroLiquido? lucroSite(KitFormaPagamento f) => soDelivery
+            ? null
+            : custo?.lucroLiquido(praticado(null, f), [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(f, taxaPix, taxaCartao)]);
         return KitPdfLinha(
           nome: (row['nome'] ?? '').toString().trim(),
           classificacao: classificacao is Map ? classificacao['nome']?.toString() : null,
@@ -2044,6 +2087,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
           valorListaSiteCartao: soDelivery ? null : calcularValorDeLista(total, [imposto, taxaMotoboy ?? 0, kitTaxaFormaPct(KitFormaPagamento.cartao, taxaPix, taxaCartao)]),
           precoPraticadoSitePix: soDelivery ? null : praticado(null, KitFormaPagamento.pix),
           precoPraticadoSiteCartao: soDelivery ? null : praticado(null, KitFormaPagamento.cartao),
+          lucroSitePix: lucroSite(KitFormaPagamento.pix),
+          lucroSiteCartao: lucroSite(KitFormaPagamento.cartao),
           deliveries: [
             for (final d in deliveries)
               KitPdfDelivery(
@@ -2051,6 +2096,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                 taxaPct: d.taxaPct,
                 valorLista: calcularValorDeLista(total, [d.taxaPct, imposto]),
                 precoPraticado: praticado(d.deliveryId, KitFormaPagamento.app),
+                lucro: custo?.lucroLiquido(praticado(d.deliveryId, KitFormaPagamento.app), [d.taxaPct, imposto]),
               ),
           ],
         );
@@ -4698,6 +4744,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                   kitTaxaCartaoPct: _empresaSetupTaxaCartaoPct,
                                   kitDeliveries: _kitDeliveries,
                                   kitPrecos: row['kitid'] is num ? (_kitPrecos[(row['kitid'] as num).toInt()] ?? const {}) : const {},
+                                  kitCusto: row['kitid'] is num ? _kitCustos[(row['kitid'] as num).toInt()] : null,
                                   onEdit: () => _openEdit(row),
                                   onDelete: () => _delete(row),
                                   onRefreshRequested: _reloadSilently,
@@ -5772,6 +5819,7 @@ class _KitInlineInfoRow extends StatefulWidget {
     this.taxaCartaoPct,
     this.deliveries = const [],
     this.precos = const {},
+    this.custo,
   });
 
   final Map<String, dynamic> row;
@@ -5788,6 +5836,9 @@ class _KitInlineInfoRow extends StatefulWidget {
   /// Preços praticados por canal e forma de pagamento (chave de [kitPrecoChave]),
   /// ao lado do valor de lista.
   final Map<String, KitPrecoPraticado> precos;
+
+  /// Custo do kit, para o lucro líquido (null = ainda não carregou).
+  final VendasCusto? custo;
 
   @override
   State<_KitInlineInfoRow> createState() => _KitInlineInfoRowState();
@@ -5950,6 +6001,60 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
             );
           }
 
+          // Lucro líquido: preço praticado - imposto e taxas do canal - custo dos
+          // produtos (com despesas) e das embalagens. A taxa administrativa fica
+          // para a empresa e conta como lucro (igual ao Faturamento e Lucro).
+          // Toque (ou mouse em cima) mostra a conta.
+          Widget lucroLiquido(_KitCanalLinha c, KitFormaPagamento f, {bool comRotulo = false}) {
+            final custo = widget.custo;
+            final preco = widget.precos[kitPrecoChave(c.deliveryId, f)]?.valor;
+            // Item sem custo no cadastro: o lucro sairia maior que o real.
+            final semCusto = custo?.semCusto ?? const <String>{};
+            final l = custo?.lucroLiquido(preco, [imposto, ...c.taxasCanal, kitTaxaFormaPct(f, widget.taxaPixPct, widget.taxaCartaoPct)]);
+            if (l == null) {
+              final traco = Text(comRotulo ? 'Lucro líquido —' : '—', style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant));
+              final motivo = semCusto.isNotEmpty
+                  ? 'Falta o custo de: ${semCusto.join(', ')}'
+                  : preco == null
+                      ? 'Informe o preço praticado para ver o lucro'
+                      : null;
+              return motivo == null ? traco : Tooltip(message: motivo, triggerMode: TooltipTriggerMode.tap, child: traco);
+            }
+            final reais = formatPtBrCurrency(l.valor);
+            final percentual = l.percentualTexto;
+            final cor = AppStatusColors.onCalculatedValue;
+            return Tooltip(
+              triggerMode: TooltipTriggerMode.tap,
+              showDuration: const Duration(seconds: 8),
+              message: [
+                'Preço praticado: ${formatPtBrCurrency(l.preco)}',
+                '- Imposto e taxas (${pct(l.taxasPct)}): ${formatPtBrCurrency(l.taxas)}',
+                '- Custo dos produtos: ${formatPtBrCurrency(custo!.producao)}',
+                '- Despesas fixas e variáveis: ${formatPtBrCurrency(custo.despesas)}',
+                '- Embalagens: ${formatPtBrCurrency(custo.embalagens)}',
+                '= Lucro líquido: $reais ($percentual sobre o custo)',
+                if (custo.semRateio.isNotEmpty) 'Sem despesas no rateio: ${custo.semRateio.join(', ')}',
+              ].join('\n'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: l.valor < 0 ? AppStatusColors.lucroPrejuizoBackground : AppStatusColors.calculatedValueBackground,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: comRotulo
+                    ? Text('Lucro líquido $reais ($percentual)', style: textTheme.bodySmall?.copyWith(color: cor))
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(reais, style: textTheme.bodySmall?.copyWith(color: cor, fontWeight: FontWeight.w600)),
+                          Text(percentual, style: textTheme.labelSmall?.copyWith(color: cor.withValues(alpha: 0.8), fontSize: 10)),
+                        ],
+                      ),
+              ),
+            );
+          }
+
           final totalKit = Align(
             alignment: Alignment.centerLeft,
             child: Wrap(
@@ -5970,7 +6075,7 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
           );
 
           // Tela larga: grade com uma linha por canal e as colunas
-          // Taxa | Lista PIX | Praticado PIX | Lista cartão | Praticado cartão.
+          // Taxa | Lista, Praticado e Lucro líquido do PIX | os mesmos do cartão.
           Widget grade() {
             final borda = BorderSide(color: cs.outline.withValues(alpha: 0.18), width: 0.6);
             Widget cab(String t, {bool esquerda = false}) => Padding(
@@ -5996,11 +6101,13 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
               child: Table(
                 columnWidths: {
                   0: const FlexColumnWidth(1.9),
-                  1: const FlexColumnWidth(1.5),
-                  2: const FlexColumnWidth(1.4),
-                  3: const FlexColumnWidth(2),
-                  if (!soDelivery) 4: const FlexColumnWidth(1.4),
-                  if (!soDelivery) 5: const FlexColumnWidth(2),
+                  1: const FlexColumnWidth(1.2),
+                  2: const FlexColumnWidth(1.5),
+                  3: const FlexColumnWidth(1.7),
+                  4: const FlexColumnWidth(1.7),
+                  if (!soDelivery) 5: const FlexColumnWidth(1.5),
+                  if (!soDelivery) 6: const FlexColumnWidth(1.7),
+                  if (!soDelivery) 7: const FlexColumnWidth(1.7),
                 },
                 defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                 children: [
@@ -6011,8 +6118,10 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                       cab('Taxa'),
                       cab(soDelivery ? 'Lista app' : 'Lista PIX / app'),
                       cab(soDelivery ? 'Praticado app' : 'Praticado PIX / app'),
+                      cab(soDelivery ? 'Lucro líquido app' : 'Lucro líquido PIX / app'),
                       if (!soDelivery) cab('Lista cartão'),
                       if (!soDelivery) cab('Praticado cartão'),
+                      if (!soDelivery) cab('Lucro líquido cartão'),
                     ],
                   ),
                   for (var i = 0; i < canais.length; i++)
@@ -6045,9 +6154,10 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                         for (final f in kitFormasDoCanal(canais[i].deliveryId)) ...[
                           cel(Text(lista(valorLista(canais[i].taxasCanal, f)), style: valorStyle)),
                           cel(praticado(canais[i], f, valorLista(canais[i].taxasCanal, f))),
+                          cel(lucroLiquido(canais[i], f)),
                         ],
                         // App de delivery: preço único; colunas do cartão vazias.
-                        if (canais[i].deliveryId != null && !soDelivery) ...[const SizedBox.shrink(), const SizedBox.shrink()],
+                        if (canais[i].deliveryId != null && !soDelivery) ...[const SizedBox.shrink(), const SizedBox.shrink(), const SizedBox.shrink()],
                       ],
                     ),
                 ],
@@ -6088,7 +6198,7 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                               Text('· taxa ${c.taxaRotulo} ${pct(c.taxaPct)}', style: textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                             ],
                           ),
-                          for (final f in kitFormasDoCanal(c.deliveryId))
+                          for (final f in kitFormasDoCanal(c.deliveryId)) ...[
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Wrap(
@@ -6110,6 +6220,11 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                                 ],
                               ),
                             ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Align(alignment: Alignment.centerRight, child: lucroLiquido(c, f, comRotulo: true)),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -6124,7 +6239,7 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
               // Sem imposto cadastrado não há valor de lista: mostra só o total.
               if (imposto != null) ...[
                 const SizedBox(height: 6),
-                LayoutBuilder(builder: (context, box) => box.maxWidth < 560 ? blocos() : grade()),
+                LayoutBuilder(builder: (context, box) => box.maxWidth < 720 ? blocos() : grade()),
               ],
             ],
           );
@@ -6620,6 +6735,7 @@ class _RowCard extends StatelessWidget {
     this.kitTaxaCartaoPct,
     this.kitDeliveries = const [],
     this.kitPrecos = const {},
+    this.kitCusto,
     this.highlighted = false,
     this.posicao,
   });
@@ -6659,6 +6775,9 @@ class _RowCard extends StatelessWidget {
 
   /// Kit: preços praticados deste kit por canal e forma de pagamento (chave de [kitPrecoChave]).
   final Map<String, KitPrecoPraticado> kitPrecos;
+
+  /// Kit: custo do kit, para o lucro líquido por canal (null = ainda não carregou).
+  final VendasCusto? kitCusto;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback? onRefreshRequested;
@@ -7185,6 +7304,7 @@ class _RowCard extends StatelessWidget {
                       taxaCartaoPct: kitTaxaCartaoPct,
                       deliveries: kitDeliveries,
                       precos: kitPrecos,
+                      custo: kitCusto,
                     )
                   else if (definition.keyName == 'cartaopagamento')
                     // Cartão: bandeira, final e tipo em cards.
