@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/relatorios/faturamento_lucro_report.dart';
@@ -938,6 +939,12 @@ class _VendasPeriodoPageState extends State<VendasPeriodoPage> {
                   icon: const Icon(Icons.picture_as_pdf_rounded),
                   label: const Text('Gerar PDF'),
                 ),
+                AjudaBotao(switch (widget.relatorio) {
+                  VendasRelatorio.faturamento => 'rel_faturamento',
+                  VendasRelatorio.doces => 'rel_doces_vendidos',
+                  VendasRelatorio.lucro => 'rel_faturamento_lucro',
+                  VendasRelatorio.frete => 'rel_variacao_frete',
+                }),
               ],
             ),
             Text(_titulo, style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),

@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/observacao_dialog.dart';
 import 'package:bakepro/components/action_icon_button.dart';
@@ -460,6 +461,7 @@ class _ItensTablePageState extends State<ItensTablePage> with RegistroDestaqueMi
               children: [
                 Expanded(child: Text('Itens', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall))),
                 StackedListActions(isLoading: _loading, onRefresh: _load),
+                const AjudaBotao('lista_itens'),
               ],
             ),
             // Filtro no padrão das listas de cadastro (caixa arredondada com lupa).

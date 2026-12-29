@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/relatorios/composicao_kits_report.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -212,13 +213,16 @@ class _ComposicaoKitsPageState extends State<ComposicaoKitsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
-                onPressed: () => context.canPop() ? context.pop() : null,
-                icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Voltar',
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => context.canPop() ? context.pop() : null,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  tooltip: 'Voltar',
+                ),
+                const AjudaBotao('rel_composicao_kits'),
+              ],
             ),
             Text('Composição de kits', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),

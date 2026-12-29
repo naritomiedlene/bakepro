@@ -54,7 +54,7 @@ class _CentralAjudaPageState extends State<CentralAjudaPage> {
     final secoes = <(String, List<_Entrada>)>[];
     for (final m in menus) {
       final geral = AjudaTextos.de(m.chave);
-      if (geral != null) {
+      if (geral != null && m.chave == 'cadastros') {
         // Primeiro da lista: é o que serve para quem está começando.
         secoes.insert(0, (geral.titulo, [_Entrada(nome: 'Ordem dos cadastros', ajuda: geral, icone: Icons.flag_rounded, tela: m.nome, rota: m.rota)]));
       }
@@ -71,6 +71,10 @@ class _CentralAjudaPageState extends State<CentralAjudaPage> {
           }
         }
         if (entradas.isNotEmpty) grupos.add((g.key, entradas));
+      }
+      // Ajuda geral dos outros menus: no alto da seção do próprio menu.
+      if (geral != null && m.chave != 'cadastros' && grupos.isNotEmpty) {
+        grupos.first.$2.insert(0, _Entrada(nome: geral.titulo, ajuda: geral, icone: m.app!.icone, tela: m.nome, rota: m.rota));
       }
       for (final (grupo, entradas) in grupos) {
         secoes.add((grupos.length > 1 ? grupo ?? m.nome : m.nome, entradas));

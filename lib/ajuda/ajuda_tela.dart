@@ -3,6 +3,7 @@ import 'package:bakepro/ajuda/ajuda_cadastros_basicos.dart';
 import 'package:bakepro/ajuda/ajuda_cadastros_operacionais.dart';
 import 'package:bakepro/ajuda/ajuda_operacional.dart';
 import 'package:bakepro/ajuda/ajuda_precificacao.dart';
+import 'package:bakepro/ajuda/ajuda_relatorios.dart';
 
 /// Um termo e a explicação dele (campo do formulário ou dúvida comum).
 class AjudaTopico {
@@ -57,6 +58,6 @@ class AjudaTextos {
 
   static AjudaTela? de(String chave) {
     final c = _mesmaAjuda[chave] ?? chave;
-    return ajudaCadastrosBasicos[c] ?? ajudaCadastrosOperacionais[c] ?? ajudaAcesso[c] ?? ajudaPrecificacao[c] ?? ajudaOperacional[c];
+    return ajudaCadastrosBasicos[c] ?? ajudaCadastrosOperacionais[c] ?? ajudaAcesso[c] ?? ajudaPrecificacao[c] ?? ajudaOperacional[c] ?? ajudaRelatorios[c];
   }
 }

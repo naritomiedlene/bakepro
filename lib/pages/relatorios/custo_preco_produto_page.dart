@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
@@ -130,13 +131,16 @@ class _CustoPrecoProdutoPageState extends State<CustoPrecoProdutoPage> {
             final produtos = _filtrados;
             final incompletos = produtos.where((p) => p.custoUnitario == null).length;
             final topo = <Widget>[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: IconButton(
-                  onPressed: () => context.canPop() ? context.pop() : null,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  tooltip: 'Voltar',
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    onPressed: () => context.canPop() ? context.pop() : null,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    tooltip: 'Voltar',
+                  ),
+                  const AjudaBotao('rel_custo_preco_produtos'),
+                ],
               ),
               Text(CustoPrecoProdutoReport.titulo, style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
               const SizedBox(height: AppSpacing.xs),
