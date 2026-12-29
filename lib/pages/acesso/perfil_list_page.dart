@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
@@ -108,10 +109,16 @@ class _PerfilListPageState extends State<PerfilListPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconButton(
-              onPressed: () => context.canPop() ? context.pop() : context.go(session.rotaDoMenu(widget.funcoes ? 'perfilfuncao' : 'perfil')),
-              icon: const Icon(Icons.arrow_back_rounded),
-              tooltip: 'Voltar para o menu',
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => context.canPop() ? context.pop() : context.go(session.rotaDoMenu(widget.funcoes ? 'perfilfuncao' : 'perfil')),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  tooltip: 'Voltar para o menu',
+                ),
+                AjudaBotao(widget.funcoes ? 'perfilfuncao' : 'perfil'),
+              ],
             ),
             Text(widget.funcoes ? 'Funções do perfil' : 'Perfil de acesso', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),

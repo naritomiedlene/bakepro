@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/components/observacao_dialog.dart';
 import 'package:bakepro/components/registro_destaque.dart';
@@ -2747,6 +2748,17 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     return 'zzzz';
   }
 
+  /// A ajuda conta como formulário aberto: ao fechar, o foco volta para a lista
+  /// e, sem isso, a Receita recarregaria e apagaria o filtro.
+  Future<void> _abrirAjuda(Future<void> Function() mostrar) async {
+    _formulariosAbertos++;
+    try {
+      await mostrar();
+    } finally {
+      _formulariosAbertos--;
+    }
+  }
+
   Future<void> _openCreate() async {
     // Permission: Empresa is created only by Super Admin (tipo 'A').
     if (widget.definition.keyName == 'empresa') {
@@ -4484,9 +4496,10 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+              IconButton(
                 tooltip: isBackToCompras
                     ? 'Menu de Compras'
                       : (_backLocation == '/cadastros-operacional/receita'
@@ -4513,6 +4526,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                 },
                 icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface),
               ),
+              AjudaBotao(widget.definition.keyName, abrir: _abrirAjuda),
+              ],
             ),
             const SizedBox(height: AppSpacing.xs),
             if (_contextReceitaId != null) ...[

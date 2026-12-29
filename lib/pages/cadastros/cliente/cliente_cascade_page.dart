@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/count_badge.dart';
@@ -749,6 +750,7 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
                     style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ),
+                const AjudaBotao('cliente'),
               ],
             ),
             const SizedBox(height: AppSpacing.md),

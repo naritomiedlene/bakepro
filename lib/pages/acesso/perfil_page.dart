@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/services/acesso/acesso_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -168,7 +169,13 @@ class _PerfilPageState extends State<PerfilPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconButton(onPressed: _voltar, icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Voltar para os perfis'),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(onPressed: _voltar, icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Voltar para os perfis'),
+                AjudaBotao(widget.funcoes ? 'perfilfuncao' : 'perfil'),
+              ],
+            ),
             Text(
               widget.funcoes
                   ? 'Funções do perfil'

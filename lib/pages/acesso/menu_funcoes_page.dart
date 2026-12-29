@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/services/acesso/acesso_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/theme.dart';
@@ -24,11 +25,17 @@ class MenuFuncoesPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconButton(
-              // Volta para o menu "Módulos do sistema" (menu lateral).
-              onPressed: () => Scaffold.of(context).openDrawer(),
-              icon: const Icon(Icons.arrow_back_rounded),
-              tooltip: 'Voltar para o menu',
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  // Volta para o menu "Módulos do sistema" (menu lateral).
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  tooltip: 'Voltar para o menu',
+                ),
+                AjudaBotao(chave),
+              ],
             ),
             Text(menu?.nome ?? 'Menu', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),

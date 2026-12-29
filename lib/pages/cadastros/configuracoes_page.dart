@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cupom_fiscal_config.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
@@ -818,13 +819,16 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
-                onPressed: () => context.canPop() ? context.pop() : context.go('/cadastros-operacional'),
-                icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Voltar para o menu',
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => context.canPop() ? context.pop() : context.go('/cadastros-operacional'),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  tooltip: 'Voltar para o menu',
+                ),
+                const AjudaBotao('configuracoes'),
+              ],
             ),
             Text('Configurações', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),

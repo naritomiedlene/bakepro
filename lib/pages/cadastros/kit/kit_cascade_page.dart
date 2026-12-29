@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/nav.dart';
@@ -882,6 +883,8 @@ class _KitCascadePageState extends State<KitCascadePage> with RegistroDestaqueMi
               ];
               final botoes = [
                 for (var i = 0; i < acoes.length; i++) ...[if (i > 0) const SizedBox(width: AppSpacing.sm), acoes[i]],
+                const SizedBox(width: AppSpacing.xs),
+                const AjudaBotao('kit'),
               ];
               if (estreito) {
                 return Column(

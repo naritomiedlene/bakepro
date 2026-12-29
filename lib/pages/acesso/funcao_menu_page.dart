@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/services/acesso/acesso_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -112,10 +113,16 @@ class _FuncaoMenuPageState extends State<FuncaoMenuPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconButton(
-              onPressed: () => context.canPop() ? context.pop() : context.go(context.read<AppSessionController>().rotaDoMenu('funcao')),
-              icon: const Icon(Icons.arrow_back_rounded),
-              tooltip: 'Voltar para o menu',
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => context.canPop() ? context.pop() : context.go(context.read<AppSessionController>().rotaDoMenu('funcao')),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  tooltip: 'Voltar para o menu',
+                ),
+                const AjudaBotao('funcao'),
+              ],
             ),
             Text('Funcionalidades e menus', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
             const SizedBox(height: AppSpacing.xs),

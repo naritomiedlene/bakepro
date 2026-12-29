@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'dart:math' as math;
@@ -500,6 +501,7 @@ class _PrecificacaoProdutosPageState extends State<PrecificacaoProdutosPage> {
                           icon: const Icon(Icons.refresh_rounded),
                           tooltip: 'Atualizar',
                         ),
+                        const AjudaBotao('precificacao_produtos'),
                       ],
                     ),
                     Text('Precificação de produtos', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),

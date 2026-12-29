@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:bakepro/theme.dart';
 import 'package:bakepro/utils/number_parsing.dart';
@@ -89,7 +90,13 @@ class _PrecoVendaProdutoPageState extends State<PrecoVendaProdutoPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              IconButton(onPressed: _saving ? null : () => context.pop(false), icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Voltar'),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(onPressed: _saving ? null : () => context.pop(false), icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Voltar'),
+                  const AjudaBotao('preco_venda'),
+                ],
+              ),
               const SizedBox(height: AppSpacing.sm),
               Text('Preço de venda', style: AppDestaque.tituloTela(context, theme.textTheme.headlineSmall)),
               const SizedBox(height: AppSpacing.xs),

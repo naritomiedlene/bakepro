@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/catalogo_imagens_sheet.dart';
 import 'package:bakepro/components/registro_destaque.dart';
@@ -289,6 +290,8 @@ class _ProdutoCascadePageState extends State<ProdutoCascadePage> with RegistroDe
               ];
               final botoes = [
                 for (var i = 0; i < acoes.length; i++) ...[if (i > 0) const SizedBox(width: AppSpacing.sm), acoes[i]],
+                const SizedBox(width: AppSpacing.xs),
+                const AjudaBotao('produto'),
               ];
               // Celular: os ícones descem para uma linha abaixo do título (na mesma
               // linha o nome do produto ficava quase todo cortado), como no kit.

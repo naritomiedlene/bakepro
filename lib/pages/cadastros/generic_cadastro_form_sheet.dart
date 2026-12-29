@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/models/app_user.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'dart:convert';
@@ -4615,6 +4616,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
                           : Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
+                  AjudaBotao(widget.definition.keyName),
                   IconButton(
                     tooltip: 'Fechar',
                     onPressed: _isSaving ? null : () => context.pop(false),

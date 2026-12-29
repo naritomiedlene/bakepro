@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/cep_service.dart';
@@ -728,6 +729,7 @@ class _ClienteEnderecoSheetState extends State<ClienteEnderecoSheet> {
               Row(
                 children: [
                   Expanded(child: Text(_isEdit ? 'Editar Endereço' : 'Novo Endereço', style: t.titleLarge)),
+                  const AjudaBotao('clienteendereco'),
                   IconButton(
                     tooltip: 'Fechar',
                     onPressed: _salvando ? null : () => Navigator.of(context).pop(false),
