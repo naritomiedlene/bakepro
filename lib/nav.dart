@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:bakepro/components/filtro_empresa.dart';
 import 'package:bakepro/pages/acesso/funcao_menu_page.dart';
+import 'package:bakepro/pages/ajuda/central_ajuda_page.dart';
 import 'package:bakepro/pages/acesso/menu_funcoes_page.dart';
 import 'package:bakepro/pages/acesso/perfil_list_page.dart';
 import 'package:bakepro/pages/acesso/perfil_page.dart';
@@ -90,6 +91,12 @@ class AppRouter {
             path: AppRoutes.semAcesso,
             name: 'semAcesso',
             pageBuilder: (context, state) => const NoTransitionPage(child: SemAcessoPage()),
+          ),
+          // Livre para todos: a tela só mostra a ajuda do que o perfil libera.
+          GoRoute(
+            path: AppRoutes.ajuda,
+            name: 'ajuda',
+            pageBuilder: (context, state) => const NoTransitionPage(child: CentralAjudaPage()),
           ),
           // Submenu: funções do menu (Controle de Acesso, Operacional).
           GoRoute(
@@ -451,6 +458,7 @@ class AppRoutes {
   static const String forcePasswordChange = '/force-password-change';
 
   static const String semAcesso = '/sem-acesso';
+  static const String ajuda = '/ajuda';
 
   static const String cadastros = '/cadastros';
   static const String cadastrosOperacional = '/cadastros-operacional';

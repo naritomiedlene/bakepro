@@ -42,6 +42,16 @@ class AjudaTextos {
     'produtoreceita': 'produto',
   };
 
+  /// Ajudas de formulários internos (sem função própria no menu) e as telas que
+  /// os abrem, por preferência: é onde aparecem na Central de Ajuda.
+  static const Map<String, List<String>> internas = {
+    'embalagemcompra': ['item'],
+    'ingrediente': ['receita'],
+    'material': ['receita'],
+    'clienteendereco': ['cliente'],
+    'preco_venda': ['precificacao_produtos', 'produto', 'kit'],
+  };
+
   static AjudaTela? de(String chave) {
     final c = _mesmaAjuda[chave] ?? chave;
     return ajudaCadastrosBasicos[c] ?? ajudaCadastrosOperacionais[c] ?? ajudaAcesso[c] ?? ajudaPrecificacao[c];

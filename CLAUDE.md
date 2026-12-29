@@ -44,7 +44,7 @@ Não existe pasta `test/` — não há testes automatizados. Valide com `flutter
 
 Para adicionar um cadastro simples: crie a `CadastroDefinition`, crie a função dela (ver Controle de acesso) e, se tiver FKs/filhos, revise `FkDeleteGuard`.
 
-**Ajuda da tela (botão "?")** — `AjudaBotao(chave)` (`lib/components/ajuda_botao.dart`) abre o texto de `lib/ajuda/` (chave = `keyName` do cadastro ou `chave` da função/menu; sem texto, o botão não aparece). Por enquanto só os cadastros, o Controle de Acesso e a Precificação têm ajuda. **Mudou regra, campo ou nome de botão de uma tela? Atualize o texto dela junto.** Textos curtos, em linguagem de quem usa a confeitaria.
+**Ajuda da tela (botão "?")** — `AjudaBotao(chave)` (`lib/components/ajuda_botao.dart`) abre o texto de `lib/ajuda/` (chave = `keyName` do cadastro ou `chave` da função/menu; sem texto, o botão não aparece). A **Central de Ajuda** (`/ajuda`, item fixo do menu lateral, sem função no banco) reúne os mesmos textos com busca e mostra só os das telas liberadas; ajuda de formulário interno precisa entrar em `AjudaTextos.internas` para aparecer nela. Por enquanto só os cadastros, o Controle de Acesso e a Precificação têm ajuda. **Mudou regra, campo ou nome de botão de uma tela? Atualize o texto dela junto.** Textos curtos, em linguagem de quem usa a confeitaria.
 
 **Telas "cascade"** — entidades mestre‑detalhe têm páginas próprias: `produto` (+ `produtoreceita`, `ingrediente`, `material`), `kit` (+ `kitproduto`, `kitembalagem`), `compra` (+ `compraitem`, com importação de itens). Receitas reutilizam a lista genérica filtrada por `receitaid`.
 

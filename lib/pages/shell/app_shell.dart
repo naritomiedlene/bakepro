@@ -505,6 +505,12 @@ class _AppDrawer extends StatelessWidget {
                     const SizedBox(height: AppSpacing.xs),
                     // Só os menus com alguma função liberada no perfil do usuário.
                     for (final m in menus) _itemDoMenu(context, m, loc),
+                    _DrawerItem(
+                      icon: Icons.help_outline_rounded,
+                      label: 'Central de Ajuda',
+                      selected: loc == AppRoutes.ajuda,
+                      onTap: () => context.go(AppRoutes.ajuda),
+                    ),
                   ],
                 ),
               ),
