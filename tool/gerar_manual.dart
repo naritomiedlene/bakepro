@@ -2,6 +2,8 @@
 //
 //   dart run tool/gerar_manual.dart
 //
+// As imagens das telas vêm de docs/manual/imagens (ver tool/manual/gerar_imagens.dart).
+//
 // Mudou um texto em lib/ajuda? Rode de novo. Tela nova: inclua a chave dela em
 // [_capitulos] (o programa avisa se faltar alguma).
 import 'dart:io';
@@ -17,10 +19,22 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 const _saida = 'docs/manual/manual-do-usuario-bakepro.pdf';
+const _pastaImagens = 'docs/manual/imagens';
+
+/// Listas simples, iguais às outras: a imagem não ajudaria.
+const _semImagem = {'marca', 'tipoendereco', 'classificacaokit'};
+
+/// Segunda imagem de uma seção, com a legenda e a largura dela.
+const _outraImagem = <String, (String, String, double)>{
+  'menu': ('celular', 'No celular, as mesmas telas se ajustam ao tamanho.', 130),
+  'ajuda': ('central', 'A Central de Ajuda, com a busca no alto.', 467),
+  'kit': ('kit_tela', 'Dentro do kit: os produtos e as embalagens que o formam.', 467),
+};
 
 const _laranja = PdfColor.fromInt(0xFFB93A20);
 const _verde = PdfColor.fromInt(0xFF3E6A64);
 const _verdeClaro = PdfColor.fromInt(0xFFEAF2F0);
+const _moldura = PdfColor.fromInt(0xFFC9CED1);
 const _texto = PdfColor.fromInt(0xFF1A1C1E);
 const _suave = PdfColor.fromInt(0xFF5A5F63);
 
@@ -176,6 +190,8 @@ const _primeirosPassos = <(String, AjudaTela)>[
 /// Página em que cada seção caiu; a primeira passada preenche para o sumário.
 final _paginas = <String, int>{};
 
+final _imagens = <String, pw.ImageProvider>{};
+
 late final pw.Font _regular, _negrito, _medio;
 
 pw.TextStyle _estilo(double tamanho, {PdfColor cor = _texto, bool negrito = false}) =>
@@ -194,6 +210,17 @@ Future<void> main() async {
   final sobrando = usadas.difference(todas);
   if (faltando.isNotEmpty || sobrando.isNotEmpty) {
     stderr.writeln('Ajuste _capitulos. Fora do manual: $faltando. Sem texto de ajuda: $sobrando.');
+    exit(1);
+  }
+
+  final comImagem = {for (final (chave, _) in _primeirosPassos) chave, ...usadas.difference(_semImagem), for (final (nome, _, _) in _outraImagem.values) nome};
+  final semArquivo = <String>[];
+  for (final nome in comImagem) {
+    final arquivo = File('$_pastaImagens/$nome.png');
+    arquivo.existsSync() ? _imagens[nome] = pw.MemoryImage(arquivo.readAsBytesSync()) : semArquivo.add(nome);
+  }
+  if (semArquivo.isNotEmpty) {
+    stderr.writeln('Sem imagem da tela: $semArquivo. Inclua em tool/manual/gerar_imagens.dart ou em _semImagem.');
     exit(1);
   }
 
@@ -234,6 +261,8 @@ pw.Document _montar() {
       pw.SizedBox(height: 12),
       pw.SizedBox(width: 340, child: pw.Text('Cadastros, receitas, custos, preços, pedidos e compras da sua confeitaria.', style: _estilo(14, cor: _suave))),
       pw.Spacer(),
+      pw.Text('As imagens usam dados fictícios. Empresa, clientes e valores são inventados.', style: _estilo(10, cor: _suave)),
+      pw.SizedBox(height: 6),
       pw.Text('${meses[hoje.month - 1]} de ${hoje.year}', style: _estilo(11, cor: _suave)),
     ]),
   ));
@@ -338,6 +367,17 @@ void _capitulo(pw.Document pdf, int n, String titulo, String resumo, List<pw.Wid
   ));
 }
 
+pw.Widget _imagem(String nome, {String? legenda, double largura = 467}) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+      pw.SizedBox(height: 10),
+      pw.Container(
+        width: largura,
+        foregroundDecoration: pw.BoxDecoration(border: pw.Border.all(color: _moldura, width: 0.8)),
+        child: pw.Image(_imagens[nome]!, width: largura),
+      ),
+      if (legenda != null) ...[pw.SizedBox(height: 4), pw.Text(legenda, style: _estilo(9, cor: _suave))],
+      pw.SizedBox(height: 4),
+    ]);
+
 List<pw.Widget> _secao(String chave, AjudaTela a, {String? onde, bool admin = false, String rotuloCampos = 'Campos e termos'}) {
   final corpo = _estilo(10.5);
 
@@ -375,7 +415,13 @@ List<pw.Widget> _secao(String chave, AjudaTela a, {String? onde, bool admin = fa
   final passos = grupo('Passo a passo', [for (final (i, p) in a.passos.indexed) passo(i, p)]);
   final campos = grupo(rotuloCampos, [for (final t in a.campos) topico(t)]);
   final duvidas = grupo(chave == 'relatorios' ? 'Escolha pela pergunta' : 'Dúvidas comuns', [for (final t in a.duvidas) topico(t)]);
-  final blocos = [...passos, ...campos, ...duvidas];
+  final blocos = [
+    ...passos,
+    if (_outraImagem[chave] case (final nome, final legenda, final largura)) pw.Inseparable(child: _imagem(nome, legenda: legenda, largura: largura)),
+    ...campos,
+    ...duvidas,
+  ];
+  final temImagem = _imagens.containsKey(chave);
 
   final titulo = _marcador(
     chave,
@@ -395,13 +441,14 @@ List<pw.Widget> _secao(String chave, AjudaTela a, {String? onde, bool admin = fa
         decoration: pw.BoxDecoration(color: _verdeClaro, borderRadius: pw.BorderRadius.circular(6)),
         child: pw.Text(a.resumo, style: corpo),
       ),
+      if (temImagem) _imagem(chave),
     ]),
   );
   return [
-    // Título, resumo e o começo do conteúdo sempre na mesma página.
+    // Título, resumo e a imagem (ou o começo do conteúdo) sempre na mesma página.
     pw.Inseparable(
-      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [titulo, if (blocos.isNotEmpty) blocos.first]),
+      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [titulo, if (!temImagem && blocos.isNotEmpty) blocos.first]),
     ),
-    ...blocos.skip(1),
+    ...blocos.skip(temImagem ? 0 : 1),
   ];
 }
