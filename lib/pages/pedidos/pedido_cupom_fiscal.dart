@@ -60,7 +60,7 @@ Future<bool> cupomPermiteExcluirPedido(BuildContext context, int pedidoId) async
   final notas = await _notasOuAviso(context, pedidoId);
   if (notas == null || !context.mounted) return false;
   if (notas.isEmpty) return true;
-  final valendo = notas.any((n) => n.autorizada || n.processando);
+  final valendo = notas.any((n) => n.travaPedido);
   await _avisoCupom(
     context,
     pedidoId: pedidoId,
@@ -73,13 +73,13 @@ Future<bool> cupomPermiteExcluirPedido(BuildContext context, int pedidoId) async
   return false;
 }
 
-/// Confere antes de CANCELAR o pedido: com cupom autorizado (ou em
+/// Confere antes de CANCELAR o pedido (cupom de teste não conta): com cupom autorizado (ou em
 /// processamento), o cupom é cancelado primeiro. Passado o prazo da SEFAZ isso
 /// não é mais possível; aí avisa e deixa seguir.
 Future<bool> cupomPermiteCancelarPedido(BuildContext context, int pedidoId) async {
   final notas = await _notasOuAviso(context, pedidoId);
   if (notas == null || !context.mounted) return false;
-  if (notas.any((n) => n.processando || n.podeCancelar)) {
+  if (notas.any((n) => n.travaPedido && (n.processando || n.podeCancelar))) {
     await _avisoCupom(
       context,
       pedidoId: pedidoId,
@@ -91,7 +91,7 @@ Future<bool> cupomPermiteCancelarPedido(BuildContext context, int pedidoId) asyn
     );
     return false;
   }
-  if (!notas.any((n) => n.autorizada)) return true;
+  if (!notas.any((n) => n.travaPedido)) return true;
   final seguir = await showDialog<bool>(
     context: context,
     builder: (ctx) {
@@ -118,12 +118,13 @@ Future<bool> cupomPermiteCancelarPedido(BuildContext context, int pedidoId) asyn
 
 /// Confere antes de VOLTAR a etapa para antes de embalado: ali o pedido volta a
 /// ser editável e ficaria diferente da nota. Com cupom autorizado (ou em
-/// processamento), avisa e devolve false, mesmo depois do prazo da SEFAZ.
+/// processamento), avisa e devolve false, mesmo depois do prazo da SEFAZ. O
+/// cupom de teste (homologação) não impede.
 Future<bool> cupomPermiteVoltarPedido(BuildContext context, int pedidoId) async {
   final notas = await _notasOuAviso(context, pedidoId);
   if (notas == null || !context.mounted) return false;
-  if (!notas.any((n) => n.autorizada || n.processando)) return true;
-  final cancelavel = notas.any((n) => n.processando || n.podeCancelar);
+  if (!notas.any((n) => n.travaPedido)) return true;
+  final cancelavel = notas.any((n) => n.travaPedido && (n.processando || n.podeCancelar));
   await _avisoCupom(
     context,
     pedidoId: pedidoId,
@@ -151,6 +152,9 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
   String? _erro;
   bool _documentoNaNota = false;
   String? _formaEntrega;
+
+  /// A empresa já emite em produção: um cupom de teste não impede o verdadeiro.
+  bool _producao = false;
 
   /// Produtos do pedido com o cadastro fiscal incompleto: o cupom não sai.
   List<String> _incompletos = const [];
@@ -180,9 +184,13 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
         _erro = e.mensagem;
       }
     }
+    final config = nota != null && nota.homologacao
+        ? await NfceService.carregarConfig(int.tryParse('${nota.row['empresaid']}'))
+        : null;
     if (!mounted) return;
     setState(() {
       _nota = nota;
+      _producao = config?.producao ?? false;
       _formaEntrega = formaEntrega;
       _incompletos = incompletos;
       _carregando = false;
@@ -293,7 +301,9 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final nota = _nota;
-    final podeEmitir = nota == null || nota.comErro || nota.cancelada;
+    // Cupom de teste com a empresa já em produção: falta o verdadeiro.
+    final soTeste = nota != null && nota.homologacao && _producao && (nota.autorizada || nota.processando);
+    final podeEmitir = nota == null || nota.comErro || nota.cancelada || soTeste;
     final faltaCadastro = _incompletos.isNotEmpty && !_doDelivery;
 
     Widget linha(String rotulo, String? valor) => (valor == null || valor.isEmpty)
@@ -333,7 +343,12 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
         linha('Número', [nota.numero, if (nota.serie != null) 'série ${nota.serie}'].whereType<String>().join(' • ')),
         linha('Chave', nota.chave),
         if (!nota.autorizada) linha('Mensagem', nota.mensagem),
-        if (nota.autorizada && !nota.podeCancelar)
+        if (soTeste)
+          Text(
+            'Este cupom é só um teste. Emita o cupom fiscal verdadeiro.',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          )
+        else if (nota.autorizada && !nota.podeCancelar)
           Text(
             'O prazo de 30 minutos para cancelar já passou.',
             style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
@@ -403,7 +418,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
             onPressed: _ocupado ? null : () => _executar(() => NfceService.consultar(widget.pedidoId)),
             child: const Text('Atualizar situação'),
           ),
-        if (!_carregando && nota != null && nota.autorizada && nota.podeCancelar)
+        if (!_carregando && nota != null && nota.autorizada && nota.podeCancelar && !soTeste)
           OutlinedButton(onPressed: _ocupado ? null : _cancelar, child: const Text('Cancelar cupom')),
         if (webFileDownloadAvailable && !_carregando && nota != null && (nota.autorizada || nota.cancelada) && nota.xml != null)
           OutlinedButton.icon(
@@ -411,7 +426,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
             icon: const Icon(Icons.download_rounded),
             label: const Text('Baixar XML'),
           ),
-        if (!_carregando && nota != null && nota.autorizada && nota.danfe != null)
+        if (!_carregando && nota != null && nota.autorizada && nota.danfe != null && !soTeste)
           FilledButton.icon(
             onPressed: _ocupado ? null : _imprimir,
             icon: const Icon(Icons.print_rounded),
@@ -425,7 +440,7 @@ class _CupomFiscalDialogState extends State<_CupomFiscalDialog> {
             icon: _ocupado
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.receipt_rounded),
-            label: Text(nota == null ? 'Emitir cupom' : 'Emitir de novo'),
+            label: Text(nota == null || soTeste ? 'Emitir cupom' : 'Emitir de novo'),
           ),
       ],
     );

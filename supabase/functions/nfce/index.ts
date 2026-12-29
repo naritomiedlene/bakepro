@@ -50,11 +50,12 @@ const arred = (v: number) => Math.round(v * 100) / 100;
 
 type Config = { host: string; token: string; ambiente: string; cfop: string; csosn: string };
 
-async function configuracao(empresaId: number): Promise<Config> {
+/** [ambiente] = o da nota já emitida (H ou P); sem ele, o ligado na empresa. */
+async function configuracao(empresaId: number, ambiente?: unknown): Promise<Config> {
   const { data: f, error } = await db.from("empresafiscal").select("*").eq("empresaid", empresaId).maybeSingle();
   if (error) throw new Falha("Não foi possível ler a configuração fiscal da empresa.");
   if (!f || !f.ativo) throw new Falha("Cupom fiscal não está ligado para a empresa (Configurações > Cupom fiscal).");
-  const producao = `${f.ambiente ?? "H"}`.trim().toUpperCase() === "P";
+  const producao = `${ambiente ?? f.ambiente ?? "H"}`.trim().toUpperCase() === "P";
   const token = `${(producao ? f.tokenproducao : f.tokenhomologacao) ?? ""}`.trim();
   if (!token) {
     throw new Falha(`Token da Focus NFe de ${producao ? "produção" : "homologação"} não cadastrado (Configurações > Cupom fiscal).`);
@@ -353,7 +354,9 @@ async function acaoEmitir(b: any, usuarioId: number | null) {
   const cfg = await configuracao(Number(p.empresaid));
 
   const anterior = await ultimaNota(p.pedidoid);
-  if (anterior && ["autorizado", "processando_autorizacao"].includes(`${anterior.status}`)) {
+  // Cupom de teste (homologação) não vale na SEFAZ: não impede o verdadeiro.
+  const soTeste = `${anterior?.ambiente ?? ""}`.trim() === "H" && cfg.ambiente === "P";
+  if (anterior && !soTeste && ["autorizado", "processando_autorizacao"].includes(`${anterior.status}`)) {
     throw new Falha("O pedido já tem cupom fiscal autorizado.");
   }
 
@@ -443,7 +446,7 @@ async function acaoConsultar(b: any) {
   const p = await carregarPedido(Number(b.pedidoId));
   const nota = await ultimaNota(p.pedidoid);
   if (!nota) return { ok: true, nota: null };
-  const cfg = await configuracao(Number(p.empresaid));
+  const cfg = await configuracao(Number(p.empresaid), nota.ambiente);
   const { http, json } = await focus(cfg, "GET", `/nfce/${encodeURIComponent(nota.referencia)}`);
   if (http === 404) {
     // A nota não chegou à Focus (ex.: queda de conexão): libera nova emissão.
@@ -467,7 +470,7 @@ async function acaoCancelar(b: any) {
   if (justificativa.length < 15 || justificativa.length > 255) {
     throw new Falha("A justificativa do cancelamento deve ter entre 15 e 255 caracteres.");
   }
-  const cfg = await configuracao(Number(p.empresaid));
+  const cfg = await configuracao(Number(p.empresaid), nota.ambiente);
   const { http, json } = await focus(cfg, "DELETE", `/nfce/${encodeURIComponent(nota.referencia)}`, { justificativa });
   if (`${json?.status}` !== "cancelado") throw new Falha(`Cancelamento recusado: ${mensagemErro(json, http)}`);
   const { data } = await db
@@ -508,7 +511,7 @@ async function acaoXml(b: any) {
   const destino = enderecoFocus(nota.caminhoxml, "XML");
   let resp = await fetch(destino.href);
   if (resp.status === 401 || resp.status === 403) {
-    const cfg = await configuracao(Number(p.empresaid));
+    const cfg = await configuracao(Number(p.empresaid), nota.ambiente);
     resp = await fetch(destino.href, { headers: { "Authorization": `Basic ${btoa(`${cfg.token}:`)}` } });
   }
   if (!resp.ok) throw new Falha(`Não foi possível baixar o XML da Focus NFe (HTTP ${resp.status}).`);

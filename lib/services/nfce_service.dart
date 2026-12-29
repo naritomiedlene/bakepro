@@ -47,6 +47,10 @@ class NotaFiscal {
   bool get processando => status == 'processando_autorizacao';
   bool get comErro => !autorizada && !cancelada && !processando;
   bool get homologacao => (row['ambiente'] ?? '').toString() == 'H';
+
+  /// Vale (ou pode passar a valer) na SEFAZ: trava as mudanças no pedido. O
+  /// cupom de teste (homologação) não trava.
+  bool get travaPedido => !homologacao && (autorizada || processando);
   String? get numero => row['numero']?.toString();
   String? get serie => row['serie']?.toString();
   String? get chave => row['chave']?.toString();
