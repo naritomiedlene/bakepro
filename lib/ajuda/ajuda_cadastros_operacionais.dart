@@ -21,6 +21,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     duvidas: [
       AjudaTopico('O que é "Custo a revisar"?', 'Uma compra mudou o último custo ou o custo médio. Abra o item e escolha o custo que deve valer nas receitas. Há um filtro para ver só esses itens.'),
       AjudaTopico('O item não aparece na receita ou no kit', 'Confira o Tipo de Item. Cada tela mostra só o tipo que ela usa.'),
+      AjudaTopico('Como transformar uma receita em item?', 'Na lista de receitas, marque "Virou item" no card e clique no ícone + ao lado do selo. O item fica ligado à receita e pode entrar em outras receitas.'),
       AjudaTopico('Mudei o custo. Preciso refazer as receitas?', 'Não. O novo custo vai sozinho para as receitas e para os produtos que usam o item.'),
       AjudaTopico('Não consigo excluir', 'O item está em uma receita, um kit, uma compra ou outro cadastro.'),
     ],
@@ -55,7 +56,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     ],
     campos: [
       AjudaTopico('Qtd receita', 'O rendimento final, na unidade escolhida. Pese ou conte depois de pronto: o custo por unidade é o custo total dividido por este número.'),
-      AjudaTopico('Virou item', 'Marque quando uma receita é usada dentro de outra (ex.: um brigadeiro que recheia o bolo). O sistema cria ou liga um item, e o custo dele acompanha a receita.'),
+      AjudaTopico('Virou item', 'Marque quando uma receita é usada dentro de outra (ex.: um brigadeiro que recheia o bolo). Depois clique no ícone + ao lado do selo para criar o item ou ligar a um já cadastrado. O custo dele acompanha a receita.'),
     ],
     duvidas: [
       AjudaTopico('Quero fazer uma variação da receita', 'Use o botão de copiar no card. A nova receita já vem com os ingredientes e materiais.'),

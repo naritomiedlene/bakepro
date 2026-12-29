@@ -152,15 +152,25 @@ class _CentralAjudaPageState extends State<CentralAjudaPage> {
 
   List<Widget> _resultados(ThemeData theme, ColorScheme cs, AjudaBusca busca, List<(String, List<_Entrada>)> secoes) {
     final achados = <(_Entrada, AjudaAchado)>[];
-    for (final (_, entradas) in secoes) {
-      for (final e in entradas) {
-        final a = busca.em(e.nome, e.ajuda);
-        if (a != null) achados.add((e, a));
+    // Nada com todas as palavras: aceita faltar uma, depois duas...
+    var faltando = 0;
+    for (; faltando <= busca.maxFaltando; faltando++) {
+      for (final (_, entradas) in secoes) {
+        for (final e in entradas) {
+          final a = busca.em(e.nome, e.ajuda, faltando: faltando);
+          if (a != null) achados.add((e, a));
+        }
       }
+      if (achados.isNotEmpty) break;
     }
     final ordem = achados.indexed.toList()..sort((a, b) => a.$2.$2.pontos != b.$2.$2.pontos ? b.$2.$2.pontos - a.$2.$2.pontos : a.$1 - b.$1);
     if (ordem.isEmpty) return [_aviso(theme, cs, 'Nada encontrado. Tente com menos palavras ou com o nome da tela.')];
     return [
+      if (faltando > 0)
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: _aviso(theme, cs, 'Nada com todas as palavras. Veja os resultados mais próximos:'),
+        ),
       for (final (_, (e, a)) in ordem)
         _AjudaCard(
           entrada: e,
