@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/components/count_badge.dart';
@@ -1044,6 +1045,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                 IconButton(onPressed: () => context.canPop() ? context.pop() : context.go(context.read<AppSessionController>().rotaDoMenu('pedido')), icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar para o menu'),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(child: Text('Pedidos', style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall))),
+                const AjudaBotao('pedido'),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),

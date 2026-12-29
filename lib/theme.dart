@@ -179,6 +179,14 @@ class AppDropdownStyle {
       Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface);
 }
 
+/// Borda do painel de ajuda (botão "?"): verde-água, a cor de apoio do tema,
+/// para o painel se separar da tela sem se confundir com o salmão e o laranja.
+class AppAjudaBorda {
+  static const double width = 2;
+
+  static BorderSide lado(BuildContext context) => BorderSide(color: Theme.of(context).colorScheme.tertiary, width: width);
+}
+
 /// Destaque em laranja (tom do logo) para o que identifica a tela e o registro:
 /// - título da tela (ex.: "Item", "Fornecedor");
 /// - nome do registro nas listas (ex.: "Adesivo (Unid)").

@@ -41,7 +41,10 @@ Future<void> showAjuda(BuildContext context, AjudaTela ajuda, {Object? destaque,
       useSafeArea: true,
       backgroundColor: cs.surface,
       clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+        side: AppAjudaBorda.lado(context),
+      ),
       builder: (_) => FractionallySizedBox(heightFactor: 0.92, child: painel),
     );
   }
@@ -53,10 +56,20 @@ Future<void> showAjuda(BuildContext context, AjudaTela ajuda, {Object? destaque,
     transitionDuration: const Duration(milliseconds: 200),
     pageBuilder: (_, __, ___) => Align(
       alignment: Alignment.centerRight,
-      child: SizedBox(
-        width: 420,
-        height: double.infinity,
-        child: Material(color: cs.surface, elevation: 8, child: SafeArea(child: painel)),
+      // Solto da beirada, para a borda aparecer nos quatro lados.
+      child: Padding(
+        padding: AppSpacing.paddingSm,
+        child: SizedBox(
+          width: 420,
+          height: double.infinity,
+          child: Material(
+            color: cs.surface,
+            elevation: 8,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xl), side: AppAjudaBorda.lado(context)),
+            child: SafeArea(child: painel),
+          ),
+        ),
       ),
     ),
     transitionBuilder: (_, animacao, __, child) => SlideTransition(

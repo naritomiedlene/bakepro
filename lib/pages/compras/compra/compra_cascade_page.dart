@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/nav.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/registro_destaque.dart';
@@ -546,7 +547,16 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(data.isEmpty ? 'Compra' : data, style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)?.copyWith(fontWeight: FontWeight.w800)),
+                      // Celular: a data diminui para caber em uma linha ao lado dos botões.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          data.isEmpty ? 'Compra' : data,
+                          maxLines: 1,
+                          style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.headlineSmall)?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
                       if (fornecedorNome.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(fornecedorNome, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.25), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -560,6 +570,7 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
                 botao(Icons.picture_as_pdf_rounded, 'PDF', _loading || _compra == null ? null : _abrirPdf),
                 const SizedBox(width: AppSpacing.sm),
                 botao(Icons.refresh_rounded, 'Atualizar', _loading ? null : _load),
+                const AjudaBotao('compra'),
               ],
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -1100,6 +1111,7 @@ class _CompraItemFormSheetState extends State<CompraItemFormSheet> {
               Row(
                 children: [
                   Expanded(child: Text(_isEdit ? 'Editar produto da compra' : 'Lançar produto na compra', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+                  const AjudaBotao('compraitem'),
                   IconButton(onPressed: _saving ? null : () => context.pop(), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
                 ],
               ),

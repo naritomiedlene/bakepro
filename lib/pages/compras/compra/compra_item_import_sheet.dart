@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/pages/compras/compra/compra_nota_foto.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
@@ -616,6 +617,7 @@ class _CompraItemImportSheetState extends State<CompraItemImportSheet> {
                       ],
                     ),
                   ),
+                  const AjudaBotao('compraitem'),
                   IconButton(onPressed: _loading ? null : () => context.pop(), icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant), tooltip: 'Fechar'),
                 ],
               ),

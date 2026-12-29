@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/info_pill.dart';
@@ -2532,7 +2533,9 @@ class _PedidoPageState extends State<PedidoPage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final titulo = _isNovo ? 'Novo pedido' : 'Pedido nº $_pedidoId';
+    // Celular: título curto, para caber ao lado dos ícones.
+    final estreito = MediaQuery.sizeOf(context).width < 600;
+    final titulo = _isNovo ? 'Novo pedido' : (estreito ? 'Nº $_pedidoId' : 'Pedido nº $_pedidoId');
 
     return SafeArea(
       child: Padding(
@@ -2545,11 +2548,14 @@ class _PedidoPageState extends State<PedidoPage> {
                 IconButton(onPressed: _voltar, icon: Icon(Icons.arrow_back_rounded, color: cs.onSurface), tooltip: 'Voltar'),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: Text(
-                    titulo,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      titulo,
+                      maxLines: 1,
+                      style: AppDestaque.tituloTela(context, Theme.of(context).textTheme.titleLarge)?.copyWith(fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
                 // Comanda de embalagem: só do pedido salvo e sem alterações pendentes.
@@ -2570,6 +2576,7 @@ class _PedidoPageState extends State<PedidoPage> {
                     tooltip: _alterado ? 'Salve o pedido para emitir o cupom fiscal' : 'Cupom fiscal',
                     onPressed: _alterado || _salvando ? null : () => abrirCupomFiscalPedido(context, _pedidoId!),
                   ),
+                const AjudaBotao('pedido_tela'),
               ],
             ),
             const SizedBox(height: AppSpacing.md),

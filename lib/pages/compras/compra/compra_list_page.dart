@@ -1,3 +1,4 @@
+import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
@@ -282,12 +283,12 @@ class _CompraListPageState extends State<CompraListPage> with RegistroDestaqueMi
               );
               // Tela larga: título e os três botões na mesma linha.
               if (constraints.maxWidth >= 760) {
-                return Row(children: [...titulo, Expanded(child: textoTitulo), acoes]);
+                return Row(children: [...titulo, Expanded(child: textoTitulo), acoes, const AjudaBotao('compra')]);
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(children: [...titulo, Expanded(child: textoTitulo)]),
+                  Row(children: [...titulo, Expanded(child: textoTitulo), const AjudaBotao('compra')]),
                   const SizedBox(height: AppSpacing.sm),
                   Align(alignment: Alignment.centerRight, child: acoes),
                 ],
