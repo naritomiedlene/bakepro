@@ -181,6 +181,10 @@ class _AjudaPainelState extends State<_AjudaPainel> {
                         )),
                       ),
                   ],
+                  if (ajuda.casos.isNotEmpty) ...[
+                    secao(ajuda.tituloCasos),
+                    for (final c in ajuda.casos) topico(c),
+                  ],
                   if (ajuda.campos.isNotEmpty) ...[
                     secao('Entenda os campos'),
                     for (final c in ajuda.campos) topico(c),

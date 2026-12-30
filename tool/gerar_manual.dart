@@ -122,6 +122,7 @@ const _capitulos = <(String, String, List<_Secao>)>[
     'O que você tem, onde está guardado e quando vence.',
     [
       _Secao('localestoque', 'Cadastros > Local de Estoque'),
+      _Secao('producao', 'Operacional > Produção'),
       _Secao('estoque_producao', 'Operacional > Estoque de Produção'),
       _Secao('estoque_produtos', 'Operacional > Estoque de Produtos'),
     ]
@@ -425,11 +426,13 @@ List<pw.Widget> _secao(String chave, AjudaTela a, {String? onde, bool admin = fa
       ];
 
   final passos = grupo('Passo a passo', [for (final (i, p) in a.passos.indexed) passo(i, p)]);
+  final casos = grupo(a.tituloCasos, [for (final t in a.casos) topico(t)]);
   final campos = grupo(rotuloCampos, [for (final t in a.campos) topico(t)]);
   final duvidas = grupo(chave == 'relatorios' ? 'Escolha pela pergunta' : 'Dúvidas comuns', [for (final t in a.duvidas) topico(t)]);
   final blocos = [
     ...passos,
     if (_outraImagem[chave] case (final nome, final legenda, final largura)) pw.Inseparable(child: _imagem(nome, legenda: legenda, largura: largura)),
+    ...casos,
     ...campos,
     ...duvidas,
   ];

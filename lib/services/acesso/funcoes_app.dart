@@ -83,6 +83,7 @@ class FuncoesApp {
       FuncaoApp('compra', 'Compras', '/compras', Icons.shopping_cart_outlined),
       FuncaoApp('vendas', 'Vendas', '/vendas', Icons.point_of_sale_outlined),
       FuncaoApp('pcp', 'PCP', '/pcp', Icons.factory_outlined),
+      FuncaoApp('producao', 'Produção', '/producao', Icons.blender_outlined),
       FuncaoApp('estoque_producao', 'Estoque de Produção', '/estoque-producao', Icons.precision_manufacturing_outlined),
       FuncaoApp('estoque_produtos', 'Estoque de Produtos', '/estoque-produtos', Icons.inventory_outlined),
       FuncaoApp('lista_itens', 'Itens', '/listas/itens', Icons.inventory_2_outlined,
@@ -138,7 +139,7 @@ class FuncoesApp {
         return {_chavePorRota['/listas/${s[1]}'] ?? s[1]};
       case 'relatorios':
         return s.length == 1 ? null : {_chavePorRota['/relatorios/${s[1]}'] ?? s[1]};
-      case 'compras' || 'pedidos' || 'encomendas' || 'pcp' || 'vendas' || 'estoque-producao' || 'estoque-produtos':
+      case 'compras' || 'pedidos' || 'encomendas' || 'pcp' || 'vendas' || 'producao' || 'estoque-producao' || 'estoque-produtos':
         return {_chavePorRota['/${s.first}']!};
       default:
         return null;

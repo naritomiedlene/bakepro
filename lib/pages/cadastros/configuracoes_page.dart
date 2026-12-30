@@ -769,8 +769,8 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                 ConfiguracaoService.estoqueItensControlado,
                 'Estoque de itens',
                 movimentados: 'ingredientes e materiais',
-                semControle: 'Compras não entram no estoque, e receitas podem ser produzidas mesmo sem saldo.',
-                comControle: 'Compras concluídas entram no estoque. Produzir uma receita sem estoque suficiente dos ingredientes e materiais é barrado.',
+                semControle: 'Compras não entram no estoque. A Produção baixa o que tiver saldo e não barra se faltar.',
+                comControle: 'Compras concluídas entram no estoque. Produzir sem estoque suficiente dos ingredientes, materiais e bases é barrado.',
               ),
               _opcaoEstoque(
                 ConfiguracaoService.estoqueProdutosControlado,
@@ -782,7 +782,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.sm),
                 child: AvisoEncomenda(
-                  'Deixe SEM CONTROLE por enquanto: a saída automática ao produzir e ao embalar ainda não está no sistema. '
+                  'Deixe SEM CONTROLE por enquanto: a saída automática ao embalar pedidos ainda não está no sistema. '
                   'Quando estiver, ligue no mesmo dia da contagem inicial.',
                 ),
               ),

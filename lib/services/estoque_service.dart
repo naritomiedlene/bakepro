@@ -57,6 +57,7 @@ String formatarQuantidade(num v) {
 class EstoqueLinha {
   EstoqueLinha.deRow(Map<String, dynamic> r, Map<String, dynamic>? saldos)
       : id = _int(r['estoqueid']),
+        itemId = (r['itemid'] as num?)?.toInt(),
         ehProduto = r['produtoid'] != null,
         ehBase = (r['item'] as Map?)?['receitaid'] != null,
         ativo = (r['produto'] as Map?)?['status'] != 'I',
@@ -92,6 +93,9 @@ class EstoqueLinha {
   }
 
   final int id;
+
+  /// null = produto.
+  final int? itemId;
   final bool ehProduto;
 
   /// Item feito aqui (receita que virou item).

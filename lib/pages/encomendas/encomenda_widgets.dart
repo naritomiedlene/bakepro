@@ -14,6 +14,10 @@ String dataComSemana(DateTime d) =>
 Color corAviso(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? AppStatusColors.materiaisActionDark : AppStatusColors.materiaisActionLight;
 
+/// Cor do lembrete que não impede nada (verde).
+Color corLembrete(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? AppStatusColors.sellingPriceDefinedDark : AppStatusColors.sellingPriceDefinedLight;
+
 /// Cor do que está atrasado.
 Color corAtraso(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? AppStatusColors.receberAtrasadoDark : AppStatusColors.receberAtrasadoLight;

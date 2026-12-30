@@ -9,6 +9,35 @@ const _empresa = 1;
 double _r(num v, [int casas = 2]) => double.parse(v.toStringAsFixed(casas));
 
 /// [menus]: (chave, nome, [(chave, nome, grupo, liberada)]), lidos do app.
+/// O que 1 unidade da base ou do produto usa, como a função `app_producao_receita`
+/// do banco: estoqueid -> quantidade.
+Map<int, num> receitaDeProducao(Banco b, int estoqueId) {
+  Linha um(String t, String c, Object? v) => b[t]!.firstWhere((l) => l[c] == v);
+  final r = <int, num>{};
+  void usa(int itemId, num q) => r.update(um('estoque', 'itemid', itemId)['estoqueid'] as int, (v) => v + q, ifAbsent: () => q);
+  void abrir(int receitaId, num q) {
+    final rende = um('receita', 'receitaid', receitaId)['qtdreceita'] as num;
+    for (final (t, c) in const [('ingrediente', 'quantidadegrama'), ('material', 'quantidade')]) {
+      for (final l in b[t]!.where((l) => l['receitaid'] == receitaId)) {
+        usa(l['itemid'] as int, q * (l[c] as num) / rende);
+      }
+    }
+  }
+
+  final e = um('estoque', 'estoqueid', estoqueId);
+  if (e['itemid'] != null) {
+    abrir(um('item', 'itemid', e['itemid'])['receitaid'] as int, 1);
+  } else {
+    final p = um('produto', 'produtoid', e['produtoid']);
+    for (final x in b['produtoreceita']!.where((x) => x['produtoid'] == p['produtoid'])) {
+      final q = (x['quantidadereceita'] as num) / (p['qtdproduzida'] as num);
+      final base = b['item']!.where((i) => i['receitaid'] == x['receitaid']).firstOrNull;
+      base == null ? abrir(x['receitaid'] as int, q) : usa(base['itemid'] as int, q);
+    }
+  }
+  return r;
+}
+
 Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, String?, bool)>)> menus) {
   final b = <String, List<Linha>>{};
   int add(String tabela, Linha linha) {
@@ -67,7 +96,7 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
       add('perfil', {'empresaid': _empresa, 'nome': nome, 'tipo': tipo, 'status': 'A'}),
   ];
   const atendimento = {'cliente', 'pedido', 'encomenda', 'kit', 'rel_doces_vendidos', 'tipoendereco'};
-  const producao = {'estoque_producao', 'estoque_produtos', 'item', 'receita', 'lista_itens', 'compra', 'rel_composicao_kits', 'fornecedor', 'marca'};
+  const producao = {'producao', 'estoque_producao', 'estoque_produtos', 'item', 'receita', 'lista_itens', 'compra', 'rel_composicao_kits', 'fornecedor', 'marca'};
   for (final (i, (chave, nome, funcoes)) in menus.indexed) {
     final menuId = add('menu', {'chave': chave, 'nome': nome, 'ordem': i + 1});
     for (final (j, (fc, fn, grupo, liberada)) in funcoes.indexed) {
@@ -582,11 +611,27 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
   };
   // Entradas e saídas: (tipo, quantidade, dias atrás, motivo). Validade em dias a partir de hoje.
   void lote(int estoque, String local, int? validade, num custo, List<(String, num, int, String?)> movs, {int? feito, int? compraItem}) {
+    // Lote que nasceu de uma produção.
+    final feitos = movs.first.$1 == 'P' ? movs.first : null;
+    final producao = feitos == null
+        ? null
+        : add('producao', {
+            'empresaid': _empresa,
+            'estoqueid': estoque,
+            'producaopaiid': null,
+            'dataproducao': data(feitos.$3),
+            'quantidadeprevista': feitos.$2 == 56 ? 60 : feitos.$2,
+            'quantidadeproduzida': feitos.$2,
+            'status': 'F',
+            'observacao': feitos.$2 == 56 ? 'Quatro amassaram ao enrolar' : null,
+            'usuarioid': 3,
+            'datacriacao': dia(feitos.$3, 11, 20),
+          });
     final id = add('estoquelote', {
       'empresaid': _empresa,
       'estoqueid': estoque,
       'compraitemid': compraItem,
-      'producaoid': null,
+      'producaoid': producao,
       'localestoqueid': locais[local],
       'datafabricacao': feito == null ? null : data(feito),
       'datavalidade': validade == null ? null : data(-validade),
@@ -606,6 +651,7 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
         'motivo': motivo,
         'observacao': tipo == 'A' ? 'Contagem' : null,
         'pedidoid': null,
+        'producaoid': tipo == 'P' ? producao : null,
         'usuarioid': 3,
         'datamov': dia(atras, 9 + id % 8, (id * 11) % 60),
       });
@@ -623,11 +669,11 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
     'Farinha de trigo': [('Prateleira', 60, [('I', 6200, 12, null)])],
     'Caixa para 4 doces': [('Prateleira', null, [('I', 90, 12, null)])],
     'Forminha nº 4': [('Prateleira', null, [('I', 640, 12, null)])],
-    'Ganache meio amarga': [('Geladeira', 2, [('I', 450, 2, null)]), ('Freezer 1', 40, [('I', 700, 12, null), ('D', -150, 6, 'S')])],
+    'Ganache meio amarga': [('Geladeira', 2, [('P', 450, 2, null)]), ('Freezer 1', 40, [('I', 700, 12, null), ('D', -150, 6, 'S')])],
   };
   const lotesProdutos = <String, List<(String, int?, List<(String, num, int, String?)>)>>{
-    'Brigadeiro tradicional': [('Geladeira', 3, [('I', 80, 2, null)]), ('Freezer 2', 55, [('I', 150, 9, null)])],
-    'Beijinho': [('Geladeira', 5, [('I', 60, 2, null), ('D', -4, 1, 'Q')])],
+    'Brigadeiro tradicional': [('Geladeira', 3, [('P', 80, 2, null)]), ('Freezer 2', 55, [('P', 150, 9, null)])],
+    'Beijinho': [('Geladeira', 5, [('P', 56, 1, null), ('D', -4, 1, 'Q')])],
     'Brownie com ganache': [('Freezer 2', 38, [('I', 32, 9, null)])],
   };
   const minimos = {'Leite condensado': 5000, 'Creme de leite': 2000, 'Coco ralado': 1000, 'Caixa para 4 doces': 100, 'Ovos': 1500, 'Brigadeiro tradicional': 60, 'Beijinho': 60, 'Brownie tradicional': 20};
@@ -679,6 +725,48 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
   for (final p in b['produto']!.where((p) => p['tipo'] == 'F')) {
     estoque(p['nome'] as String, produto: p['produtoid'] as int, validade: true, conservacao: 'G', custo: 0.85);
   }
+
+  // O que essas produções usaram sai do primeiro lote que tiver saldo.
+  for (final p in [...b['producao']!]) {
+    for (final u in receitaDeProducao(b, p['estoqueid'] as int).entries) {
+      final q = _r(u.value * (p['quantidadeprevista'] as num), 4);
+      final l = b['estoquelote']!.where((l) => l['estoqueid'] == u.key && (l['saldo'] as num) >= q && '${l['datavalidade'] ?? '9999'}'.compareTo(data(0)) >= 0).firstOrNull;
+      if (l == null) continue;
+      l['saldo'] = _r((l['saldo'] as num) - q, 4);
+      add('estoquemov', {
+        'empresaid': _empresa,
+        'estoqueloteid': l['estoqueloteid'],
+        'tipo': 'U',
+        'quantidade': -q,
+        'saldolote': l['saldo'],
+        'custounitario': l['custounitario'],
+        'motivo': null,
+        'observacao': null,
+        'pedidoid': null,
+        'producaoid': p['producaoid'],
+        'usuarioid': 3,
+        'datamov': p['datacriacao'],
+      });
+      final s = b['estoquesaldo']!.firstWhere((s) => s['estoqueid'] == u.key);
+      for (final c in const ['saldo', 'disponivel']) {
+        s[c] = _r((s[c] as num) - q, 4);
+      }
+    }
+  }
+
+  // Registrada, ainda não produzida: não mexe no estoque.
+  add('producao', {
+    'empresaid': _empresa,
+    'estoqueid': b['estoque']!.firstWhere((e) => e['produtoid'] == b['produto']!.firstWhere((p) => p['nome'] == 'Brownie com ganache')['produtoid'])['estoqueid'],
+    'producaopaiid': null,
+    'dataproducao': data(0),
+    'quantidadeprevista': 40,
+    'quantidadeproduzida': 0,
+    'status': 'R',
+    'observacao': null,
+    'usuarioid': 3,
+    'datacriacao': dia(0, 8, 10),
+  });
 
   // Preferências ------------------------------------------------------------------------------
   for (final (c, v) in const [('pedido.frete_margem_pct', '10'), ('pedido.receber_atraso_dias', '7'), ('item.custo_medio_dias', '90'), ('entrega.origem_lat', '-23.5505000'), ('entrega.origem_lon', '-46.6333000')]) {

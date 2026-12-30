@@ -81,6 +81,7 @@ const _telas = <_Tela>[
   _Tela('compra', '/compras', altura: 670),
   _Tela('compraitem', '/compras/compra/4', altura: 800),
   _Tela('localestoque', '/cadastros-operacional/localestoque', altura: 560),
+  _Tela('producao', '/producao', altura: 700),
   _Tela('estoque_producao', '/estoque-producao', altura: 760),
   _Tela('estoque_produtos', '/estoque-produtos', altura: 700),
   _Tela('relatorios', '/relatorios', altura: 640),

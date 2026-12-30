@@ -88,6 +88,10 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.lotes({required VoidCallback? onPressed, String tooltip = 'Ver lotes'})
       : this._(_ActionKind.visualizar, icon: Icons.layers_rounded, tooltip: tooltip, onPressed: onPressed);
 
+  /// Carrinho: o que falta comprar para a produção.
+  const AppActionIconButton.itensFaltantes({required VoidCallback? onPressed, String tooltip = 'Itens faltantes'})
+      : this._(_ActionKind.atualizar, icon: Icons.shopping_cart_outlined, tooltip: tooltip, onPressed: onPressed);
+
   /// Estoque: lança uma perda.
   const AppActionIconButton.perda({required VoidCallback? onPressed, String tooltip = 'Lançar perda'})
       : this._(_ActionKind.cancelar, icon: Icons.trending_down_rounded, tooltip: tooltip, onPressed: onPressed);

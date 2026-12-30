@@ -91,7 +91,7 @@ class AjudaBusca {
       trechos.add((pontos, t));
     }
 
-    for (final t in [...ajuda.duvidas, ...ajuda.campos]) {
+    for (final t in [...ajuda.casos, ...ajuda.duvidas, ...ajuda.campos]) {
       conferir(AjudaTrecho(t, t.titulo, t.texto));
     }
     for (final (i, p) in ajuda.passos.indexed) {

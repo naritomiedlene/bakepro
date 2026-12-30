@@ -97,6 +97,17 @@ Base de lote do freezer que sobra é sugerida como perda ("sobra descongelada").
 
 Receita que **não** virou item não tem saldo: o app baixa direto os ingredientes dela. Se faltar uma base, o app oferece **produzi-la junto**: num só registro, baixa os ingredientes, entra a casca, sai a casca usada e entra o bombom.
 
+Como ficou:
+- **Status** (`producao.status`): R Registrada, F Produzida, C Cancelada. `app_producao_registrar` só guarda o que vai ser feito: não mexe no estoque, não barra por falta e aceita data futura.
+- **Itens faltantes** (`ProducaoService.faltas`): ao registrar, o app compara a receita com o saldo dentro da validade, avisa e lista necessário, no estoque, a comprar e pacotes (`embalagemcompra` ativas, arredondado para cima, um por tamanho). Base que falta é aberta nos ingredientes. Lotes vencidos com saldo aparecem no item, sem contar como estoque. Não desconta outras produções registradas. Reabre pelo carrinho da registrada. Baixa ou imprime em PDF (`ProducaoFaltasPdf`).
+- Ao marcar como produzida, o app calcula o plano (lotes, faltas, bases feitas junto) e a função `app_producao_produzir` confere com a receita e grava tudo, ou nada.
+- **Custo do lote feito:** custo dos lotes usados dividido pelo que rendeu. O que não tinha saldo entra pelo custo de hoje.
+- **SEM CONTROLE:** baixa o que tem saldo e não barra o resto. **COM CONTROLE** ("Estoque de itens"): faltou, barra; "Contar agora" abre a contagem do item ali mesmo.
+- Lote vencido nunca é escolhido sozinho.
+- **Voltar para Registrada** (`app_producao_voltar`, só administrador, conferido também no banco): estorna tudo e cancela as bases feitas junto (`producao.producaopaiid`), que podem não ser refeitas. Se parte do que foi feito já saiu, não volta.
+- **Cancelar:** só a registrada. A produzida precisa voltar antes.
+- **Filtro da lista:** por status, abrindo em Registrada com todas as datas. Cada status guarda o seu período (`dataproducao`); as produzidas começam nos últimos 30 dias, as demais com todas as datas.
+
 ### 7. Histórico
 Por item, período, tipo e usuário, com total das perdas em R$.
 
@@ -129,7 +140,7 @@ Saldo nunca fica negativo; o saldo é sempre a soma do histórico; o mesmo estor
 
 ## Etapas
 1. **Tabelas, locais, telas de estoque, contagem, perda e entrada pelas compras.**
-2. **Produção.**
+2. **Produção.** SQL em `sql/estoque_producao.sql`.
 3. **Pedidos e encomendas:** reserva e baixa ao embalar.
 
 O controle só deve ser **ligado depois da etapa 3**, com a contagem inicial no mesmo dia. Antes disso haveria entradas sem as saídas, e o saldo ficaria errado. Até lá, tudo funciona como hoje.

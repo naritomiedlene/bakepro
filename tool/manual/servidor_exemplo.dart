@@ -148,6 +148,10 @@ class ServidorExemplo {
 
   Future<void> _consulta(HttpRequest r) async {
     final tabela = r.uri.pathSegments[2];
+    if (tabela == 'rpc' && r.uri.pathSegments.last == 'app_producao_receita') {
+      final e = (jsonDecode(await utf8.decodeStream(r)) as Map)['p_estoqueid'] as int;
+      return _json(r, [for (final u in receitaDeProducao(_banco, e).entries) {'estoqueid': u.key, 'quantidade': u.value}]);
+    }
     if (r.method != 'GET' && r.method != 'HEAD') {
       // Gravações são aceitas e ignoradas.
       final corpo = await utf8.decodeStream(r);

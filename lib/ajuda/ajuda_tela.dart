@@ -15,7 +15,7 @@ class AjudaTopico {
 
 /// Texto de ajuda de uma tela, aberto pelo botão "?" (`AjudaBotao`).
 class AjudaTela {
-  const AjudaTela({required this.titulo, required this.resumo, this.passos = const [], this.campos = const [], this.duvidas = const []});
+  const AjudaTela({required this.titulo, required this.resumo, this.passos = const [], this.tituloCasos = '', this.casos = const [], this.campos = const [], this.duvidas = const []});
 
   final String titulo;
 
@@ -24,6 +24,10 @@ class AjudaTela {
 
   /// Passo a passo, na ordem.
   final List<String> passos;
+
+  /// Uma regra que gera muita dúvida, explicada caso a caso logo depois dos passos.
+  final String tituloCasos;
+  final List<AjudaTopico> casos;
 
   /// Só os campos que geram dúvida.
   final List<AjudaTopico> campos;

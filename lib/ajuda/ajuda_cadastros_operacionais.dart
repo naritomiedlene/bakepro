@@ -241,7 +241,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     campos: [
       AjudaTopico('Cadastro de Fornecedor', 'Escolhe se CNPJ e Razão social aparecem e são obrigatórios.'),
       AjudaTopico('Custo dos itens', 'Quantos dias de compras entram no custo médio.'),
-      AjudaTopico('Controle de estoque', 'Com controle, as compras concluídas entram no estoque, e a falta de saldo vai impedir produzir e embalar. Deixe sem controle até essas saídas automáticas entrarem no sistema. Aqui você também define quantos dias antes avisar que um lote vai vencer. Voltar para "Sem controle" pede o email e a senha de um administrador.'),
+      AjudaTopico('Controle de estoque', 'Com controle, as compras concluídas entram no estoque, e a falta de saldo impede produzir (e vai impedir embalar). Deixe sem controle até a saída automática ao embalar entrar no sistema. Aqui você também define quantos dias antes avisar que um lote vai vencer. Voltar para "Sem controle" pede o email e a senha de um administrador.'),
       AjudaTopico('Pedidos', 'O papel das impressões, o prazo para um pedido não pago ficar em vermelho e a margem somada ao frete cotado.'),
       AjudaTopico('Encomendas', 'Quantas encomendas aceitas cabem em um dia. Um dia diferente é ajustado na agenda de Encomendas.'),
       AjudaTopico('Área de entrega', 'As cidades atendidas e o raio máximo. Sem cidade cadastrada, a entrega é aceita em qualquer uma. O raio só vale depois de localizar a confeitaria.'),
