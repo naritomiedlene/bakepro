@@ -56,7 +56,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     ],
     campos: [
       AjudaTopico('Qtd receita', 'O rendimento final, na unidade escolhida. Pese ou conte depois de pronto: o custo por unidade é o custo total dividido por este número.'),
-      AjudaTopico('Controlar estoque', 'Ligue quando o que a receita faz fica guardado para usar depois, como coques e ganaches congelados, ou entra em outra receita, como o brigadeiro que recheia o bolo. O app cria um item com o nome, a unidade e o custo da receita, ou liga a um já cadastrado. O custo dele acompanha a receita.'),
+      AjudaTopico('Controlar estoque', 'Ligue quando o que a receita faz fica guardado para usar depois, como coques e ganaches congelados, ou entra em outra receita, como o brigadeiro que recheia o bolo. O app cria um item com o nome, a unidade e o custo da receita, ou liga a um já cadastrado. "Ligar a um item existente" só aparece quando há item "Produzido pela empresa" ainda sem receita. O custo dele acompanha a receita.'),
       AjudaTopico('O que muda no estoque', 'Exemplo: o macaron usa a receita do coque e a da ganache. Com o controle ligado nas duas, são três estoques separados: coque, ganache e macaron. Fazer coques tira os ingredientes e coloca os coques. Fazer macarons tira coques e ganache prontos, sem tirar os ingredientes de novo. Com o controle desligado, fazer macarons tira direto os ingredientes.'),
     ],
     duvidas: [

@@ -2313,10 +2313,13 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     // Item com o mesmo nome (sem diferenciar maiúsculas e acentos): ligar a ele
     // em vez de criar outro.
     Map<String, dynamic>? existente;
+    // Só oferece ligar a outro item quando há algum produzido aqui e ainda sem receita.
+    final bool haItemLivre;
     try {
-      final itens = await SupabaseConfig.client.from('item').select('itemid,nome,receitaid,unidade:unidadeid(unidade)').eq('empresaid', empresaId);
+      final itens = await SupabaseConfig.client.from('item').select('itemid,nome,origem,receitaid,unidade:unidadeid(unidade)').eq('empresaid', empresaId);
       final chave = semAcentoMinusculo(nome);
       existente = itens.where((r) => semAcentoMinusculo((r['nome'] ?? '').toString().trim()) == chave).firstOrNull;
+      haItemLivre = itens.any((r) => r['origem'] == 'P' && r['receitaid'] == null);
     } catch (e) {
       debugPrint('Controlar estoque: checagem de nome falhou: $e');
       return avisar('Não foi possível consultar os itens. Tente de novo.');
@@ -2360,7 +2363,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                         style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error),
                       ),
                     ],
-                  ] else ...[
+                  ] else if (haItemLivre) ...[
                     const SizedBox(height: AppSpacing.sm),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -2399,6 +2402,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         'tipoitemid': 1,
         'unidadeid': row['unidadeid'],
         'qtdecompradaitem': rendimento,
+        // Obrigatória e sem valor padrão no banco.
+        'dataatualizacao': DateTime.now().toIso8601String(),
         if (descricao.isNotEmpty) 'obs': descricao,
       });
       if (!mounted) return;
