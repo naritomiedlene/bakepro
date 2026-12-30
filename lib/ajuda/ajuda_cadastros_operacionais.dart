@@ -7,13 +7,13 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     resumo: 'Tudo o que você compra ou prepara para usar: ingredientes, materiais, embalagens e produtos para revenda. O custo do item é a base de todos os outros custos.',
     passos: [
       'Procure na lista antes: o item pode já existir com outro nome ou marca.',
-      'Clique em Novo, informe o nome, o tipo, a origem e a unidade de uso, e salve.',
-      'Se o item for comprado, a tela reabre para completar. Em "Embalagens de compra", adicione como você compra: marca, tamanho e preço.',
+      'Clique em Novo, informe o nome, o tipo e a unidade de uso, e salve.',
+      'A tela reabre para completar. Em "Embalagens de compra", adicione como você compra: marca, tamanho e preço.',
       'Confira o custo por unidade de uso. É ele que vai para as receitas.',
     ],
     campos: [
       AjudaTopico('Tipo de Item', 'Define onde o item aparece: nos ingredientes da receita, nos materiais, nas embalagens do kit, nas despesas variáveis ou nos produtos de revenda.'),
-      AjudaTopico('Origem', '"Comprado" tem embalagens de compra. "Produzido pela empresa" é o que você mesmo prepara, como um recheio.'),
+      AjudaTopico('Origem', 'Você não precisa informar. Item novo é "Comprado". O que você mesmo prepara, como um recheio, vira "Produzido pela empresa" quando você liga "Controlar estoque" na receita. O campo só aparece no item produzido que ficou sem receita: se passou a comprar pronto, mude para "Comprado".'),
       AjudaTopico('Unidade de uso', 'A unidade em que o item entra nas receitas. Exemplo: você compra farinha em kg, mas usa em g.'),
       AjudaTopico('Custos', 'O item guarda o último custo, o médio e o anterior. Você escolhe qual vai para as receitas.'),
       AjudaTopico('Apelidos', 'Outros nomes do mesmo item (ex.: "Leite Moça"). Ajudam na busca e evitam cadastro repetido.'),
@@ -62,6 +62,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     duvidas: [
       AjudaTopico('Quero fazer uma variação da receita', 'Use o botão de copiar no card. A nova receita já vem com os ingredientes e materiais.'),
       AjudaTopico('Não consigo marcar uma receita dentro de outra', 'Clique em "Controlar estoque" no card da que vai dentro e depois adicione o item dela nos ingredientes da outra. A receita precisa ter rendimento e custo.'),
+      AjudaTopico('O que acontece com o item quando desligo "Controlar estoque"?', 'Se ele nunca foi usado, é excluído. Se está em outra receita ou cadastro, ou já teve estoque, continua no cadastro com o último custo. A janela avisa antes de você confirmar.'),
       AjudaTopico('Não consigo desligar o controle de estoque', 'Ainda há saldo ou produção registrada do que a receita faz. Zere o saldo (use, lance a perda ou faça uma contagem) e conclua ou cancele a produção.'),
       AjudaTopico('Não consigo excluir', 'A receita está em um produto ou está ligada a um item. Se excluir uma receita livre, os ingredientes e materiais dela saem junto.'),
     ],

@@ -762,13 +762,26 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     return column == (comPerfil ? 'tipousuario' : 'perfilid');
   }
 
+  /// Item: a origem não é escolhida. Item novo é comprado (padrão do banco) e o
+  /// "Controlar estoque" da receita marca o produzido. Só aparece no produzido que
+  /// ficou sem receita, para poder voltar a "Comprado".
+  bool _itemOrigemOculta(String column) {
+    if (!_isItem || column != 'origem') return false;
+    final row = widget.initialRow;
+    final produzidoSemReceita =
+        row != null && row['receitaid'] == null && (row['origem'] ?? '').toString().trim().toUpperCase() == 'P';
+    return !produzidoSemReceita;
+  }
+
   bool _isHidden(String column) =>
       _usuarioColunaOculta(column) ||
+      _itemOrigemOculta(column) ||
       widget.hiddenColumns.contains(column) || _configHiddenColumns.contains(column) || _itemColunaDaEmbalagem(column);
 
   /// Item comprado: fornecedor, marca, tamanho, fator e preço ficam nas
   /// Embalagens de compra (uma por forma de comprar). O custo do cadastro vem
-  /// do preço da embalagem, calculado pelo banco. Item produzido (P) mantém os campos.
+  /// do preço da embalagem, calculado pelo banco. Item produzido (P) mantém
+  /// os campos, menos marca e fornecedor: o que é feito aqui não tem.
   static const Set<String> _itemColunasDaEmbalagem = {
     'marcaid',
     'fornecedorid',
@@ -785,6 +798,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 
   bool _itemColunaDaEmbalagem(String column) {
     if (!_isItem || !_itemColunasDaEmbalagem.contains(column)) return false;
+    if (column == 'marcaid' || column == 'fornecedorid') return true;
     final origem = (_ctrls['origem']?.text ?? 'C').trim().toUpperCase();
     return origem != 'P' && widget.initialRow?['receitaid'] == null;
   }
@@ -3651,6 +3665,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
       for (final f in widget.definition.fields) {
         if (_isHidden(f.column)) {
           // Hidden fields may still be enforced via [forcedValues].
+          if (!_isEdit && _itemOrigemOculta(f.column)) data[f.column] = 'C';
           continue;
         }
 

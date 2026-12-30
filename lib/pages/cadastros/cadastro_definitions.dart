@@ -696,6 +696,7 @@ class Cadastros {
         ),
         // Origem do item: comprado (C, padrão) ou produzido pela empresa (P).
         // Coluna `origem` char(1) not null default 'C'. Filtro na lista de itens.
+        // No formulário só aparece no item produzido sem receita (_itemOrigemOculta).
         CadastroField(
           column: 'origem',
           label: 'Origem',

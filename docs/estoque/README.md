@@ -95,7 +95,7 @@ Lote, quantidade e motivo. Mostra o custo (o de produção, gravado no lote). Em
 
 Base de lote do freezer que sobra é sugerida como perda ("sobra descongelada"). Base feita no dia continua no saldo.
 
-O botão **Controlar estoque** da lista de receitas cria (ou liga) o item da receita; não desliga com saldo ou com produção registrada. Receita que **não** controla estoque não tem saldo: o app baixa direto os ingredientes dela. Se faltar uma base, o app oferece **produzi-la junto**: num só registro, baixa os ingredientes, entra a casca, sai a casca usada e entra o bombom.
+O botão **Controlar estoque** da lista de receitas cria (ou liga) o item da receita; não desliga com saldo ou com produção registrada. Ao desligar, o item que nunca foi usado (nem em receita, nem no estoque) é excluído; os outros continuam no cadastro. Receita que **não** controla estoque não tem saldo: o app baixa direto os ingredientes dela. Se faltar uma base, o app oferece **produzi-la junto**: num só registro, baixa os ingredientes, entra a casca, sai a casca usada e entra o bombom.
 
 Como ficou:
 - **Status** (`producao.status`): R Registrada, F Produzida, C Cancelada. `app_producao_registrar` só guarda o que vai ser feito: não mexe no estoque, não barra por falta e aceita data futura.

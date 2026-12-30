@@ -13,6 +13,7 @@ import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
 import 'package:bakepro/components/catalogo_imagens_sheet.dart';
 import 'package:bakepro/services/catalogo_imagem_service.dart';
+import 'package:bakepro/services/item_apelido_service.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_precos_praticados_sheet.dart';
 import 'package:bakepro/services/receita_service.dart';
@@ -3086,7 +3087,59 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     return null;
   }
 
-  /// Receita que controla estoque: desligar (o item continua, com o último custo).
+  /// Por que o item ligado precisa continuar no cadastro ao desligar o controle;
+  /// null quando nunca foi usado e pode ser excluído. Na dúvida, o item fica.
+  Future<String?> _motivoManterItem(int itemId) async {
+    final db = SupabaseConfig.client;
+    try {
+      for (final tabela in const ['ingrediente', 'material']) {
+        final usos = await db.from(tabela).select('receita:receitaid(nome)').eq('itemid', itemId).limit(1);
+        if (usos.isNotEmpty) return 'está na receita "${_rel(usos.first['receita'], 'nome') ?? '?'}"';
+      }
+      final estoque = await db.from('estoque').select('estoqueid').eq('itemid', itemId).maybeSingle();
+      if (estoque != null) {
+        final estoqueId = estoque['estoqueid'] as Object;
+        // Produção cancelada também conta: o banco não deixa excluir o estoque dela.
+        final lotes = await db.from('estoquelote').select('estoqueloteid').eq('estoqueid', estoqueId).limit(1);
+        final producoes = await db.from('producao').select('producaoid').eq('estoqueid', estoqueId).limit(1);
+        if (lotes.isNotEmpty || producoes.isNotEmpty) return 'tem histórico no Estoque de Produção';
+      }
+      final embalagens = await db.from('embalagemcompra').select('itemid').eq('itemid', itemId).limit(1);
+      if (embalagens.isNotEmpty) return 'tem embalagens de compra';
+    } catch (e) {
+      debugPrint('Conferir uso do item $itemId falhou: $e');
+      return 'não foi possível conferir se está em uso';
+    }
+    final decisao = await FkDeleteGuard.checkBeforeDelete(keyName: 'item', table: 'item', id: itemId);
+    return switch (decisao.type) {
+      FkDeleteDecisionType.allowed => null,
+      FkDeleteDecisionType.blocked => 'está em uso em outro cadastro (${decisao.block!.reference.referencingTitle})',
+      FkDeleteDecisionType.unknown => 'não foi possível conferir se está em uso',
+    };
+  }
+
+  /// Exclui o item que nunca foi usado. Devolve false se o banco recusou.
+  /// Os arquivos das fotos só saem depois que o item foi mesmo excluído.
+  Future<bool> _excluirItemSemUso(int itemId, List<CatalogoImagem> fotos) async {
+    try {
+      final excluidos = await SupabaseConfig.client.from('item').delete().eq('itemid', itemId).select('itemid');
+      if (excluidos.isEmpty) return false;
+    } catch (e) {
+      debugPrint('Excluir item $itemId ao desligar o controle falhou: $e');
+      return false;
+    }
+    for (final foto in fotos) {
+      try {
+        await CatalogoImagemService.item.excluir(foto);
+      } catch (e) {
+        debugPrint('Excluir foto do item $itemId falhou: $e');
+      }
+    }
+    return true;
+  }
+
+  /// Receita que controla estoque: desligar. O item sai do cadastro se nunca foi
+  /// usado; senão continua, com o último custo.
   /// Com saldo não desliga: o que está pronto ficaria parado, porque o produto
   /// voltaria a baixar os ingredientes.
   Future<void> _desligarReceitaItem(Map<String, dynamic> row) async {
@@ -3094,8 +3147,16 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     if (item == null) return;
     final nome = (row['nome'] ?? '').toString().trim();
     final String? impedimento;
+    String? manter;
+    var fotos = const <CatalogoImagem>[];
+    var apelidos = 0;
     try {
       impedimento = await _impedeDesligarEstoque(item.id, _rel(row['unidade'], 'unidade') ?? '');
+      if (impedimento == null) manter = await _motivoManterItem(item.id);
+      if (impedimento == null && manter == null) {
+        fotos = await CatalogoImagemService.item.listar(item.id);
+        apelidos = (await ItemApelidoService.listar(item.id)).length;
+      }
     } catch (e) {
       debugPrint('Conferir estoque da receita falhou: $e');
       if (!mounted) return;
@@ -3116,6 +3177,12 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       );
       return;
     }
+    final excluir = manter == null;
+    final junto = [
+      if (fotos.isNotEmpty) fotos.length == 1 ? '1 foto' : '${fotos.length} fotos',
+      if (apelidos > 0) apelidos == 1 ? '1 apelido' : '$apelidos apelidos',
+    ].join(' e ');
+    final extras = junto.isEmpty ? '' : ' Também serão excluídos dele: $junto.';
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -3123,24 +3190,31 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         title: const Text('Parar de controlar o estoque?'),
         content: Text(
           'A receita "$nome" deixa de ter estoque próprio. Ao produzir um produto que usa a receita, voltam a sair os ingredientes.\n\n'
-          'O item "${item.nome}" continua cadastrado e nas receitas que o usam, com o último custo, '
-          'mas o custo não acompanha mais a receita e passa a ser editado no item.',
+          '${excluir ? 'O item "${item.nome}" será excluído do cadastro, porque nunca foi usado.$extras' : 'O item "${item.nome}" continua no cadastro, porque $manter. O custo dele não acompanha mais a receita e passa a ser editado no item.'}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Desligar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(excluir ? 'Desligar e excluir o item' : 'Desligar')),
         ],
       ),
     );
     if (confirmar != true || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      // O banco desmarca `receita.virouitem` ao desligar.
-      await SupabaseConfig.client.from('item').update({'receitaid': null}).eq('itemid', item.id);
+      // O banco desmarca `receita.virouitem` ao desligar ou excluir.
+      final excluido = excluir && await _excluirItemSemUso(item.id, fotos);
+      if (!excluido) {
+        await SupabaseConfig.client.from('item').update({'receitaid': null}).eq('itemid', item.id);
+      }
       if (!mounted) return;
       _marcarRegistroEditado(row);
       await _reloadSilently();
-      messenger.showSnackBar(SnackBar(content: Text('A receita "$nome" não controla mais estoque.')));
+      messenger.showSnackBar(SnackBar(
+        content: Text(
+          'A receita "$nome" não controla mais estoque.'
+          '${excluido ? ' O item foi excluído.' : excluir ? ' Não foi possível excluir o item, e ele continua no cadastro.' : ''}',
+        ),
+      ));
     } catch (e) {
       debugPrint('Desligar item da receita falhou: $e');
       messenger.showSnackBar(SnackBar(content: Text(_mensagemErroLigacao(e, 'Não foi possível desligar o controle de estoque.'))));
