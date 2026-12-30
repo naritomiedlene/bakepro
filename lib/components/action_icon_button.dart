@@ -1,7 +1,7 @@
 import 'package:bakepro/theme.dart';
 import 'package:flutter/material.dart';
 
-enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, reembolso, chamarEntregador, enviarLink, atualizar, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, comprovante, comprovanteVazio, baixar, valorUnitario, virouItemOn, virouItemOff }
+enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, reembolso, chamarEntregador, enviarLink, atualizar, delete, ingredientes, materiais, observacao, copiar, pdf, precoVenda, imagens, imagensVazio, comprovante, comprovanteVazio, baixar, valorUnitario, estoqueLigado, estoqueDesligado }
 
 /// Botões de ação padrão do app.
 ///
@@ -26,7 +26,7 @@ enum _ActionKind { edit, visualizar, avancar, voltarEtapa, cancelar, reativar, r
 ///   âmbar (contorno) sem imagem;
 /// - valor unitário de venda (kit) e ver custos (item): secundária;
 /// - baixar arquivo: primária (terracota);
-/// - receita virou item: verde-jade quando marcada, neutro quando não.
+/// - receita controla estoque: verde-jade quando ligado, neutro quando não.
 /// Use sempre estes construtores em vez de `IconButton` solto.
 class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton._(this._kind, {required this.icon, required this.tooltip, required this.onPressed});
@@ -186,13 +186,13 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.baixar({required VoidCallback? onPressed, String tooltip = 'Baixar'})
       : this._(_ActionKind.baixar, icon: Icons.download_rounded, tooltip: tooltip, onPressed: onPressed);
 
-  /// Receita: marca/desmarca que a receita virou item. Marcada = verde-jade;
-  /// desmarcada = neutro apagado.
-  const AppActionIconButton.virouItem({required bool marcado, required VoidCallback? onPressed})
+  /// Receita: liga/desliga o estoque próprio do que ela faz. Ligado = verde-jade;
+  /// desligado = neutro apagado.
+  const AppActionIconButton.controlarEstoque({required bool ligado, required VoidCallback? onPressed})
       : this._(
-          marcado ? _ActionKind.virouItemOn : _ActionKind.virouItemOff,
-          icon: Icons.published_with_changes_rounded,
-          tooltip: marcado ? 'Virou item (clique para desmarcar)' : 'Marcar que virou item',
+          ligado ? _ActionKind.estoqueLigado : _ActionKind.estoqueDesligado,
+          icon: Icons.inventory_2_outlined,
+          tooltip: ligado ? 'Controla estoque (clique para desligar)' : 'Controlar estoque',
           onPressed: onPressed,
         );
 
@@ -257,11 +257,11 @@ class AppActionIconButton extends StatelessWidget {
         }(),
       _ActionKind.valorUnitario => (cs.secondary, cs.secondary.withValues(alpha: 0.20)),
       _ActionKind.baixar => (cs.primary, cs.primaryContainer.withValues(alpha: 0.55)),
-      _ActionKind.virouItemOn => () {
+      _ActionKind.estoqueLigado => () {
           final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
           return (c, c.withValues(alpha: 0.25));
         }(),
-      _ActionKind.virouItemOff => (cs.onSurface.withValues(alpha: 0.55), cs.onSurface.withValues(alpha: 0.06)),
+      _ActionKind.estoqueDesligado => (cs.onSurface.withValues(alpha: 0.55), cs.onSurface.withValues(alpha: 0.06)),
       _ActionKind.precoVenda => () {
           final c = isDark ? AppStatusColors.precoVendaActionDark : AppStatusColors.precoVendaBackground;
           return (c, c.withValues(alpha: 0.20));

@@ -21,7 +21,7 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     duvidas: [
       AjudaTopico('O que é "Custo a revisar"?', 'Uma compra mudou o último custo ou o custo médio. Abra o item e escolha o custo que deve valer nas receitas. Há um filtro para ver só esses itens.'),
       AjudaTopico('O item não aparece na receita ou no kit', 'Confira o Tipo de Item. Cada tela mostra só o tipo que ela usa.'),
-      AjudaTopico('Como transformar uma receita em item?', 'Na lista de receitas, marque "Virou item" no card e clique no ícone + ao lado do selo. O item fica ligado à receita e pode entrar em outras receitas.'),
+      AjudaTopico('Como transformar uma receita em item?', 'Na lista de receitas, clique em "Controlar estoque" no card. O item é criado com o nome da receita, fica ligado a ela e pode entrar em outras receitas.'),
       AjudaTopico('Mudei o custo. Preciso refazer as receitas?', 'Não. O novo custo vai sozinho para as receitas e para os produtos que usam o item.'),
       AjudaTopico('Não consigo excluir', 'O item está em uma receita, um kit, uma compra ou outro cadastro.'),
     ],
@@ -56,11 +56,13 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
     ],
     campos: [
       AjudaTopico('Qtd receita', 'O rendimento final, na unidade escolhida. Pese ou conte depois de pronto: o custo por unidade é o custo total dividido por este número.'),
-      AjudaTopico('Virou item', 'Marque quando uma receita é usada dentro de outra (ex.: um brigadeiro que recheia o bolo). Depois clique no ícone + ao lado do selo para criar o item ou ligar a um já cadastrado. O custo dele acompanha a receita.'),
+      AjudaTopico('Controlar estoque', 'Ligue quando o que a receita faz fica guardado para usar depois, como coques e ganaches congelados, ou entra em outra receita, como o brigadeiro que recheia o bolo. O app cria um item com o nome, a unidade e o custo da receita, ou liga a um já cadastrado. O custo dele acompanha a receita.'),
+      AjudaTopico('O que muda no estoque', 'Exemplo: o macaron usa a receita do coque e a da ganache. Com o controle ligado nas duas, são três estoques separados: coque, ganache e macaron. Fazer coques tira os ingredientes e coloca os coques. Fazer macarons tira coques e ganache prontos, sem tirar os ingredientes de novo. Com o controle desligado, fazer macarons tira direto os ingredientes.'),
     ],
     duvidas: [
       AjudaTopico('Quero fazer uma variação da receita', 'Use o botão de copiar no card. A nova receita já vem com os ingredientes e materiais.'),
-      AjudaTopico('Não consigo marcar uma receita dentro de outra', 'Marque "Virou item", cadastre ou ligue o item e depois adicione esse item nos ingredientes. A receita precisa ter rendimento e custo.'),
+      AjudaTopico('Não consigo marcar uma receita dentro de outra', 'Clique em "Controlar estoque" no card da que vai dentro e depois adicione o item dela nos ingredientes da outra. A receita precisa ter rendimento e custo.'),
+      AjudaTopico('Não consigo desligar o controle de estoque', 'Ainda há saldo ou produção registrada do que a receita faz. Zere o saldo (use, lance a perda ou faça uma contagem) e conclua ou cancele a produção.'),
       AjudaTopico('Não consigo excluir', 'A receita está em um produto ou está ligada a um item. Se excluir uma receita livre, os ingredientes e materiais dela saem junto.'),
     ],
   ),

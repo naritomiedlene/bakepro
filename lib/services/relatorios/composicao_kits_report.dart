@@ -524,7 +524,7 @@ class ComposicaoKitsReport {
     // Explicação do *, no fim da seção 6 e do relatório.
     pw.Widget notaProduzido() => pw.Text(
           '* Item produzido pela empresa ainda sem receita ligada: entra como item pronto. Ligue-o à receita '
-          '(Receitas > Virou item) para o relatório abrir os ingredientes dele.',
+          '(Receitas > Controlar estoque) para o relatório abrir os ingredientes dele.',
           style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
         );
 

@@ -13,7 +13,7 @@ O saldo fica no **lote**, e só muda por uma **movimentação**. Toda movimenta�
 |---|---|---|---|
 | Ingrediente | sim | sim | compra |
 | Revenda | sim, no item | sim | compra |
-| Base pronta (receita que virou item) | sim | sim | produção |
+| Base pronta (receita com "Controlar estoque") | sim | sim | produção |
 | Produto fabricado | sim | sim | produção |
 | Embalagem, material de preparo e de limpeza | sim | não | compra |
 | Kit | não: é calculado pelos produtos e embalagens | | |
@@ -95,7 +95,7 @@ Lote, quantidade e motivo. Mostra o custo (o de produção, gravado no lote). Em
 
 Base de lote do freezer que sobra é sugerida como perda ("sobra descongelada"). Base feita no dia continua no saldo.
 
-Receita que **não** virou item não tem saldo: o app baixa direto os ingredientes dela. Se faltar uma base, o app oferece **produzi-la junto**: num só registro, baixa os ingredientes, entra a casca, sai a casca usada e entra o bombom.
+O botão **Controlar estoque** da lista de receitas cria (ou liga) o item da receita; não desliga com saldo ou com produção registrada. Receita que **não** controla estoque não tem saldo: o app baixa direto os ingredientes dela. Se faltar uma base, o app oferece **produzi-la junto**: num só registro, baixa os ingredientes, entra a casca, sai a casca usada e entra o bombom.
 
 Como ficou:
 - **Status** (`producao.status`): R Registrada, F Produzida, C Cancelada. `app_producao_registrar` só guarda o que vai ser feito: não mexe no estoque, não barra por falta e aceita data futura.

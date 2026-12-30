@@ -31,7 +31,7 @@ const Map<String, AjudaTela> ajudaRelatorios = {
     ],
     duvidas: [
       AjudaTopico('Um kit não aparece', 'Só os kits ativos aparecem, dentro da classificação deles. Os kits sem classificação ficam em "Sem classificação".'),
-      AjudaTopico('Há um asterisco (*) ao lado de um item', 'Ele é produzido por você, mas não está ligado a uma receita, e por isso os ingredientes dele não aparecem. Ligue pela lista de receitas, em "Virou item".'),
+      AjudaTopico('Há um asterisco (*) ao lado de um item', 'Ele é produzido por você, mas não está ligado a uma receita, e por isso os ingredientes dele não aparecem. Ligue pela lista de receitas, em "Controlar estoque".'),
       AjudaTopico('O final do relatório mostra "Atenção"', 'Falta algum cadastro para fazer a conta: a "Qtd receita" de uma receita, a "Qtde produzida" de um produto ou as receitas dele. Corrija e gere de novo.'),
       AjudaTopico('O relatório desconta o que já tenho em estoque?', 'Não. Ele mostra o total necessário. Confira o que você já tem antes de comprar.'),
       AjudaTopico('As quantidades ficam salvas?', 'Não. Ao sair da tela, elas são apagadas. Salve o PDF se precisar consultar depois.'),

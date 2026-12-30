@@ -28,7 +28,7 @@ class ReceitaPdfDados {
     this.qtdReceita,
     this.unidade,
     this.inativa = false,
-    this.virouItem = false,
+    this.controlaEstoque = false,
     this.ingredientes = const [],
     this.materiais = const [],
   });
@@ -39,8 +39,8 @@ class ReceitaPdfDados {
   final String? unidade;
   final bool inativa;
 
-  /// Receita marcada como "Virou item" (`receita.virouitem`).
-  final bool virouItem;
+  /// O que a receita faz tem estoque próprio (há um item ligado a ela).
+  final bool controlaEstoque;
   final List<ReceitaPdfItem> ingredientes;
   final List<ReceitaPdfItem> materiais;
 
@@ -60,7 +60,7 @@ class ReceitaPdfReport {
     const itemSelect = 'item:itemid(nome,custounitario,receitaid,unidade:unidadeid(unidade))';
 
     final results = await Future.wait([
-      client.from('receita').select('receitaid,nome,descricao,qtdreceita,status,virouitem,unidade:unidadeid(unidade)').inFilter('receitaid', receitaIds),
+      client.from('receita').select('receitaid,nome,descricao,qtdreceita,status,itemligado:item!fk_item_receita(itemid),unidade:unidadeid(unidade)').inFilter('receitaid', receitaIds),
       client.from('ingrediente').select('receitaid,quantidadegrama,custoingrediente,$itemSelect').inFilter('receitaid', receitaIds),
       client.from('material').select('receitaid,quantidade,customaterial,$itemSelect').inFilter('receitaid', receitaIds),
     ]);
@@ -88,7 +88,7 @@ class ReceitaPdfReport {
         qtdReceita: parsePtBrNumber(r['qtdreceita']),
         unidade: _rel(r['unidade'], 'unidade'),
         inativa: (r['status'] ?? '').toString().trim().toUpperCase() == 'I',
-        virouItem: r['virouitem'] == true,
+        controlaEstoque: _rel(r['itemligado'], 'itemid') != null,
         ingredientes: itensDa(id, ingredientes, 'quantidadegrama', 'custoingrediente'),
         materiais: itensDa(id, materiais, 'quantidade', 'customaterial'),
       ));
@@ -230,7 +230,7 @@ class ReceitaPdfReport {
     required PdfPageFormat format,
     required String empresa,
     String filtroNome = '',
-    String filtroVirouItem = '',
+    String filtroEstoque = '',
     required List<ReceitaPdfDados> receitas,
   }) {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
@@ -356,7 +356,7 @@ class ReceitaPdfReport {
         [
           'Empresa: $empresa',
           if (filtroNome.trim().isNotEmpty) 'Filtro: ${filtroNome.trim()}',
-          if (filtroVirouItem.isNotEmpty) 'Virou item: $filtroVirouItem',
+          if (filtroEstoque.isNotEmpty) 'Controla estoque: $filtroEstoque',
           'Receitas: ${receitas.length}',
           'Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
         ].join('   |   '),
@@ -374,12 +374,12 @@ class ReceitaPdfReport {
   }
 
   /// Planilha "Receitas": uma linha por receita, com rendimento, custos,
-  /// situação e se virou item (receitas filtradas na lista).
+  /// situação e se controla estoque (receitas filtradas na lista).
   static Future<Uint8List> planilha({
     required PdfPageFormat format,
     required String empresa,
     String filtroNome = '',
-    String filtroVirouItem = '',
+    String filtroEstoque = '',
     required List<ReceitaPdfDados> receitas,
   }) {
     String money(num? v) => v == null ? '-' : formatPtBrCurrency(v);
@@ -394,7 +394,7 @@ class ReceitaPdfReport {
       return formatPtBrCurrency(r.custoTotal / q, decimalDigits: 4);
     }
 
-    final marcadas = receitas.where((r) => r.virouItem).length;
+    final marcadas = receitas.where((r) => r.controlaEstoque).length;
     return RelatorioPdfBase.gerarTabela(
       format: format,
       titulo: 'Planilha de receitas',
@@ -402,9 +402,9 @@ class ReceitaPdfReport {
         [
           'Empresa: $empresa',
           if (filtroNome.trim().isNotEmpty) 'Filtro: ${filtroNome.trim()}',
-          if (filtroVirouItem.isNotEmpty) 'Virou item: $filtroVirouItem',
+          if (filtroEstoque.isNotEmpty) 'Controla estoque: $filtroEstoque',
           'Receitas: ${receitas.length}',
-          'Viraram item: $marcadas',
+          'Controlam estoque: $marcadas',
           'Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
         ].join('   |   '),
       ],
@@ -420,7 +420,7 @@ class ReceitaPdfReport {
         'Custo total',
         'Custo / un.',
         'Situação',
-        'Virou item',
+        'Controla estoque',
       ],
       data: [
         for (final r in receitas)
@@ -436,7 +436,7 @@ class ReceitaPdfReport {
             money(r.custoTotal),
             custoPorUnidade(r),
             r.inativa ? 'Inativa' : 'Ativa',
-            r.virouItem ? 'Sim' : 'Não',
+            r.controlaEstoque ? 'Sim' : 'Não',
           ],
       ],
       colunasEsquerda: const {0, 1, 2, 3, 10, 11},

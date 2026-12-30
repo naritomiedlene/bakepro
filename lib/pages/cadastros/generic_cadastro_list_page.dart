@@ -11,7 +11,6 @@ import 'package:bakepro/nav.dart';
 import 'package:bakepro/pages/cadastros/item/item_custos_ver_sheet.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
 import 'package:bakepro/pages/cadastros/generic_cadastro_form_sheet.dart';
-import 'package:bakepro/pages/cadastros/db_column_lengths.dart';
 import 'package:bakepro/components/catalogo_imagens_sheet.dart';
 import 'package:bakepro/services/catalogo_imagem_service.dart';
 import 'package:bakepro/pages/cadastros/kit/kit_valor_unitario_sheet.dart';
@@ -175,8 +174,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   final TextEditingController _receitaSearchController = TextEditingController();
   String _receitaSearchQuery = '';
 
-  /// Receita: filtro "Virou item" (null = todas, true = viraram, false = não viraram).
-  bool? _receitaVirouItemFiltro;
+  /// Receita: filtro "Controla estoque" (null = todas).
+  bool? _receitaEstoqueFiltro;
 
   final TextEditingController _produtoSearchController = TextEditingController();
   String _produtoSearchQuery = '';
@@ -1087,7 +1086,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     debugPrint('Lista ${widget.definition.keyName}: registro novo $id fora do filtro; limpando filtros');
     setState(() {
       _setReceitaSearchSilently('');
-      _receitaVirouItemFiltro = null;
+      _receitaEstoqueFiltro = null;
       _applyReceitaFilter();
       // A busca é zerada antes do texto: o ouvinte do campo vê que nada mudou.
       _produtoSearchQuery = '';
@@ -1303,8 +1302,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
 
     final palavras = _palavrasDaBusca(_receitaSearchQuery);
-    final virouItem = _receitaVirouItemFiltro;
-    if (palavras.isEmpty && virouItem == null) {
+    final controla = _receitaEstoqueFiltro;
+    if (palavras.isEmpty && controla == null) {
       _filteredRows = _rows;
       return;
     }
@@ -1312,7 +1311,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     _filteredRows = _rows
         .where((row) =>
             (palavras.isEmpty || _nomeBate(row['nome'], palavras)) &&
-            (virouItem == null || _receitaVirouItem(row) == virouItem))
+            (controla == null || _receitaControlaEstoque(row) == controla))
         .toList(growable: false);
   }
 
@@ -2186,7 +2185,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   /// Acima desta quantidade de receitas, o PDF pede confirmação antes de gerar.
   static const int _receitaPdfLimiteSemAviso = 10;
 
-  Future<void> _openReceitaPdf(List<int> receitaIds, {String filtroNome = '', String filtroVirouItem = '', bool escolherTipo = false}) async {
+  Future<void> _openReceitaPdf(List<int> receitaIds, {String filtroNome = '', String filtroEstoque = '', bool escolherTipo = false}) async {
     final empresa = context.read<AppSessionController>().empresaLabel;
     final ids = List<int>.from(receitaIds);
 
@@ -2217,7 +2216,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                     opcao('lista', Icons.format_list_bulleted_rounded, 'Lista de receitas',
                         'Nome e descrição das receitas, em ordem alfabética.'),
                   opcao('planilha', Icons.table_chart_outlined, 'Planilha de receitas',
-                      'Uma linha por receita: rendimento, custos, situação e se virou item.'),
+                      'Uma linha por receita: rendimento, custos, situação e se controla estoque.'),
                   opcao('completo', Icons.list_alt_rounded, 'Relatório completo',
                       'Cada receita com seus ingredientes e materiais.'),
                 ],
@@ -2238,7 +2237,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             format: format,
             empresa: empresa,
             filtroNome: filtroNome,
-            filtroVirouItem: filtroVirouItem,
+            filtroEstoque: filtroEstoque,
             receitas: await ReceitaListaPdfReport.carregar(ids),
           ),
         );
@@ -2252,7 +2251,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             format: format,
             empresa: empresa,
             filtroNome: filtroNome,
-            filtroVirouItem: filtroVirouItem,
+            filtroEstoque: filtroEstoque,
             receitas: await ReceitaPdfReport.carregar(ids),
           ),
         );
@@ -2288,161 +2287,130 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         format: format,
         empresa: empresa,
         filtroNome: filtroNome,
-        filtroVirouItem: filtroVirouItem,
+        filtroEstoque: filtroEstoque,
         receitas: await ReceitaPdfReport.carregar(ids),
       ),
     );
   }
 
-  /// Receita marcada como "Virou item" e ainda sem item: cadastrar um item
-  /// novo ou ligar a um item já cadastrado.
-  Future<void> _virarItem(Map<String, dynamic> row) async {
+  /// Receita: botão "Controlar estoque". Desligada: cria o item com o que a
+  /// receita faz (ou liga a um já cadastrado). Ligada: desliga.
+  Future<void> _alternarControleEstoque(Map<String, dynamic> row) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void avisar(String texto) => messenger.showSnackBar(SnackBar(content: Text(texto)));
+    if (_receitaItemLigado(row) != null) return _desligarReceitaItem(row);
+
+    final receitaId = (row['receitaid'] as num?)?.toInt();
+    final empresaId = (row['empresaid'] as num?)?.toInt() ?? context.read<AppSessionController>().empresaId;
+    final nome = (row['nome'] ?? '').toString().trim();
+    if (receitaId == null || empresaId == null || nome.isEmpty) return;
     final rendimento = parsePtBrNumber(row['qtdreceita']);
     final custo = parsePtBrNumber(row['custoreceita'] ?? row['_custo_total_receita']);
     if (rendimento == null || rendimento <= 0 || custo == null || custo <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Para virar item, a receita precisa de rendimento (Qtd receita) e de custo: cadastre os ingredientes antes.'),
-      ));
-      return;
+      return avisar('Para controlar o estoque, a receita precisa de rendimento (Qtd receita) e de custo: cadastre os ingredientes antes.');
     }
+
+    // Item com o mesmo nome (sem diferenciar maiúsculas e acentos): ligar a ele
+    // em vez de criar outro.
+    Map<String, dynamic>? existente;
+    try {
+      final itens = await SupabaseConfig.client.from('item').select('itemid,nome,receitaid,unidade:unidadeid(unidade)').eq('empresaid', empresaId);
+      final chave = semAcentoMinusculo(nome);
+      existente = itens.where((r) => semAcentoMinusculo((r['nome'] ?? '').toString().trim()) == chave).firstOrNull;
+    } catch (e) {
+      debugPrint('Controlar estoque: checagem de nome falhou: $e');
+      return avisar('Não foi possível consultar os itens. Tente de novo.');
+    }
+    if (!mounted) return;
+    final nomeExistente = (existente?['nome'] ?? '').toString().trim();
+    if (existente?['receitaid'] != null) {
+      return avisar('Já existe um item chamado "$nomeExistente", feito por outra receita. Renomeie a receita ou o item.');
+    }
+    final unidade = _rel(row['unidade'], 'unidade') ?? '';
+    final unidadeItem = existente == null ? null : _rel(existente['unidade'], 'unidade');
+
+    // true = criar (ou ligar ao de mesmo nome); false = escolher outro item.
     final escolha = await showDialog<bool>(
       context: context,
       builder: (ctx) {
-        final cs = Theme.of(ctx).colorScheme;
-        Widget opcao(bool valor, IconData icon, String titulo, String descricao) => ListTile(
-              leading: Icon(icon, color: cs.primary),
-              title: Text(titulo),
-              subtitle: Text(descricao),
-              onTap: () => Navigator.of(ctx).pop(valor),
-            );
+        final t = Theme.of(ctx);
         return AlertDialog(
           icon: const Icon(Icons.inventory_2_rounded),
-          title: const Text('Receita vira item'),
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          title: const Text('Controlar estoque'),
           content: SizedBox(
             width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                opcao(true, Icons.add_box_outlined, 'Cadastrar novo item', 'Cria o item com o nome, a unidade e o custo da receita.'),
-                opcao(false, Icons.link_rounded, 'Ligar a item existente',
-                    'Escolhe um item "Produzido pela empresa" já cadastrado.'),
-              ],
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(nome, style: t.textTheme.titleMedium?.copyWith(color: t.colorScheme.primary)),
+                  const SizedBox(height: AppSpacing.md),
+                  Text('O que esta receita faz passa a ter saldo${unidade.isEmpty ? '' : ' em $unidade'} no Estoque de Produção.'),
+                  const SizedBox(height: AppSpacing.sm),
+                  const Text('Ao produzir um produto que usa a receita, sai o que já está pronto, e não os ingredientes.'),
+                  if (existente != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text('Já existe um item chamado "$nomeExistente". A receita será ligada a ele.'),
+                    if (unidadeItem != _rel(row['unidade'], 'unidade')) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Atenção: a unidade do item muda de "${unidadeItem ?? '-'}" para "$unidade". '
+                        'Confira as quantidades nas receitas que usam este item.',
+                        style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error),
+                      ),
+                    ],
+                  ] else ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                        icon: const Icon(Icons.link_rounded),
+                        label: const Text('Ligar a um item existente'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar'))],
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(existente == null ? 'Controlar estoque' : 'Ligar')),
+          ],
         );
       },
     );
     if (escolha == null || !mounted) return;
-    if (escolha) return _cadastrarReceitaComoItem(row);
-    return _escolherItemParaLigar(row);
-  }
+    if (!escolha) return _escolherItemParaLigar(row);
+    if (existente != null) return _ligarItem(row, (existente['itemid'] as num).toInt(), nomeExistente);
 
-  /// Receita que virou item: abre o Novo Item preenchido com a receita e já
-  /// ligado a ela (`item.receitaid`). Custo, unidade e rendimento vêm da
-  /// receita (travados); tipo, marca e o restante ficam com o usuário.
-  Future<void> _cadastrarReceitaComoItem(Map<String, dynamic> row) async {
-    final session = context.read<AppSessionController>();
-    final empresaRaw = row['empresaid'];
-    final empresaId = empresaRaw is num ? empresaRaw.toInt() : session.empresaId;
-    final receitaId = (row['receitaid'] as num?)?.toInt();
-    final nome = (row['nome'] ?? '').toString().trim();
-    final itemDef = Cadastros.byKey('item');
-    if (itemDef == null || nome.isEmpty || receitaId == null) return;
-
-    // Já existe item com o mesmo nome (sem diferenciar maiúsculas e acentos):
-    // oferecer ligar a receita a ele em vez de cadastrar outro.
+    // Custo, unidade e rendimento são gravados pelo banco a partir da receita
+    // (gatilho trg_item_da_receita), que também cria a linha de estoque.
+    final descricao = (row['descricao'] ?? '').toString().trim();
     try {
-      var q = SupabaseConfig.client.from('item').select('itemid,nome,receitaid');
-      if (empresaId != null) q = q.eq('empresaid', empresaId);
-      final itens = await q;
+      await SupabaseConfig.client.from('item').insert({
+        'empresaid': empresaId,
+        'receitaid': receitaId,
+        'nome': nome,
+        'origem': 'P',
+        // Pode entrar em outras receitas: tipo Ingredientes.
+        'tipoitemid': 1,
+        'unidadeid': row['unidadeid'],
+        'qtdecompradaitem': rendimento,
+        if (descricao.isNotEmpty) 'obs': descricao,
+      });
       if (!mounted) return;
-      final chave = semAcentoMinusculo(nome);
-      final existente = itens.where((r) => semAcentoMinusculo((r['nome'] ?? '').toString().trim()) == chave).firstOrNull;
-      if (existente != null) {
-        final nomeExistente = (existente['nome'] ?? '').toString().trim();
-        if (existente['receitaid'] != null) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Já existe um item chamado "$nomeExistente", feito por outra receita. Renomeie a receita ou o item.'),
-          ));
-          return;
-        }
-        final ligar = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            icon: const Icon(Icons.inventory_2_rounded),
-            title: const Text('Item já cadastrado'),
-            content: Text('Já existe um item chamado "$nomeExistente". Ligar a receita a esse item?'),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
-              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Ligar')),
-            ],
-          ),
-        );
-        if (ligar == true && mounted && existente['itemid'] is num) {
-          await _ligarItem(row, (existente['itemid'] as num).toInt(), nomeExistente);
-        }
-        return;
-      }
-    } catch (e) {
-      debugPrint('Receita -> item: checagem de nome falhou: $e');
-    }
-    if (!mounted) return;
-
-    final rendimento = parsePtBrNumber(row['qtdreceita']);
-    final custo = parsePtBrNumber(row['custoreceita'] ?? row['_custo_total_receita']);
-    final unidadeId = row['unidadeid'];
-    // Descrição da receita vai para a observação do item (limite 500 no item).
-    var descricao = (row['descricao'] ?? '').toString().trim();
-    final obsMax = dbColumnMaxLength('item', 'obs');
-    if (obsMax != null && descricao.length > obsMax) descricao = descricao.substring(0, obsMax);
-    _marcarRegistroEditado(row);
-    _formulariosAbertos++;
-    final result = await showModalBottomSheet<dynamic>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => GenericCadastroFormSheet(
-        definition: itemDef,
-        // Ligação com a receita: o banco grava custo, unidade e rendimento dela.
-        forcedValues: {'receitaid': receitaId},
-        readOnlyColumns: _itemColunasDaReceita,
-        aviso: 'Item feito pela receita "$nome". Custo, unidade e rendimento vêm da receita e são atualizados sozinhos.',
-        prefillValues: {
-          'nome': nome,
-          'origem': 'P',
-          // Receita que vira item entra em outras receitas: tipo Ingredientes.
-          'tipoitemid': 1,
-          if (unidadeId != null) 'unidadeid': unidadeId,
-          if (unidadeId != null) 'conteudounidadeid': unidadeId,
-          if (unidadeId != null) 'compraunidadeid': unidadeId,
-          'qtdembalagem': '1',
-          'qtditemporembalagem': '1',
-          if (rendimento != null && rendimento > 0) 'conteudoitem': formatPtBrMoney(rendimento, decimalDigits: 4),
-          'fatorconversao': '1',
-          if (custo != null && custo > 0) 'valorcompra': formatPtBrMoney(custo),
-          if (descricao.isNotEmpty) 'obs': descricao,
-        },
-      ),
-    );
-    if (!mounted) {
-      _formulariosAbertos--;
-      return;
-    }
-    if (result is Map || result == true) {
+      _marcarRegistroEditado(row);
       await _reloadSilently();
-      if (!mounted) {
-        _formulariosAbertos--;
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Item "${(result is Map ? result['nome'] ?? nome : nome).toString().trim()}" cadastrado e ligado à receita.')),
-      );
+      avisar('"$nome" agora tem estoque próprio. Já pode ser produzida em Produção.');
+    } catch (e) {
+      debugPrint('Controlar estoque: criar item falhou: $e');
+      avisar(_mensagemErroLigacao(e, 'Não foi possível controlar o estoque desta receita.'));
+    } finally {
+      _aoVoltarDaEdicao();
     }
-    _aoVoltarDaEdicao();
-    _formulariosAbertos--;
   }
 
   /// Receita: escolher um item "Produzido pela empresa" ainda sem receita para ligar.
@@ -2468,7 +2436,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     if (!mounted) return;
     if (itens.isEmpty) {
       messenger.showSnackBar(const SnackBar(
-        content: Text('Não há item "Produzido pela empresa" sem receita ligada. Use "Cadastrar novo item".'),
+        content: Text('Não há item "Produzido pela empresa" sem receita ligada. Clique em "Controlar estoque" para criar um.'),
       ));
       return;
     }
@@ -2540,7 +2508,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
   }
 
   /// Grava a ligação item → receita. O banco atualiza custo/unidade do item,
-  /// marca "Virou item" e recusa ciclos (mensagem BK001).
+  /// marca `receita.virouitem` e recusa ciclos (mensagem BK001).
   Future<void> _ligarItem(Map<String, dynamic> row, int itemId, String nomeItem) async {
     final receitaId = (row['receitaid'] as num?)?.toInt();
     if (receitaId == null) return;
@@ -2550,7 +2518,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
       if (!mounted) return;
       _marcarRegistroEditado(row);
       await _reloadSilently();
-      messenger.showSnackBar(SnackBar(content: Text('Item "$nomeItem" ligado à receita "${(row['nome'] ?? '').toString().trim()}".')));
+      messenger.showSnackBar(SnackBar(content: Text('Item "$nomeItem" ligado à receita "${(row['nome'] ?? '').toString().trim()}", que agora tem estoque próprio.')));
     } catch (e) {
       debugPrint('Ligar item à receita falhou: $e');
       messenger.showSnackBar(SnackBar(content: Text(_mensagemErroLigacao(e, 'Não foi possível ligar o item à receita.'))));
@@ -3042,38 +3010,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     }
   }
 
-  /// Receita: true quando marcada como "Virou item" (`receita.virouitem`).
-  static bool _receitaVirouItem(Map<String, dynamic> row) => row['virouitem'] == true;
-
-  /// Receita: botão "Virou item".
-  /// - Não marcada: marca (o item é cadastrado ou ligado pelo botão ao lado do selo).
-  /// - Marcada com item ligado: desliga o item (o item continua cadastrado).
-  /// - Marcada sem item: desmarca.
-  Future<void> _alternarVirouItem(Map<String, dynamic> row) async {
-    final receitaId = (row['receitaid'] as num?)?.toInt();
-    if (receitaId == null) return;
-    if (_receitaItemLigado(row) != null) return _desligarReceitaItem(row);
-    final novo = !_receitaVirouItem(row);
-    final nome = (row['nome'] ?? '').toString().trim();
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await SupabaseConfig.client.from('receita').update({'virouitem': novo}).eq('receitaid', receitaId);
-      if (!mounted) return;
-      setState(() {
-        row['virouitem'] = novo;
-        _applyReceitaFilter();
-      });
-      messenger.showSnackBar(SnackBar(
-        content: Text(novo
-            ? 'Receita "$nome" marcada como "Virou item". Use o botão ao lado do selo para cadastrar ou ligar o item.'
-            : 'Receita "$nome" não está mais como "Virou item".'),
-      ));
-    } catch (e) {
-      debugPrint('Virou item: update failed receitaId=$receitaId: $e');
-      if (!mounted) return;
-      messenger.showSnackBar(const SnackBar(content: Text('Não foi possível alterar "Virou item" da receita.')));
-    }
-  }
+  /// Receita: o que ela faz tem estoque próprio (há um item ligado a ela).
+  static bool _receitaControlaEstoque(Map<String, dynamic> row) => _receitaItemLigado(row) != null;
 
   /// Campos do item que vêm da receita quando o item é feito por ela
   /// (o banco grava esses valores; no formulário ficam travados).
@@ -3125,19 +3063,62 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     return {for (final lista in res) for (final r in lista) r['receitaid']}.length;
   }
 
-  /// Receita com item ligado: desligar (o item continua, com o último custo).
+  /// Por que a receita não pode deixar de controlar o estoque agora (null = pode).
+  Future<String?> _impedeDesligarEstoque(int itemId, String unidade) async {
+    final db = SupabaseConfig.client;
+    final estoque = await db.from('estoque').select('estoqueid').eq('itemid', itemId).maybeSingle();
+    if (estoque == null) return null;
+    final estoqueId = estoque['estoqueid'] as Object;
+    final lotes = await db.from('estoquelote').select('saldo').eq('estoqueid', estoqueId).gt('saldo', 0);
+    final saldo = lotes.fold<num>(0, (s, l) => s + (parsePtBrNumber(l['saldo']) ?? 0));
+    if (saldo > 0) {
+      return 'Ainda há ${formatarQuantidade(saldo)} $unidade no Estoque de Produção. Use, lance a perda ou faça uma contagem com zero antes de desligar.';
+    }
+    final registradas = await db.from('producao').select('producaoid').eq('estoqueid', estoqueId).eq('status', 'R');
+    if (registradas.isNotEmpty) {
+      return 'Há produção registrada desta receita (nº ${registradas.map((p) => p['producaoid']).join(', ')}). Marque como produzida ou cancele antes de desligar.';
+    }
+    return null;
+  }
+
+  /// Receita que controla estoque: desligar (o item continua, com o último custo).
+  /// Com saldo não desliga: o que está pronto ficaria parado, porque o produto
+  /// voltaria a baixar os ingredientes.
   Future<void> _desligarReceitaItem(Map<String, dynamic> row) async {
     final item = _receitaItemLigado(row);
     if (item == null) return;
     final nome = (row['nome'] ?? '').toString().trim();
+    final String? impedimento;
+    try {
+      impedimento = await _impedeDesligarEstoque(item.id, _rel(row['unidade'], 'unidade') ?? '');
+    } catch (e) {
+      debugPrint('Conferir estoque da receita falhou: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível conferir o estoque. Tente de novo.')));
+      return;
+    }
+    if (!mounted) return;
+    if (impedimento != null) {
+      final motivo = impedimento;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.inventory_2_rounded),
+          title: const Text('O estoque ainda está em uso'),
+          content: Text('$nome\n\n$motivo'),
+          actions: [FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+        ),
+      );
+      return;
+    }
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.link_off_rounded),
-        title: const Text('Desligar item'),
+        title: const Text('Parar de controlar o estoque?'),
         content: Text(
-          'A receita "$nome" deixa de fazer o item "${item.nome}".\n\n'
-          'O item continua cadastrado e nas receitas que o usam, com o último custo, '
+          'A receita "$nome" deixa de ter estoque próprio. Ao produzir um produto que usa a receita, voltam a sair os ingredientes.\n\n'
+          'O item "${item.nome}" continua cadastrado e nas receitas que o usam, com o último custo, '
           'mas o custo não acompanha mais a receita e passa a ser editado no item.',
         ),
         actions: [
@@ -3149,15 +3130,15 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
     if (confirmar != true || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      // O banco desmarca "Virou item" da receita ao desligar.
+      // O banco desmarca `receita.virouitem` ao desligar.
       await SupabaseConfig.client.from('item').update({'receitaid': null}).eq('itemid', item.id);
       if (!mounted) return;
       _marcarRegistroEditado(row);
       await _reloadSilently();
-      messenger.showSnackBar(SnackBar(content: Text('Item "${item.nome}" desligado da receita "$nome".')));
+      messenger.showSnackBar(SnackBar(content: Text('A receita "$nome" não controla mais estoque.')));
     } catch (e) {
       debugPrint('Desligar item da receita falhou: $e');
-      messenger.showSnackBar(SnackBar(content: Text(_mensagemErroLigacao(e, 'Não foi possível desligar o item.'))));
+      messenger.showSnackBar(SnackBar(content: Text(_mensagemErroLigacao(e, 'Não foi possível desligar o controle de estoque.'))));
     } finally {
       _aoVoltarDaEdicao();
     }
@@ -3956,8 +3937,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ),
           );
 
-    // Receita: filtro "Virou item" — Sim, Não ou TODAS (sem filtro).
-    final receitaVirouItemFilterField = (!isReceita || _contextReceitaId != null)
+    // Receita: filtro "Controla estoque" — Sim, Não ou TODAS (sem filtro).
+    final receitaEstoqueFilterField = (!isReceita || _contextReceitaId != null)
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -3971,22 +3952,22 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 2),
                 child: Row(
                   children: [
-                    Icon(Icons.published_with_changes_rounded, size: 18, color: cs.onSurfaceVariant),
+                    Icon(Icons.inventory_2_outlined, size: 18, color: cs.onSurfaceVariant),
                     const SizedBox(width: 10),
-                    Text('Virou item:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                    Text('Controla estoque:', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: SearchableSelectField<bool?>(
                         decoration: _filtroSemBordaDecoration,
                         hint: 'TODAS',
-                        value: _receitaVirouItemFiltro,
+                        value: _receitaEstoqueFiltro,
                         options: const [
                           SearchableOption<bool?>(value: null, label: 'TODAS'),
                           SearchableOption<bool?>(value: true, label: 'Sim'),
                           SearchableOption<bool?>(value: false, label: 'Não'),
                         ],
                         onChanged: (v) => setState(() {
-                          _receitaVirouItemFiltro = v;
+                          _receitaEstoqueFiltro = v;
                           _applyReceitaFilter();
                         }),
                       ),
@@ -4660,7 +4641,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                               : () => _openReceitaPdf(
                                     [for (final r in visibleRows) (r['receitaid'] as num?)?.toInt()].whereType<int>().toList(),
                                     filtroNome: _receitaSearchQuery,
-                                    filtroVirouItem: switch (_receitaVirouItemFiltro) { true => 'Sim', false => 'Não', null => '' },
+                                    filtroEstoque: switch (_receitaEstoqueFiltro) { true => 'Sim', false => 'Não', null => '' },
                                     escolherTipo: true,
                                   ),
                           icon: Icon(Icons.picture_as_pdf_rounded, color: cs.primary),
@@ -4694,7 +4675,7 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
             ],
             const SizedBox(height: AppSpacing.sm),
             receitaFilterField,
-            receitaVirouItemFilterField,
+            receitaEstoqueFilterField,
             produtoFilterField,
             produtoCategoriaFilterField,
             itemFilterField,
@@ -4759,11 +4740,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
                                       : widget.definition.keyName == 'item' && row['itemid'] is num
                                           ? () => _openItemUsoPdf(row)
                                           : null,
-                                  onVirouItem: widget.definition.keyName == 'receita' && row['receitaid'] is num
-                                      ? () => _alternarVirouItem(row)
-                                      : null,
-                                  onCadastrarItem: widget.definition.keyName == 'receita' && _receitaVirouItem(row) && _receitaItemLigado(row) == null
-                                      ? () => _virarItem(row)
+                                  onControlarEstoque: widget.definition.keyName == 'receita' && row['receitaid'] is num
+                                      ? () => _alternarControleEstoque(row)
                                       : null,
                                   onAbrirTela: widget.definition.keyName == 'receita' ? (rota) => _abrirTelaDaReceita(row, rota) : null,
                                   onDestacar: () => _marcarRegistroEditado(row),
@@ -6724,8 +6702,7 @@ class _RowCard extends StatelessWidget {
     this.onRefreshRequested,
     this.onCopy,
     this.onPdf,
-    this.onVirouItem,
-    this.onCadastrarItem,
+    this.onControlarEstoque,
     this.onAbrirTela,
     this.onDestacar,
     this.onVoltarDestaque,
@@ -6789,11 +6766,8 @@ class _RowCard extends StatelessWidget {
   /// Receita: PDF só desta receita.
   final VoidCallback? onPdf;
 
-  /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
-  final VoidCallback? onVirouItem;
-
-  /// Receita que virou item: abre o Novo Item preenchido com a receita.
-  final VoidCallback? onCadastrarItem;
+  /// Receita: liga/desliga o estoque próprio do que ela faz.
+  final VoidCallback? onControlarEstoque;
 
   /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
   /// deixando a receita em destaque na volta.
@@ -7038,8 +7012,7 @@ class _RowCard extends StatelessWidget {
                             onRefreshRequested: onRefreshRequested,
                             onCopy: onCopy,
                             onPdf: onPdf,
-                            onVirouItem: onVirouItem,
-                            onCadastrarItem: onCadastrarItem,
+                            onControlarEstoque: onControlarEstoque,
                             onAbrirTela: onAbrirTela,
                             onDestacar: onDestacar,
                             onVoltarDestaque: onVoltarDestaque,
@@ -7136,7 +7109,7 @@ class _RowCard extends StatelessWidget {
                           const _StatusBadge(text: 'INATIVO'),
                         ],
                         const SizedBox(width: AppSpacing.sm),
-                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onCadastrarItem: onCadastrarItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+                        _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onControlarEstoque: onControlarEstoque, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
                       ],
                     )
                   else
@@ -7342,7 +7315,7 @@ class _RowCard extends StatelessWidget {
             if (!embedActionsInTitleLine) ...[
               const SizedBox(width: AppSpacing.sm),
               // Padrão do app: lápis e lixeira em uma única linha.
-              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onVirouItem: onVirouItem, onCadastrarItem: onCadastrarItem, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
+              _RowActions(definition: definition, row: row, onEdit: onEdit, onDelete: onDelete, onRefreshRequested: onRefreshRequested, onCopy: onCopy, onPdf: onPdf, onControlarEstoque: onControlarEstoque, onAbrirTela: onAbrirTela, onDestacar: onDestacar, onVoltarDestaque: onVoltarDestaque, onPrecoVenda: onPrecoVenda, horizontal: true, posicao: posicao, posicaoNaLinha: _posicaoNaLinha(context)),
             ],
           ],
         ),
@@ -7896,8 +7869,7 @@ class _RowActions extends StatelessWidget {
     this.onRefreshRequested,
     this.onCopy,
     this.onPdf,
-    this.onVirouItem,
-    this.onCadastrarItem,
+    this.onControlarEstoque,
     this.onAbrirTela,
     this.onDestacar,
     this.onVoltarDestaque,
@@ -7921,11 +7893,8 @@ class _RowActions extends StatelessWidget {
   /// Receita: PDF só desta receita.
   final VoidCallback? onPdf;
 
-  /// Receita: marca/desmarca que a receita virou item (`receita.virouitem`).
-  final VoidCallback? onVirouItem;
-
-  /// Receita que virou item: abre o Novo Item preenchido com a receita.
-  final VoidCallback? onCadastrarItem;
+  /// Receita: liga/desliga o estoque próprio do que ela faz.
+  final VoidCallback? onControlarEstoque;
 
   /// Receita: abre uma tela filha (Ingredientes/Materiais) pela rota,
   /// deixando a receita em destaque na volta.
@@ -7966,8 +7935,8 @@ class _RowActions extends StatelessWidget {
     }
     // Item: origem (Comprado/Produzido) logo abaixo da posição, no mesmo estilo.
     final isItem = definition.keyName == 'item';
-    // Receita: "Virou item" logo abaixo da posição, no mesmo estilo (só quando marcada).
-    final receitaVirouItem = definition.keyName == 'receita' && _GenericCadastroListPageState._receitaVirouItem(row);
+    // Receita: "Controla estoque" logo abaixo da posição, no mesmo estilo.
+    final itemDaReceita = definition.keyName == 'receita' ? _GenericCadastroListPageState._receitaItemLigado(row) : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -7991,30 +7960,12 @@ class _RowActions extends StatelessWidget {
             ),
           ],
         ],
-        if (receitaVirouItem) ...[
+        if (itemDaReceita != null) ...[
           const SizedBox(height: 4),
-          // Item ligado: selo com o nome do item no balão.
-          if (_GenericCadastroListPageState._receitaItemLigado(row) case final ligado?)
-            Tooltip(
-              message: 'Faz o item "${ligado.nome}"',
-              child: const CountBadge('Item ligado', dense: true, outlined: true),
-            )
-          // Ao lado do selo: cadastrar ou ligar o item.
-          else if (onCadastrarItem == null)
-            const CountBadge('Virou item', dense: true, outlined: true)
-          else
-            // Mesma altura: o botão estica até a altura do selo.
-            IntrinsicHeight(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _CadastrarItemButton(onPressed: onCadastrarItem!),
-                  const SizedBox(width: 4),
-                  const CountBadge('Virou item', dense: true, outlined: true),
-                ],
-              ),
-            ),
+          Tooltip(
+            message: 'Item "${itemDaReceita.nome}" no Estoque de Produção',
+            child: const CountBadge('Controla estoque', dense: true, outlined: true),
+          ),
         ],
       ],
     );
@@ -8055,17 +8006,17 @@ class _RowActions extends StatelessWidget {
       final Widget delBtn = AppActionIconButton.delete(onPressed: onDelete);
       final copyBtn = onCopy == null ? null : AppActionIconButton.copiar(onPressed: onCopy, tooltip: 'Copiar para uma nova receita');
       final pdfBtn = onPdf == null ? null : AppActionIconButton.pdf(onPressed: onPdf, tooltip: 'PDF desta receita (relatório ou produtos que a usam)');
-      final virouItemBtn = onVirouItem == null
+      final estoqueBtn = onControlarEstoque == null
           ? null
-          : AppActionIconButton.virouItem(marcado: _GenericCadastroListPageState._receitaVirouItem(row), onPressed: onVirouItem);
+          : AppActionIconButton.controlarEstoque(ligado: _GenericCadastroListPageState._receitaControlaEstoque(row), onPressed: onControlarEstoque);
 
-      // Ordem: Ingredientes, Materiais, PDF, Copiar, Virou item, Editar, Excluir.
+      // Ordem: Ingredientes, Materiais, PDF, Copiar, Controlar estoque, Editar, Excluir.
       final botoes = <Widget>[
         ingBtn,
         matBtn,
         if (pdfBtn != null) pdfBtn,
         if (copyBtn != null) copyBtn,
-        if (virouItemBtn != null) virouItemBtn,
+        if (estoqueBtn != null) estoqueBtn,
         editBtn,
         delBtn,
       ];
@@ -8288,48 +8239,6 @@ class _RowActions extends StatelessWidget {
         editBtn,
         if (canDelete) ...[const SizedBox(height: 2), delBtn],
       ],
-    );
-  }
-}
-
-/// Botão "Cadastrar item" ao lado do selo "Virou item" da receita: só o
-/// ícone, no mesmo formato e altura do selo (CountBadge contornado e
-/// compacto); o texto aparece ao passar o mouse.
-class _CadastrarItemButton extends StatelessWidget {
-  const _CadastrarItemButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cor = isDark ? const Color(0xFFF38B74) : AppBrandColors.terracotta;
-    // Mesma altura do texto do selo (labelSmall), com o mesmo respiro vertical (2).
-    final estilo = Theme.of(context).textTheme.labelSmall;
-    final alturaTexto = (estilo?.fontSize ?? 11) * (estilo?.height ?? 1.45);
-    final raio = BorderRadius.circular(AppRadius.lg);
-    return Tooltip(
-      message: 'Cadastrar ou ligar o item',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: raio,
-          child: Ink(
-            decoration: BoxDecoration(border: Border.all(color: AppBrandColors.terracotta), borderRadius: raio),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            // Ícone um pouco menor que a linha de texto: ao lado do selo, o botão
-            // estica até a altura dele (nunca o contrário).
-            child: Center(
-              heightFactor: 1,
-              child: SizedBox(
-                height: alturaTexto,
-                child: Icon(Icons.add_box_outlined, size: alturaTexto * 0.9, color: cor),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

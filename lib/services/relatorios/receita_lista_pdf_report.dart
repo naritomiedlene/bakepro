@@ -18,7 +18,7 @@ class ReceitaListaPdfReport {
     required PdfPageFormat format,
     required String empresa,
     required String filtroNome,
-    required String filtroVirouItem,
+    required String filtroEstoque,
     required List<Map<String, dynamic>> receitas,
   }) {
     String texto(Object? v) {
@@ -36,7 +36,7 @@ class ReceitaListaPdfReport {
       infoLinhas: [
         'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}',
         'Nome contém: ${filtroNome.isEmpty ? '(sem filtro)' : '"$filtroNome"'}'
-            '${filtroVirouItem.isEmpty ? '' : '   |   Virou item: $filtroVirouItem'}'
+            '${filtroEstoque.isEmpty ? '' : '   |   Controla estoque: $filtroEstoque'}'
             '   |   Receitas: ${ordenadas.length}',
       ],
       headers: const ['Nome', 'Descrição'],
