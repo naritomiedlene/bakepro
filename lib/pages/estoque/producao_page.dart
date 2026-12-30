@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bakepro/components/action_icon_button.dart';
 import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/count_badge.dart';
@@ -50,6 +52,10 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
   final Map<_Filtro, DateTimeRange?> _periodos = {_Filtro.produzidas: _ultimos30Dias()};
   final _busca = TextEditingController();
 
+  /// Quantas há em cada status, no período dele. Vazio = ainda não contou.
+  Map<_Filtro, int> _quantidades = const {};
+  int _contagem = 0;
+
   static DateTimeRange _ultimos30Dias() {
     final hoje = hojeSemHora();
     return DateTimeRange(start: hoje.subtract(const Duration(days: 30)), end: hoje);
@@ -69,8 +75,26 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
     super.dispose();
   }
 
+  /// Sem a contagem, o filtro funciona igual, só sem os números.
+  Future<void> _contar(int empresaId) async {
+    final vez = ++_contagem;
+    Map<_Filtro, int> quantidades;
+    try {
+      final n = await Future.wait([
+        for (final f in _Filtro.values)
+          ProducaoService.contar(empresaId, status: f.codigo, de: _periodos[f]?.start, ate: _periodos[f]?.end),
+      ]);
+      quantidades = {for (final f in _Filtro.values) f: n[f.index]};
+    } catch (e) {
+      debugPrint('Produção: contagem por status falhou: $e');
+      quantidades = const {};
+    }
+    if (mounted && vez == _contagem) setState(() => _quantidades = quantidades);
+  }
+
   Future<void> _load({bool silent = false}) async {
     final empresaId = _empresaId;
+    if (empresaId != null) unawaited(_contar(empresaId));
     final filtro = _filtro, periodo = _periodos[_filtro];
     setState(() {
       if (!silent || _rows.isEmpty) _loading = true;
@@ -226,7 +250,7 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
       initialValue: _filtro,
       isExpanded: true,
       decoration: const InputDecoration(labelText: 'Status'),
-      items: [for (final f in _Filtro.values) DropdownMenuItem(value: f, child: Text(f.nome, maxLines: 1, overflow: TextOverflow.ellipsis))],
+      items: [for (final f in _Filtro.values) DropdownMenuItem(value: f, child: Text(_quantidades[f] == null ? f.nome : '${f.nome} (${_quantidades[f]})', maxLines: 1, overflow: TextOverflow.ellipsis))],
       onChanged: (f) {
         if (f != null && f != _filtro) _filtrar(f, _periodos[f]);
       },

@@ -106,7 +106,7 @@ Como ficou:
 - Lote vencido nunca é escolhido sozinho.
 - **Voltar para Registrada** (`app_producao_voltar`, só administrador, conferido também no banco): estorna tudo e cancela as bases feitas junto (`producao.producaopaiid`), que podem não ser refeitas. Se parte do que foi feito já saiu, não volta.
 - **Cancelar:** só a registrada. A produzida precisa voltar antes.
-- **Filtro da lista:** por status, abrindo em Registrada com todas as datas. Cada status guarda o seu período (`dataproducao`); as produzidas começam nos últimos 30 dias, as demais com todas as datas.
+- **Filtro da lista:** por status, abrindo em Registrada com todas as datas. Cada status guarda o seu período (`dataproducao`); as produzidas começam nos últimos 30 dias, as demais com todas as datas. O número ao lado do status conta só o período dele.
 
 ### 7. Histórico
 Por item, período, tipo e usuário, com total das perdas em R$.

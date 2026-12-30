@@ -285,6 +285,15 @@ class ProducaoService {
     return [for (final r in rows) Producao.deRow(r)];
   }
 
+  /// Quantas produções [listar] encontraria com o mesmo filtro, sem o [limite].
+  static Future<int> contar(int empresaId, {String? status, DateTime? de, DateTime? ate}) {
+    var consulta = _db.from('producao').count(CountOption.exact).eq('empresaid', empresaId);
+    if (status != null) consulta = consulta.eq('status', status);
+    if (de != null) consulta = consulta.gte('dataproducao', _iso(de));
+    if (ate != null) consulta = consulta.lte('dataproducao', _iso(ate));
+    return consulta;
+  }
+
   /// O que a produção usou e o que entrou. O que foi desfeito só vem na cancelada.
   static Future<List<ProducaoMov>> movimentos(Producao p) async {
     final rows = await _db
