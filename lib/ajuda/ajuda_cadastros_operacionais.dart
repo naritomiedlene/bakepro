@@ -222,13 +222,26 @@ const Map<String, AjudaTela> ajudaCadastrosOperacionais = {
       AjudaTopico('Não consigo excluir um tipo', 'Ele já foi usado em alguma encomenda. Mude o status para inativo e ele deixa de aparecer nas novas.'),
     ],
   ),
+  'localestoque': AjudaTela(
+    titulo: 'Local de Estoque',
+    resumo: 'Onde você guarda o que comprou e o que produziu: cada prateleira, geladeira, freezer ou adega.',
+    campos: [
+      AjudaTopico('Nome', 'Como a equipe chama o lugar. Exemplo: Freezer 2.'),
+      AjudaTopico('Conservação', 'Ambiente, adega, geladeira ou freezer. É ela que define o prazo de validade do que fica guardado ali.'),
+      AjudaTopico('Status', 'Local inativo não aparece para lotes novos.'),
+    ],
+    duvidas: [
+      AjudaTopico('Comprei outro freezer', 'Clique em Novo e cadastre, com a conservação Freezer. Pode ter quantos quiser.'),
+      AjudaTopico('Não consigo mudar a conservação ou excluir', 'O local já teve lotes. Cadastre outro e deixe este inativo.'),
+    ],
+  ),
   'configuracoes': AjudaTela(
     titulo: 'Configurações',
     resumo: 'Como o sistema se comporta na sua empresa. As opções de ligar e escolher são salvas na hora. Onde há um campo para digitar, clique no botão de salvar ao lado.',
     campos: [
       AjudaTopico('Cadastro de Fornecedor', 'Escolhe se CNPJ e Razão social aparecem e são obrigatórios.'),
       AjudaTopico('Custo dos itens', 'Quantos dias de compras entram no custo médio.'),
-      AjudaTopico('Controle de estoque', 'Escolhe se a falta de estoque impede produzir ou vender. Voltar para "Sem controle" pede o email e a senha de um administrador.'),
+      AjudaTopico('Controle de estoque', 'Com controle, as compras concluídas entram no estoque, e a falta de saldo vai impedir produzir e embalar. Deixe sem controle até essas saídas automáticas entrarem no sistema. Aqui você também define quantos dias antes avisar que um lote vai vencer. Voltar para "Sem controle" pede o email e a senha de um administrador.'),
       AjudaTopico('Pedidos', 'O papel das impressões, o prazo para um pedido não pago ficar em vermelho e a margem somada ao frete cotado.'),
       AjudaTopico('Encomendas', 'Quantas encomendas aceitas cabem em um dia. Um dia diferente é ajustado na agenda de Encomendas.'),
       AjudaTopico('Área de entrega', 'As cidades atendidas e o raio máximo. Sem cidade cadastrada, a entrega é aceita em qualquer uma. O raio só vale depois de localizar a confeitaria.'),

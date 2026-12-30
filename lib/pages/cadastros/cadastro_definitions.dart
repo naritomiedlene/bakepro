@@ -887,18 +887,10 @@ class Cadastros {
           fk: CadastroForeignKey(table: 'item', idColumn: 'itemid', labelColumn: 'nome', scopedByEmpresa: true),
         ),
         CadastroField(column: 'descricao', label: 'Descrição', type: CadastroFieldType.text),
-        // Schema update (Supabase):
-        // - qteproduzida -> qtdestoque
-        // - estoqueminimodelivery -> estoqueminimo
-        // - removed: diaproducao, deliveryflag, rateiodespesaid, valordespesarateada
-        // Schema update (Supabase): added `qtdestoqueinicial`
-        // NOT NULL no BD (default 0)
-        CadastroField(column: 'qtdestoqueinicial', label: 'Qtde de estoque inicial', type: CadastroFieldType.number, required: true),
         // Quantidade produzida usada no rateio/cálculos de receita.
         // NOT NULL no BD (default 0)
         CadastroField(column: 'qtdproduzida', label: 'Qtde produzida', type: CadastroFieldType.number, required: true),
-        // NOT NULL no BD
-        CadastroField(column: 'estoqueminimo', label: 'Estoque mínimo', type: CadastroFieldType.number, required: true),
+        // Estoque mínimo e quantidade inicial ficam na tela de estoque (sql/estoque.sql).
         CadastroField(column: 'valorvenda', label: 'Valor venda', type: CadastroFieldType.number),
         // Cupom fiscal: opcionais (só para quem emite). SQL: sql/produto_fiscal.sql.
         CadastroField(column: 'ncm', label: 'NCM', type: CadastroFieldType.text),
@@ -981,6 +973,42 @@ class Cadastros {
         CadastroField(column: 'diasquitacaosaldo', label: 'Quitar o saldo (dias antes da entrega)', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'diascancelamento', label: 'Prazo de cancelamento (dias antes da entrega)', type: CadastroFieldType.number, required: true),
         CadastroField(column: 'percentualretencao', label: 'Retenção fora do prazo (% do sinal)', type: CadastroFieldType.number, required: true),
+        CadastroField(
+          column: 'status',
+          label: 'Status',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'A', label: 'Ativo'),
+            CadastroOption(value: 'I', label: 'Inativo'),
+          ],
+        ),
+      ],
+    ),
+
+    // Onde os lotes ficam guardados. A conservação define a validade: com lotes,
+    // o banco não deixa mudar. SQL: sql/estoque.sql.
+    CadastroDefinition(
+      keyName: 'localestoque',
+      title: 'Local de Estoque',
+      table: 'localestoque',
+      idColumn: 'localestoqueid',
+      scopedByEmpresa: true,
+      displayColumns: ['nome', 'conservacao', 'status'],
+      fields: [
+        CadastroField(column: 'nome', label: 'Nome', type: CadastroFieldType.text, required: true),
+        CadastroField(
+          column: 'conservacao',
+          label: 'Conservação',
+          type: CadastroFieldType.option,
+          required: true,
+          options: [
+            CadastroOption(value: 'A', label: 'Ambiente'),
+            CadastroOption(value: 'D', label: 'Adega'),
+            CadastroOption(value: 'G', label: 'Geladeira'),
+            CadastroOption(value: 'F', label: 'Freezer'),
+          ],
+        ),
         CadastroField(
           column: 'status',
           label: 'Status',
@@ -1262,6 +1290,7 @@ class Cadastros {
     'classificacaokit': Icons.label_rounded,
     'tipoendereco': Icons.home_work_rounded,
     'tipoencomenda': Icons.cake_rounded,
+    'localestoque': Icons.kitchen_rounded,
     'cliente': Icons.person_pin_circle_rounded,
     'produtoreceita': Icons.link_rounded,
     'receita': Icons.receipt_long_rounded,

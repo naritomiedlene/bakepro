@@ -1364,7 +1364,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
     // Defaults: newly added numeric columns that are NOT NULL in the DB.
     // Keep this conservative and only apply on insert.
     if (!_isEdit) {
-      for (final col in const ['custounitario', 'qtdestoqueinicial', 'taxadelivery', 'qtdembalagem', 'qtditemporembalagem']) {
+      for (final col in const ['custounitario', 'taxadelivery', 'qtdembalagem', 'qtditemporembalagem']) {
         final ctrl = _ctrls[col];
         if (ctrl == null) continue;
         if (ctrl.text.trim().isEmpty) {
@@ -2884,7 +2884,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
 		   // Mask: 0,00 (monetário)
 		   inputFormatters = const [_PtBrCentsFormatter(maxIntDigits: 7)];
          } else
-        if (_isProduto && (f.column == 'qtdestoqueinicial' || f.column == 'qtdproduzida' || f.column == 'estoqueminimo')) {
+        if (_isProduto && f.column == 'qtdproduzida') {
          keyboardType = const TextInputType.numberWithOptions(decimal: false, signed: false);
          inputFormatters = [
             // Limit to 5 digits (max 99999)
@@ -4143,6 +4143,7 @@ class _GenericCadastroFormSheetState extends State<GenericCadastroFormSheet> {
         'classificacaokit': 'Já existe uma classificação de kit com este nome para esta empresa.',
         'tipoendereco': 'Já existe um tipo de endereço com este nome para esta empresa.',
         'tipoencomenda': 'Já existe um tipo de encomenda com este nome para esta empresa.',
+        'localestoque': 'Já existe um local de estoque com este nome para esta empresa.',
       }[widget.definition.keyName];
       if (nomeUnicoMsg != null) {
         final table = widget.definition.table;

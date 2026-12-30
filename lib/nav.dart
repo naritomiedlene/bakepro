@@ -24,6 +24,7 @@ import 'package:bakepro/pages/cadastros/kit/kit_cascade_page.dart';
 import 'package:bakepro/pages/cadastros/cliente/cliente_cascade_page.dart';
 import 'package:bakepro/pages/compras/compras_router_page.dart';
 import 'package:bakepro/pages/encomendas/encomenda_list_page.dart';
+import 'package:bakepro/pages/estoque/estoque_page.dart';
 import 'package:bakepro/pages/encomendas/encomenda_page.dart';
 import 'package:bakepro/pages/pedidos/pedido_list_page.dart';
 import 'package:bakepro/pages/pedidos/pedido_page.dart';
@@ -304,14 +305,14 @@ class AppRouter {
             path: AppRoutes.estoqueProducao,
             name: 'estoqueProducao',
             pageBuilder: (context, state) => const NoTransitionPage(
-              child: PlaceholderPage(title: 'Estoque de Produção'),
+              child: FiltroEmpresa(permiteTodas: false, child: EstoquePage(key: ValueKey('estoque-producao'), produtos: false)),
             ),
           ),
           GoRoute(
             path: AppRoutes.estoqueProdutos,
             name: 'estoqueProdutos',
             pageBuilder: (context, state) => const NoTransitionPage(
-              child: PlaceholderPage(title: 'Estoque de Produtos'),
+              child: FiltroEmpresa(permiteTodas: false, child: EstoquePage(key: ValueKey('estoque-produtos'), produtos: true)),
             ),
           ),
           GoRoute(

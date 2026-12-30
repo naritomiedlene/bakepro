@@ -84,6 +84,26 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.atualizar({required VoidCallback? onPressed, String tooltip = 'Atualizar'})
       : this._(_ActionKind.atualizar, icon: Icons.sync_rounded, tooltip: tooltip, onPressed: onPressed);
 
+  /// Estoque: lotes do item ou produto.
+  const AppActionIconButton.lotes({required VoidCallback? onPressed, String tooltip = 'Ver lotes'})
+      : this._(_ActionKind.visualizar, icon: Icons.layers_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Estoque: lança uma perda.
+  const AppActionIconButton.perda({required VoidCallback? onPressed, String tooltip = 'Lançar perda'})
+      : this._(_ActionKind.cancelar, icon: Icons.trending_down_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Estoque: conta o que existe de fato.
+  const AppActionIconButton.contar({required VoidCallback? onPressed, String tooltip = 'Contar'})
+      : this._(_ActionKind.avancar, icon: Icons.fact_check_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Relógio: histórico de movimentações.
+  const AppActionIconButton.historico({required VoidCallback? onPressed, String tooltip = 'Histórico'})
+      : this._(_ActionKind.atualizar, icon: Icons.history_rounded, tooltip: tooltip, onPressed: onPressed);
+
+  /// Ajustes do registro (ex.: mínimo e validade do estoque).
+  const AppActionIconButton.configurar({required VoidCallback? onPressed, String tooltip = 'Configurar'})
+      : this._(_ActionKind.edit, icon: Icons.tune_rounded, tooltip: tooltip, onPressed: onPressed);
+
   /// Lixeira: exclui o registro.
   const AppActionIconButton.delete({required VoidCallback? onPressed, String tooltip = 'Excluir'})
       : this._(_ActionKind.delete, icon: Icons.delete_outline_rounded, tooltip: tooltip, onPressed: onPressed);

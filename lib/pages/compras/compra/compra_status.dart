@@ -1,6 +1,7 @@
 import 'package:bakepro/pages/cadastros/item/item_custo_escolha_sheet.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 /// Status da compra (coluna compra.status, sql/compras_11_status.sql):
 /// - E = Em elaboração (compra nova): itens podem ser lançados e alterados;
@@ -57,7 +58,9 @@ class CompraStatus {
     } catch (e) {
       debugPrint('Mudar status da compra $compraId falhou: $e');
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível mudar o status da compra.')));
+        // BK001: mensagem do banco em português (ex.: parte da compra já saiu do estoque).
+        final motivo = e is PostgrestException && e.code == 'BK001' ? e.message : 'Não foi possível mudar o status da compra.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(motivo)));
       }
       return false;
     }

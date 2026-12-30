@@ -169,11 +169,13 @@ class SupabaseService {
       SupabaseConfig.client.from(table);
 
   /// Handle database errors
-  static String _handleDatabaseError(
+  static Object _handleDatabaseError(
     String operation,
     String table,
     dynamic error,
   ) {
+    // BK001: mensagem do próprio banco, em português, para mostrar na tela.
+    if (error is PostgrestException && error.code == 'BK001') return error;
     if (error is PostgrestException) {
       return 'Failed to $operation from $table: ${error.message}';
     } else {

@@ -34,6 +34,7 @@ import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/components/produto_pdf_dialog.dart';
 import 'package:bakepro/services/totaldespesas_service.dart';
 import 'package:bakepro/services/fk_delete_guard.dart';
+import 'package:bakepro/services/estoque_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/services/embalagem_compra_service.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -1523,8 +1524,8 @@ class _GenericCadastroListPageState extends State<GenericCadastroListPage> with 
         filters['empresaid'] = empresaId;
       }
 
-      // Classificação de Kit, Tipo de Endereço e Tipo de Encomenda: sempre somente da empresa logada (inclusive para o tipo A).
-      if (const {'classificacaokit', 'tipoendereco', 'tipoencomenda'}.contains(widget.definition.keyName)) {
+      // Classificação de Kit, Tipo de Endereço, Tipo de Encomenda e Local de Estoque: sempre somente da empresa logada (inclusive para o tipo A).
+      if (const {'classificacaokit', 'tipoendereco', 'tipoencomenda', 'localestoque'}.contains(widget.definition.keyName)) {
         filters['empresaid'] = empresaId ?? -1;
       }
 
@@ -7739,6 +7740,7 @@ class _RowCard extends StatelessWidget {
     if (col == 'quantidadegrama') return 'Quantidade';
     if (col == 'percentualsinalsugerido') return 'Sinal (%)';
     if (col == 'antecedenciaminimadias') return 'Antecedência (dias)';
+    if (col == 'conservacao') return 'conservação';
     if (col.endsWith('id')) return col;
     return col.replaceAll('_', ' ');
   }
@@ -7751,6 +7753,8 @@ class _RowCard extends StatelessWidget {
       // Evita exibir valores vazios/inesperados como "null".
       return s.isEmpty ? '' : v.toString();
     }
+    // Local de estoque: o nome da conservação, e não o código.
+    if (def.keyName == 'localestoque' && col == 'conservacao') return EstoqueCodigos.conservacoes[v] ?? v.toString();
     // Ingrediente: show quantity with pt-BR decimal comma and 4 decimals (mask 99999,9999).
     if (def.keyName == 'ingrediente' && col == 'quantidadegrama') {
       final n = v is num ? v : num.tryParse(v.toString());

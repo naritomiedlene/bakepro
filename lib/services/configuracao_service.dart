@@ -16,16 +16,18 @@ class ConfiguracaoService {
   static const fornecedorRazaoSocialObrigatoria = 'fornecedor.razaosocial_obrigatoria';
 
   /// Estoque de itens (ingredientes/materiais) com controle: produzir uma
-  /// receita sem estoque suficiente dos itens é barrado. Padrão: sem controle.
+  /// receita sem estoque suficiente dos itens é barrado. Com controle, a compra
+  /// concluída entra no estoque (sql/estoque.sql). Padrão: sem controle.
   static const estoqueItensControlado = 'estoque.itens_controle';
 
   /// Estoque de produtos com controle: montar kits sem estoque suficiente dos
   /// produtos é barrado. Padrão: sem controle.
   static const estoqueProdutosControlado = 'estoque.produtos_controle';
 
-  /// Estoque de kits com controle: vender kits sem estoque suficiente é
-  /// barrado. Padrão: sem controle.
-  static const estoqueKitsControlado = 'estoque.kits_controle';
+  /// Estoque: quantos dias antes da validade o lote aparece em "Vence em breve".
+  /// Configuração numérica; padrão [estoqueVenceDiasPadrao].
+  static const estoqueVenceDias = 'estoque.vence_em_dias';
+  static const estoqueVenceDiasPadrao = 3;
 
   /// Pedido: formato da comanda de embalagem, [papelBobina80] (padrão) ou
   /// [papelA4]. Configuração de texto.
@@ -67,7 +69,6 @@ class ConfiguracaoService {
     fornecedorRazaoSocialObrigatoria: true,
     estoqueItensControlado: false,
     estoqueProdutosControlado: false,
-    estoqueKitsControlado: false,
   };
 
   /// Cache por empresa: chave -> valor gravado.
@@ -129,6 +130,13 @@ class ConfiguracaoService {
     return (n == null || n < 0 || n > 100) ? 0 : n;
   }
 
+  /// Dias de antecedência do aviso "Vence em breve" (padrão
+  /// [estoqueVenceDiasPadrao] se não gravado ou inválido).
+  static Future<int> lerEstoqueVenceDias(int? empresaId, {bool forcar = false}) async {
+    final n = int.tryParse((await lerTexto(empresaId, estoqueVenceDias, forcar: forcar))?.trim() ?? '');
+    return (n == null || n < 1) ? estoqueVenceDiasPadrao : n;
+  }
+
   /// Limite de encomendas por dia (padrão [encomendaLimiteDiaPadrao] se não
   /// gravado ou inválido).
   static Future<int> lerEncomendaLimiteDia(int? empresaId, {bool forcar = false}) async {
@@ -143,7 +151,7 @@ class ConfiguracaoService {
         'empresaid': empresaId,
         'chave': chave,
         'valor': valor,
-        'dataatualizacao': DateTime.now().toIso8601String(),
+        'dataatualizacao': DateTime.now().toUtc().toIso8601String(),
       },
       onConflict: 'empresaid,chave',
     );
@@ -157,7 +165,7 @@ class ConfiguracaoService {
         'empresaid': empresaId,
         'chave': chave,
         'valor': valor ? 'true' : 'false',
-        'dataatualizacao': DateTime.now().toIso8601String(),
+        'dataatualizacao': DateTime.now().toUtc().toIso8601String(),
       },
       onConflict: 'empresaid,chave',
     );

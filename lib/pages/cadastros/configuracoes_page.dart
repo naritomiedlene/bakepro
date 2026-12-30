@@ -2,6 +2,8 @@ import 'package:bakepro/components/ajuda_botao.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/pages/cadastros/cupom_fiscal_config.dart';
 import 'package:bakepro/pages/encomendas/encomenda_limite_config.dart';
+import 'package:bakepro/pages/encomendas/encomenda_widgets.dart';
+import 'package:bakepro/pages/estoque/estoque_vence_config.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -73,7 +75,6 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     ConfiguracaoService.fornecedorRazaoSocialObrigatoria,
     ConfiguracaoService.estoqueItensControlado,
     ConfiguracaoService.estoqueProdutosControlado,
-    ConfiguracaoService.estoqueKitsControlado,
   ];
 
   @override
@@ -768,23 +769,24 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                 ConfiguracaoService.estoqueItensControlado,
                 'Estoque de itens',
                 movimentados: 'ingredientes e materiais',
-                semControle: 'Receitas podem ser produzidas mesmo sem estoque dos ingredientes e materiais.',
-                comControle: 'Produzir uma receita sem estoque suficiente dos ingredientes e materiais é barrado.',
+                semControle: 'Compras não entram no estoque, e receitas podem ser produzidas mesmo sem saldo.',
+                comControle: 'Compras concluídas entram no estoque. Produzir uma receita sem estoque suficiente dos ingredientes e materiais é barrado.',
               ),
               _opcaoEstoque(
                 ConfiguracaoService.estoqueProdutosControlado,
                 'Estoque de produtos',
                 movimentados: 'produtos',
-                semControle: 'Kits podem ser montados mesmo sem estoque dos produtos.',
-                comControle: 'Montar kits sem estoque suficiente dos produtos é barrado.',
+                semControle: 'Pedidos podem ser embalados mesmo sem estoque dos produtos.',
+                comControle: 'Embalar um pedido sem estoque suficiente dos produtos é barrado.',
               ),
-              _opcaoEstoque(
-                ConfiguracaoService.estoqueKitsControlado,
-                'Estoque de kits',
-                movimentados: 'kits',
-                semControle: 'Kits podem ser vendidos mesmo sem estoque.',
-                comControle: 'Vender kits sem estoque suficiente é barrado.',
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.sm),
+                child: AvisoEncomenda(
+                  'Deixe SEM CONTROLE por enquanto: a saída automática ao produzir e ao embalar ainda não está no sistema. '
+                  'Quando estiver, ligue no mesmo dia da contagem inicial.',
+                ),
               ),
+              const EstoqueVenceConfig(),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -870,7 +872,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   }
 
   /// Opção de estoque: "Sem controle" / "Com controle" (padrão: sem controle).
-  /// [movimentados] entra no aviso ao desligar o controle (ex.: "kits").
+  /// [movimentados] entra no aviso ao desligar o controle (ex.: "produtos").
   Widget _opcaoEstoque(
     String chave,
     String titulo, {

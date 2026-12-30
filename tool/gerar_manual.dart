@@ -118,6 +118,15 @@ const _capitulos = <(String, String, List<_Secao>)>[
     ]
   ),
   (
+    'Estoque',
+    'O que você tem, onde está guardado e quando vence.',
+    [
+      _Secao('localestoque', 'Cadastros > Local de Estoque'),
+      _Secao('estoque_producao', 'Operacional > Estoque de Produção'),
+      _Secao('estoque_produtos', 'Operacional > Estoque de Produtos'),
+    ]
+  ),
+  (
     'Relatórios',
     'O que foi vendido, quanto sobrou e o que preparar.',
     [

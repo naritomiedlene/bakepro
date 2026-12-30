@@ -87,6 +87,7 @@ const Map<String, Map<String, int>> dbColumnMaxLengths = {
   'pedidopagamento': {'observacao': 200},
   'pedidokit': {'personalizacao': 500},
   'pedidoproduto': {'personalizacao': 500},
+  'localestoque': {'nome': 40},
   'tipoencomenda': {'nome': 40},
   'tipoendereco': {'nome': 20},
   'tipoitem': {'nome': 30},

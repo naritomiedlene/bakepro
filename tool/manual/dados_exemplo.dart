@@ -67,7 +67,7 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
       add('perfil', {'empresaid': _empresa, 'nome': nome, 'tipo': tipo, 'status': 'A'}),
   ];
   const atendimento = {'cliente', 'pedido', 'encomenda', 'kit', 'rel_doces_vendidos', 'tipoendereco'};
-  const producao = {'item', 'receita', 'lista_itens', 'compra', 'rel_composicao_kits', 'fornecedor', 'marca'};
+  const producao = {'estoque_producao', 'estoque_produtos', 'item', 'receita', 'lista_itens', 'compra', 'rel_composicao_kits', 'fornecedor', 'marca'};
   for (final (i, (chave, nome, funcoes)) in menus.indexed) {
     final menuId = add('menu', {'chave': chave, 'nome': nome, 'ordem': i + 1});
     for (final (j, (fc, fn, grupo, liberada)) in funcoes.indexed) {
@@ -265,8 +265,6 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
       'cfop': null,
       'csosn': null,
       'origemfiscal': '0',
-      'estoqueminimo': 0,
-      'qtdestoqueinicial': 0,
     });
     produtos[nome] = id;
     usa.forEach((r, q) => add('produtoreceita', {'produtoid': id, 'receitaid': receitas[r], 'quantidadereceita': q}));
@@ -576,6 +574,111 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
   encomenda(10, 3, 2, 'Chá de bebê', 'O', {'Beijinho': (120, 2.20, 'Forminhas verdes')});
   encomenda(75, 3, 3, 'Casamento Joana e Leo', 'E', {'Brigadeiro tradicional': (400, 2.40, null), 'Beijinho': (300, 2.20, null)}, frete: 40);
   encomenda(14, 2, 2, 'Festa junina', 'C', {'Brigadeiro tradicional': (100, 2.40, null)});
+
+  // Estoque ----------------------------------------------------------------------------------
+  final locais = {
+    for (final (n, c) in const [('Prateleira', 'A'), ('Adega', 'D'), ('Geladeira', 'G'), ('Freezer 1', 'F'), ('Freezer 2', 'F')])
+      n: add('localestoque', {'empresaid': _empresa, 'nome': n, 'conservacao': c, 'status': 'A'}),
+  };
+  // Entradas e saídas: (tipo, quantidade, dias atrás, motivo). Validade em dias a partir de hoje.
+  void lote(int estoque, String local, int? validade, num custo, List<(String, num, int, String?)> movs, {int? feito, int? compraItem}) {
+    final id = add('estoquelote', {
+      'empresaid': _empresa,
+      'estoqueid': estoque,
+      'compraitemid': compraItem,
+      'producaoid': null,
+      'localestoqueid': locais[local],
+      'datafabricacao': feito == null ? null : data(feito),
+      'datavalidade': validade == null ? null : data(-validade),
+      'custounitario': custo,
+      'saldo': 0,
+    });
+    num saldo = 0;
+    for (final (tipo, q, atras, motivo) in movs) {
+      saldo += q;
+      add('estoquemov', {
+        'empresaid': _empresa,
+        'estoqueloteid': id,
+        'tipo': tipo,
+        'quantidade': q,
+        'saldolote': saldo,
+        'custounitario': custo,
+        'motivo': motivo,
+        'observacao': tipo == 'A' ? 'Contagem' : null,
+        'pedidoid': null,
+        'usuarioid': 3,
+        'datamov': dia(atras, 9 + id % 8, (id * 11) % 60),
+      });
+    }
+    b['estoquelote']!.last['saldo'] = saldo;
+  }
+
+  // (nome, validade, custo da contagem, movimentações)
+  const lotesItens = <String, List<(String, int?, List<(String, num, int, String?)>)>>{
+    'Leite condensado': [('Prateleira', 120, [('I', 9480, 12, null)]), ('Prateleira', 210, [('C', 4740, 3, null)])],
+    'Creme de leite': [('Prateleira', 2, [('I', 1200, 12, null), ('D', -200, 4, 'Q')]), ('Prateleira', 75, [('C', 2400, 3, null)])],
+    'Chocolate meio amargo': [('Adega', 160, [('I', 3500, 12, null), ('A', -120, 5, null)])],
+    'Manteiga sem sal': [('Geladeira', 24, [('I', 1500, 12, null)])],
+    'Coco ralado': [('Prateleira', -3, [('I', 400, 12, null)])],
+    'Farinha de trigo': [('Prateleira', 60, [('I', 6200, 12, null)])],
+    'Caixa para 4 doces': [('Prateleira', null, [('I', 90, 12, null)])],
+    'Forminha nº 4': [('Prateleira', null, [('I', 640, 12, null)])],
+    'Ganache meio amarga': [('Geladeira', 2, [('I', 450, 2, null)]), ('Freezer 1', 40, [('I', 700, 12, null), ('D', -150, 6, 'S')])],
+  };
+  const lotesProdutos = <String, List<(String, int?, List<(String, num, int, String?)>)>>{
+    'Brigadeiro tradicional': [('Geladeira', 3, [('I', 80, 2, null)]), ('Freezer 2', 55, [('I', 150, 9, null)])],
+    'Beijinho': [('Geladeira', 5, [('I', 60, 2, null), ('D', -4, 1, 'Q')])],
+    'Brownie com ganache': [('Freezer 2', 38, [('I', 32, 9, null)])],
+  };
+  const minimos = {'Leite condensado': 5000, 'Creme de leite': 2000, 'Coco ralado': 1000, 'Caixa para 4 doces': 100, 'Ovos': 1500, 'Brigadeiro tradicional': 60, 'Beijinho': 60, 'Brownie tradicional': 20};
+  const reservas = {'Caixa para 4 doces': 22, 'Fita de cetim': 900, 'Brigadeiro tradicional': 210, 'Beijinho': 100, 'Brownie com ganache': 24};
+  void estoque(String nome, {int? item, int? produto, required bool validade, required String conservacao, required num custo}) {
+    final id = add('estoque', {
+      'empresaid': _empresa,
+      'itemid': item,
+      'produtoid': produto,
+      'controlavalidade': validade,
+      'conservacao': conservacao,
+      'diasambiente': null,
+      'diasadega': null,
+      'diasgeladeira': produto != null || conservacao == 'G' ? 7 : null,
+      'diasfreezer': produto != null || conservacao == 'G' ? 60 : null,
+      'estoqueminimo': minimos[nome] ?? 0,
+      'estoqueseguranca': 0,
+    });
+    for (final (local, vence, movs) in (produto == null ? lotesItens : lotesProdutos)[nome] ?? const <(String, int?, List<(String, num, int, String?)>)>[]) {
+      final naCompra = movs.first.$1 == 'C' ? b['compraitem']!.firstWhere((c) => c['itemid'] == item)['compraitemid'] as int : null;
+      lote(id, local, vence, custo, movs, feito: produto != null || conservacao == 'G' ? movs.first.$3 : null, compraItem: naCompra);
+    }
+    final meus = [...?b['estoquelote']?.where((l) => l['estoqueid'] == id && (l['saldo'] as num) > 0)];
+    bool venceu(Linha l) => l['datavalidade'] != null && (l['datavalidade'] as String).compareTo(data(0)) < 0;
+    final bons = meus.where((l) => !venceu(l)).toList();
+    num soma(Iterable<Linha> ls) => ls.fold<num>(0, (t, l) => t + (l['saldo'] as num));
+    final datas = [for (final l in bons) if (l['datavalidade'] != null) l['datavalidade'] as String]..sort();
+    (b['estoquesaldo'] ??= []).add({
+      'estoqueid': id,
+      'empresaid': _empresa,
+      'itemid': item,
+      'produtoid': produto,
+      'saldo': soma(bons),
+      'vencido': soma(meus.where(venceu)),
+      'reservado': reservas[nome] ?? 0,
+      'disponivel': soma(bons) - (reservas[nome] ?? 0),
+      'proximavalidade': datas.firstOrNull,
+    });
+  }
+
+  for (final i in b['item']!) {
+    final base = i['receitaid'] != null;
+    estoque(i['nome'] as String,
+        item: i['itemid'] as int,
+        validade: base || const [1, 5].contains(i['tipoitemid']),
+        conservacao: base ? 'G' : 'A',
+        custo: i['custounitario'] as num);
+  }
+  for (final p in b['produto']!.where((p) => p['tipo'] == 'F')) {
+    estoque(p['nome'] as String, produto: p['produtoid'] as int, validade: true, conservacao: 'G', custo: 0.85);
+  }
 
   // Preferências ------------------------------------------------------------------------------
   for (final (c, v) in const [('pedido.frete_margem_pct', '10'), ('pedido.receber_atraso_dias', '7'), ('item.custo_medio_dias', '90'), ('entrega.origem_lat', '-23.5505000'), ('entrega.origem_lon', '-46.6333000')]) {

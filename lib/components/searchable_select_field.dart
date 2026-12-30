@@ -53,7 +53,11 @@ class SearchableSelectField<T> extends StatefulWidget {
     this.createLabel,
     this.onCreate,
     this.optionMaxLines = 1,
+    this.selectedMaxLines = 1,
   });
+
+  /// Linhas da opção escolhida, no campo fechado.
+  final int selectedMaxLines;
 
   /// Linhas de cada opção na lista (rótulos longos, ex.: embalagens de compra).
   final int optionMaxLines;
@@ -210,7 +214,7 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
     if (selected != null) {
       content = Text(
         selected.label,
-        maxLines: 1,
+        maxLines: widget.selectedMaxLines,
         overflow: TextOverflow.ellipsis,
         style: _enabled ? baseStyle : baseStyle.copyWith(color: cs.onSurface.withValues(alpha: 0.38)),
       );

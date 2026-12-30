@@ -68,6 +68,9 @@ class FkDeleteGuard {
     'tipoencomenda': [
       FkReference(referencingTable: 'encomenda', referencingColumn: 'tipoencomendaid', referencingTitle: 'Encomenda'),
     ],
+    'localestoque': [
+      FkReference(referencingTable: 'estoquelote', referencingColumn: 'localestoqueid', referencingTitle: 'Lote de estoque'),
+    ],
   };
 
   static List<FkReference> _buildInboundReferences({required String table}) {
@@ -90,6 +93,18 @@ class FkDeleteGuard {
     return false;
   }
 
+  /// O item ou produto já teve lote de estoque (a ligação passa pela tabela
+  /// `estoque`). Falha na consulta não bloqueia: o banco também confere.
+  static Future<bool> _temLote(String coluna, dynamic id) async {
+    try {
+      final rows = await SupabaseConfig.client.from('estoquelote').select('estoqueloteid, estoque!inner($coluna)').eq('estoque.$coluna', id).limit(1);
+      return rows.isNotEmpty;
+    } catch (e) {
+      debugPrint('FkDeleteGuard: conferir lotes falhou: $e');
+      return false;
+    }
+  }
+
   /// Returns a decision about whether deletion is allowed.
   ///
   /// [keyName] should be the cadastro keyName (e.g. 'empresa'). It's used to
@@ -107,6 +122,12 @@ class FkDeleteGuard {
     try {
       final inbound = _buildInboundReferences(table: table);
       if (inbound.isEmpty) return const FkDeleteDecision.allowed();
+
+      if ((table == 'item' || table == 'produto') && await _temLote('${table}id', id)) {
+        return FkDeleteDecision.blocked(FkBlockResult(
+          reference: FkReference(referencingTable: 'estoquelote', referencingColumn: '${table}id', referencingTitle: 'Estoque'),
+        ));
+      }
 
       final ignoredChildren = _cascadeChildrenByKeyName[keyName] ?? const <String>{};
 

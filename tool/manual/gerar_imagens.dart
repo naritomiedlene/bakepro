@@ -80,6 +80,9 @@ const _telas = <_Tela>[
   _Tela('encomenda_tela', '/encomendas/24', altura: 860),
   _Tela('compra', '/compras', altura: 670),
   _Tela('compraitem', '/compras/compra/4', altura: 800),
+  _Tela('localestoque', '/cadastros-operacional/localestoque', altura: 560),
+  _Tela('estoque_producao', '/estoque-producao', altura: 760),
+  _Tela('estoque_produtos', '/estoque-produtos', altura: 700),
   _Tela('relatorios', '/relatorios', altura: 640),
   _Tela('rel_composicao_kits', '/relatorios/composicao-kits', altura: 720, passos: [_Passo(368, 292)]),
   _Tela('rel_faturamento', '/relatorios/faturamento', altura: 760),
@@ -96,7 +99,7 @@ const _telas = <_Tela>[
 /// Menus e funções como estão no app. As telas da plataforma e as que ainda não
 /// existem ficam fora do perfil de exemplo.
 List<(String, String, List<(String, String, String?, bool)>)> _menusDoApp() {
-  const fora = {'funcao', 'delivery', 'vendas', 'pcp', 'estoque_producao', 'estoque_produtos'};
+  const fora = {'funcao', 'delivery', 'vendas', 'pcp'};
   const grupos = {'_grupoBasico': 'Cadastros básicos', '_grupoOperacional': 'Cadastros operacionais', "'Listas'": 'Listas'};
   final fonte = File('lib/services/acesso/funcoes_app.dart').readAsStringSync();
   return [

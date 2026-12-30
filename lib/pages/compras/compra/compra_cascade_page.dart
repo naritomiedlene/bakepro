@@ -24,6 +24,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 /// Editor em cascata de Compra:
 /// Compra -> CompraItem
@@ -453,7 +454,8 @@ class _CompraCascadePageState extends State<CompraCascadePage> with RegistroDest
     } catch (e) {
       debugPrint('Delete compraitem failed: $e');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível excluir.')));
+      final motivo = e is PostgrestException && e.code == 'BK001' ? e.message : 'Não foi possível excluir.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(motivo)));
     }
   }
 

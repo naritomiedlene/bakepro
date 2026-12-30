@@ -72,6 +72,7 @@ class FuncoesApp {
       FuncaoApp('classificacaokit', 'Classificação de Kit', '$_operacional/classificacaokit', Icons.label_rounded, grupo: _grupoOperacional),
       FuncaoApp('cliente', 'Cliente', '$_operacional/cliente', Icons.person_pin_circle_rounded, grupo: _grupoOperacional),
       FuncaoApp('tipoencomenda', 'Tipo de Encomenda', '$_operacional/tipoencomenda', Icons.cake_rounded, grupo: _grupoOperacional),
+      FuncaoApp('localestoque', 'Local de Estoque', '$_operacional/localestoque', Icons.kitchen_rounded, grupo: _grupoOperacional),
       FuncaoApp('empresadelivery', 'Delivery da Empresa', '$_operacional/empresadelivery', Icons.handshake_rounded, nivel: NivelFuncao.admin, grupo: _grupoOperacional),
       FuncaoApp('entregarapida', 'Entrega Rápida', '$_operacional/entregarapida', Icons.moped_rounded, nivel: NivelFuncao.admin, grupo: _grupoOperacional),
       FuncaoApp('configuracoes', 'Configurações', '$_operacional/configuracoes', Icons.settings_rounded, nivel: NivelFuncao.admin, grupo: _grupoOperacional),
