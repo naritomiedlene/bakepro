@@ -258,6 +258,14 @@ class VendasCusto {
 
   /// Detalhe de [producao], por produtoid.
   final Map<int, VendasCustoItem> doces = {};
+
+  /// [doces] do maior para o menor custo, em centavos que somam [producao].
+  List<({VendasCustoItem doce, num valor})> get docesPorCusto {
+    final lista = doces.values.toList()..sort((a, b) => b.valor.compareTo(a.valor));
+    final valores = _ratearCentavos([for (final d in lista) d.valor], producao);
+    return [for (final (n, d) in lista.indexed) (doce: d, valor: valores[n])];
+  }
+
   num embalagens = 0;
 
   /// Detalhe de [embalagens], por itemid.

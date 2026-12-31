@@ -63,6 +63,7 @@ class EstoqueLinha {
         ehBase = (r['item'] as Map?)?['receitaid'] != null,
         ativo = (r['produto'] as Map?)?['status'] != 'I',
         nome = '${((r['produto'] ?? r['item']) as Map?)?['nome'] ?? ''}',
+        descricao = '${(r['produto'] as Map?)?['descricao'] ?? ''}'.trim(),
         unidade = r['produtoid'] != null ? 'un' : '${((r['item'] as Map?)?['unidade'] as Map?)?['unidade'] ?? ''}',
         grupo = r['produtoid'] != null
             ? '${((r['produto'] as Map?)?['categoria'] as Map?)?['nome'] ?? 'Sem categoria'}'
@@ -103,6 +104,9 @@ class EstoqueLinha {
   final bool ehBase;
   final bool ativo;
   final String nome;
+
+  /// Do cadastro do produto; vazia para item.
+  final String descricao;
   final String unidade;
 
   /// Tipo do item ou categoria do produto, para o filtro.
@@ -124,6 +128,13 @@ class EstoqueLinha {
   final num reservado;
   final num disponivel;
   final DateTime? proximaValidade;
+
+  /// "Geladeira: 7 dias de validade"; só o nome quando não há prazo.
+  String get conservacaoComPrazo {
+    final nome = EstoqueCodigos.conservacoes[conservacao]!;
+    final d = controlaValidade ? dias[conservacao] : null;
+    return d == null ? nome : '$nome: $d ${d == 1 ? 'dia' : 'dias'} de validade';
+  }
 
   bool get abaixoDoMinimo => minimo > 0 && disponivel < minimo;
   bool venceEmBreve(int diasAviso) =>
@@ -271,7 +282,7 @@ class EstoqueService {
         final q = _db
             .from('estoque')
             .select(produtos
-                ? '*, produto:produtoid(nome, status, categoria:categoriaid(nome, percentualrateiodespesa, quantidadeproducaomes))'
+                ? '*, produto:produtoid(nome, descricao, status, categoria:categoriaid(nome, percentualrateiodespesa, quantidadeproducaomes))'
                 : '*, item:itemid(nome, receitaid, tipoitem:tipoitemid(nome), unidade:unidadeid(unidade))')
             .eq('empresaid', empresaId);
         return (produtos ? q.not('produtoid', 'is', null) : q.not('itemid', 'is', null)).order('estoqueid');

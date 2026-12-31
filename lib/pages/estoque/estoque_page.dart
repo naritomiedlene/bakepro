@@ -370,7 +370,8 @@ class _EstoqueCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(e.nome, style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700)),
-        Text('${e.grupo} • ${EstoqueCodigos.conservacoes[e.conservacao]}', style: leve),
+        if (e.descricao.isNotEmpty) Text(e.descricao, style: leve),
+        Text('${e.grupo} • ${e.conservacaoComPrazo}', style: leve),
         if (selos.isNotEmpty) ...[const SizedBox(height: 4), Wrap(spacing: AppSpacing.sm, runSpacing: 4, children: selos)],
         const SizedBox(height: 4),
         Wrap(

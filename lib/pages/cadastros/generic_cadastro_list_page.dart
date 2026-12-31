@@ -6078,16 +6078,21 @@ class _KitInlineInfoRowState extends State<_KitInlineInfoRow> {
                       : null;
               return motivo == null ? traco : Tooltip(message: motivo, triggerMode: TooltipTriggerMode.tap, child: traco);
             }
+            // Não separa o valor do R$ na quebra de linha do celular.
+            String junto(String t) => t.replaceAll(' ', '\u00A0');
             final reais = formatPtBrCurrency(l.valor);
             final percentual = l.percentualTexto;
             final cor = AppStatusColors.onCalculatedValue;
             return Tooltip(
               triggerMode: TooltipTriggerMode.tap,
-              showDuration: const Duration(seconds: 8),
+              showDuration: const Duration(seconds: 20),
               message: [
                 'Preço praticado: ${formatPtBrCurrency(l.preco)}',
                 '- Imposto e taxas (${pct(l.taxasPct)}): ${formatPtBrCurrency(l.taxas)}',
                 '- Custo dos produtos: ${formatPtBrCurrency(custo!.producao)}',
+                for (final (:doce, :valor) in custo.docesPorCusto)
+                  '      ${formatarQuantidade(doce.quantidade)} × ${doce.nome}: ${junto(formatPtBrCurrency(valor))}'
+                      '${doce.quantidade == 1 ? '' : ' ${junto('(${formatPtBrCurrency(doce.unitario)} cada)')}'}',
                 '- Despesas fixas e variáveis: ${formatPtBrCurrency(custo.despesas)}',
                 '- Embalagens: ${formatPtBrCurrency(custo.embalagens)}',
                 '= Lucro líquido: $reais ($percentual sobre o custo)',

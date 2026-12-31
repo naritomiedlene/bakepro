@@ -174,7 +174,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       AjudaTopico('Lotes', 'Quanto há de cada lote, onde está e quando vence. No lápis você corrige a validade ou o local do lote inteiro. Passar para um local de outra conservação, como da geladeira para o freezer, só o administrador da empresa pode fazer.'),
       AjudaTopico('Mover parte de um lote', 'Em Lotes, o botão da pasta com a seta passa uma quantidade para outro local, como descongelar 2 de 6. Ela vira um lote novo, com a validade contada a partir de hoje pelo prazo do novo local; confira a data antes de gravar. Lote vencido, só o administrador da empresa move. Depois de mover, a produção não volta para "Registrada" e a compra não pode ser excluída; a janela avisa.'),
       AjudaTopico('Lançar perda', 'Escolha o lote, a quantidade e o motivo. O lote que vence primeiro já vem escolhido; o número dele é o mesmo que aparece em Lotes e no Histórico. O custo da perda aparece na hora.'),
-      AjudaTopico('Configurar', 'Estoque mínimo, conservação padrão e prazos de validade. A conservação padrão é a que aparece na lista e já vem escolhida na contagem e na produção. Se você preencher um prazo só, ela passa a ser a dele. "Segurança" é uma folga para imprevistos, guardada para o planejamento da produção.'),
+      AjudaTopico('Configurar', 'Estoque mínimo, conservação padrão e prazos de validade. A conservação padrão é a que aparece na lista, com os dias de validade dela, e já vem escolhida na contagem e na produção. Se você preencher um prazo só, ela passa a ser a dele. "Segurança" é uma folga para imprevistos, guardada para o planejamento da produção.'),
       AjudaTopico('Histórico', 'Tudo o que entrou e saiu, com data, usuário e motivo, e o total das perdas em reais. Nada é apagado: para corrigir, faça uma contagem.'),
     ],
     duvidas: [
@@ -193,12 +193,13 @@ const Map<String, AjudaTela> ajudaOperacional = {
       'O mesmo produto pode ter lotes em locais diferentes, cada um com a sua validade. Use "+ Lote" para incluir outro.',
     ],
     campos: [
+      AjudaTopico('Descrição', 'O texto abaixo do nome vem do cadastro do produto. Para mudar, edite o produto em Cadastros.'),
       AjudaTopico('Reservado e disponível', 'Reservado é o que os pedidos e encomendas confirmados, e ainda não embalados, vão usar. Disponível é o saldo menos o reservado. Em vermelho e negativo, é o que está faltando.'),
       AjudaTopico('Vencido', 'Fica separado e não conta no saldo. Lance como perda quando descartar.'),
       AjudaTopico('Lotes', 'Quanto há de cada lote, onde está e quando vence. No lápis você corrige a validade ou o local do lote inteiro. Passar para um local de outra conservação, como da geladeira para o freezer, só o administrador da empresa pode fazer.'),
       AjudaTopico('Mover parte de um lote', 'Em Lotes, o botão da pasta com a seta passa uma quantidade para outro local, como descongelar 2 de 6. Ela vira um lote novo, com a validade contada a partir de hoje pelo prazo do novo local; confira a data antes de gravar. Lote vencido, só o administrador da empresa move. Depois de mover, a produção não volta para "Registrada" e a compra não pode ser excluída; a janela avisa.'),
       AjudaTopico('Lançar perda', 'Escolha o lote, a quantidade e o motivo. O lote que vence primeiro já vem escolhido; o número dele é o mesmo que aparece em Lotes e no Histórico. O custo da perda aparece na hora. Ele é o custo de produção gravado no lote, e é o que vai para o histórico. "Com despesas" soma a parte das despesas fixas e variáveis, como na Precificação, e é só para consulta: aparece quando a categoria do produto tem rateio de despesa e produção por mês.'),
-      AjudaTopico('Configurar', 'Estoque mínimo, conservação padrão e prazos de validade. A conservação padrão é a que aparece na lista e já vem escolhida na contagem e na produção. Se você preencher um prazo só, ela passa a ser a dele. "Segurança" é uma folga para imprevistos, guardada para o planejamento da produção.'),
+      AjudaTopico('Configurar', 'Estoque mínimo, conservação padrão e prazos de validade. A conservação padrão é a que aparece na lista, com os dias de validade dela, e já vem escolhida na contagem e na produção. Se você preencher um prazo só, ela passa a ser a dele. "Segurança" é uma folga para imprevistos, guardada para o planejamento da produção.'),
       AjudaTopico('Histórico', 'Tudo o que entrou e saiu, com data, usuário e motivo, e o total das perdas em reais. Nada é apagado: para corrigir, faça uma contagem.'),
     ],
     duvidas: [

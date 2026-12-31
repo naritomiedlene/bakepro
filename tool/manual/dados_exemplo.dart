@@ -281,7 +281,10 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
       'empresaid': _empresa,
       'codigo': codigo,
       'nome': nome,
-      'descricao': null,
+      'descricao': const {
+        'Beijinho': 'Coco fresco e leite condensado, com cravo',
+        'Brigadeiro tradicional': 'Chocolate 50% cacau, com granulado belga',
+      }[nome],
       'categoriaid': categorias[categoria],
       'qtdproduzida': rende,
       'valorvenda': preco,
