@@ -4,6 +4,7 @@ import 'package:bakepro/pages/cadastros/cupom_fiscal_config.dart';
 import 'package:bakepro/pages/encomendas/encomenda_limite_config.dart';
 import 'package:bakepro/pages/encomendas/encomenda_widgets.dart';
 import 'package:bakepro/pages/estoque/estoque_vence_config.dart';
+import 'package:bakepro/pages/estoque/estoque_zerar_config.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/configuracao_service.dart';
@@ -786,6 +787,10 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                 ),
               ),
               const EstoqueVenceConfig(),
+              EstoqueZerarConfig(
+                controlado: (_valores[ConfiguracaoService.estoqueItensControlado] ?? false) ||
+                    (_valores[ConfiguracaoService.estoqueProdutosControlado] ?? false),
+              ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),

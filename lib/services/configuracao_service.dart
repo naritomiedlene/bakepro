@@ -29,6 +29,10 @@ class ConfiguracaoService {
   static const estoqueVenceDias = 'estoque.vence_em_dias';
   static const estoqueVenceDiasPadrao = 3;
 
+  /// Quando o estoque foi zerado pela última vez e quem autorizou, em texto.
+  /// Quem grava é o banco (sql/estoque_zerar.sql).
+  static const estoqueZerado = 'estoque.zerado';
+
   /// Pedido: formato da comanda de embalagem, [papelBobina80] (padrão) ou
   /// [papelA4]. Configuração de texto.
   static const pedidoComandaFormato = 'pedido.comanda_formato';

@@ -331,6 +331,7 @@ DECLARE
 	v_producao producao%ROWTYPE;
 	v_saldo numeric;
 	v_nome text;
+	v_desfez boolean := false;
 	m record;
 BEGIN
 	SELECT * INTO v_producao FROM producao WHERE producaoid = p_producaoid FOR UPDATE;
@@ -373,7 +374,12 @@ BEGIN
 		END IF;
 		INSERT INTO estoquemov (estoqueloteid, tipo, quantidade, estornodeid, producaoid, observacao)
 		VALUES (m.estoqueloteid, 'E', -m.quantidade, m.estoquemovid, m.producaoid, 'Produção voltou para registrada');
+		v_desfez := true;
 	END LOOP;
+	-- Zerar o estoque (estoque_zerar.sql) apaga o que ela movimentou: não há o que desfazer.
+	IF NOT v_desfez AND v_producao.quantidadeproduzida > 0 THEN
+		RAISE EXCEPTION USING ERRCODE = 'BK001', MESSAGE = 'O estoque foi zerado depois desta produção. Por isso ela não volta para Registrada.';
+	END IF;
 	UPDATE producao SET status = 'C' WHERE producaopaiid = p_producaoid;
 	UPDATE producao SET status = 'R', quantidadeproduzida = 0 WHERE producaoid = p_producaoid;
 END;

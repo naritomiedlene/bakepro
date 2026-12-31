@@ -140,6 +140,7 @@ Como ficou (`sql/estoque_pedidos.sql`, `lib/services/estoque_pedido_service.dart
 - "Estoque de itens" e "Estoque de produtos" continuam, com SEM CONTROLE ou COM CONTROLE.
 - **"Estoque de kits" sai**, porque kit não tem saldo.
 - Novo: quantos dias antes avisar que vai vencer.
+- **Zerar estoque** (`app_estoque_zerar`, em `sql/estoque_zerar.sql`): apaga os lotes e o histórico da empresa, com aviso e senha de administrador conferida pelo banco na mesma operação. Compras, pedidos e produções ficam. Quem autorizou e quando ficam em `configuracao` (`estoque.zerado`). Com controle de itens ligado, a data de início passa a ser a do dia: compra anterior reaberta não entra de novo (a do próprio dia, sim). Produção feita antes não volta para Registrada.
 
 Com o controle ligado, produzir ou embalar sem saldo é **barrado**, como a tela já diz hoje. O aviso oferece contar na hora, porque muitas vezes o produto existe e só não foi lançado.
 
@@ -147,7 +148,7 @@ Com o controle ligado, produzir ou embalar sem saldo é **barrado**, como a tela
 Lista e formulário genéricos: nome, conservação e status. Já vem com Prateleira, Adega, Geladeira e Freezer.
 
 ## Regras garantidas pelo banco
-Saldo nunca fica negativo; o saldo é sempre a soma do histórico; o mesmo estorno não entra duas vezes; perda exige motivo; ajuste exige observação; cada empresa vê só o seu e só usa os seus locais; o app não altera saldo nem apaga histórico.
+Saldo nunca fica negativo; o saldo é sempre a soma do histórico; o mesmo estorno não entra duas vezes; perda exige motivo; ajuste exige observação; cada empresa vê só o seu e só usa os seus locais; o app não altera saldo nem apaga histórico (a exceção é Zerar estoque, que apaga tudo de uma vez).
 
 ## Etapas
 1. **Tabelas, locais, telas de estoque, contagem, perda e entrada pelas compras.**

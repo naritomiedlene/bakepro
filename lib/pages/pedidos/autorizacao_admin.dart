@@ -25,12 +25,20 @@ Future<String> conferirAdministrador({required String email, required String sen
 Future<String> desfazerReembolsoComSenha({required int pedidoId, required String email, required String senha}) =>
     _autorizarNoBanco('app_desfazer_reembolso', email: email, senha: senha, params: {'p_pedidoid': pedidoId});
 
+/// Apaga todos os lotes e o histórico de estoque da empresa com a senha de um
+/// administrador: o banco confere e apaga na mesma operação (sql/estoque_zerar.sql).
+/// Devolve o nome de quem autorizou.
+Future<String> zerarEstoqueComSenha({required int empresaId, required String email, required String senha}) =>
+    _autorizarNoBanco('app_estoque_zerar',
+        email: email, senha: senha, params: {'p_empresaid': empresaId}, falha: 'Não foi possível zerar agora. Nada foi apagado.');
+
 /// Chama a função do banco que confere e-mail e senha de um administrador.
 Future<String> _autorizarNoBanco(
   String funcao, {
   required String email,
   required String senha,
   required Map<String, dynamic> params,
+  String falha = 'Não foi possível conferir a senha agora. Tente novamente.',
 }) async {
   final e = email.trim().toLowerCase();
   if (e.isEmpty || senha.isEmpty) {
@@ -42,7 +50,7 @@ Future<String> _autorizarNoBanco(
     r = res is Map ? Map<String, dynamic>.from(res) : const {};
   } catch (err) {
     debugPrint('Autorização de administrador: falha ao conferir a senha: $err');
-    throw const AutorizacaoAdminException('Não foi possível conferir a senha agora. Tente novamente.');
+    throw AutorizacaoAdminException(falha);
   }
   if (r['ok'] == true) {
     final nome = r['nome']?.toString().trim() ?? '';
@@ -150,6 +158,7 @@ class _CamposAutorizacaoAdminState extends State<CamposAutorizacaoAdmin> {
 /// Delivery, desfazer reembolso). [emailSugerido] já vem preenchido.
 /// Com [autorizar], a senha é conferida por ele (que já executa a ação). Devolve
 /// o nome de quem autorizou, ou null se desistiu.
+/// [conteudo] aparece antes do texto. Com [ciente], é preciso marcar a caixa para confirmar.
 Future<String?> mostrarAutorizacaoAdmin(
   BuildContext context, {
   required String titulo,
@@ -157,6 +166,8 @@ Future<String?> mostrarAutorizacaoAdmin(
   required String confirmar,
   int? empresaId,
   String? emailSugerido,
+  Widget? conteudo,
+  String? ciente,
   Future<String> Function(String email, String senha)? autorizar,
 }) =>
     showDialog<String>(
@@ -167,6 +178,8 @@ Future<String?> mostrarAutorizacaoAdmin(
         confirmar: confirmar,
         empresaId: empresaId,
         emailSugerido: emailSugerido,
+        conteudo: conteudo,
+        ciente: ciente,
         autorizar: autorizar,
       ),
     );
@@ -178,6 +191,8 @@ class _AutorizacaoAdminDialog extends StatefulWidget {
     required this.confirmar,
     this.empresaId,
     this.emailSugerido,
+    this.conteudo,
+    this.ciente,
     this.autorizar,
   });
 
@@ -186,6 +201,8 @@ class _AutorizacaoAdminDialog extends StatefulWidget {
   final String confirmar;
   final int? empresaId;
   final String? emailSugerido;
+  final Widget? conteudo;
+  final String? ciente;
   final Future<String> Function(String email, String senha)? autorizar;
 
   @override
@@ -196,6 +213,7 @@ class _AutorizacaoAdminDialogState extends State<_AutorizacaoAdminDialog> {
   late final _email = TextEditingController(text: widget.emailSugerido ?? '');
   final _senha = TextEditingController();
   bool _conferindo = false;
+  late bool _ciente = widget.ciente == null;
   String? _erro;
 
   @override
@@ -206,7 +224,7 @@ class _AutorizacaoAdminDialogState extends State<_AutorizacaoAdminDialog> {
   }
 
   Future<void> _confirmar() async {
-    if (_conferindo) return;
+    if (_conferindo || !_ciente) return;
     setState(() {
       _conferindo = true;
       _erro = null;
@@ -235,6 +253,15 @@ class _AutorizacaoAdminDialogState extends State<_AutorizacaoAdminDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.conteudo != null) widget.conteudo!,
+              if (widget.ciente != null)
+                CheckboxListTile(
+                  value: _ciente,
+                  onChanged: _conferindo ? null : (v) => setState(() => _ciente = v ?? false),
+                  title: Text(widget.ciente!, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                ),
               Text(widget.texto, style: t.bodyMedium),
               const SizedBox(height: AppSpacing.md),
               CamposAutorizacaoAdmin(
@@ -255,7 +282,7 @@ class _AutorizacaoAdminDialogState extends State<_AutorizacaoAdminDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Voltar')),
         FilledButton(
-          onPressed: _conferindo ? null : _confirmar,
+          onPressed: _conferindo || !_ciente ? null : _confirmar,
           style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError),
           child: Text(_conferindo ? 'Conferindo…' : widget.confirmar),
         ),

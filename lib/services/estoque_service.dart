@@ -144,6 +144,9 @@ class EstoqueLinha {
   String qtd(num v) => '${formatarQuantidade(v)} $unidade'.trim();
 }
 
+/// O que o botão Zerar estoque apaga.
+typedef ResumoZerar = ({int lotes, int comSaldo, int movimentacoes});
+
 class LocalEstoque {
   LocalEstoque.deRow(Map<String, dynamic> r)
       : id = _int(r['localestoqueid']),
@@ -338,6 +341,16 @@ class EstoqueService {
       return q.order('datavalidade', ascending: true, nullsFirst: false).order('estoqueloteid', ascending: true);
     });
     return [for (final r in rows) LoteEstoque.deRow(r)];
+  }
+
+  /// Quanto será apagado ao zerar o estoque da empresa.
+  static Future<ResumoZerar> resumoZerar(int empresaId) async {
+    final [lotes, comSaldo, movimentacoes] = await Future.wait([
+      _db.from('estoquelote').count(CountOption.exact).eq('empresaid', empresaId).then((n) => n),
+      _db.from('estoquelote').count(CountOption.exact).eq('empresaid', empresaId).gt('saldo', 0).then((n) => n),
+      _db.from('estoquemov').count(CountOption.exact).eq('empresaid', empresaId).then((n) => n),
+    ]);
+    return (lotes: lotes, comSaldo: comSaldo, movimentacoes: movimentacoes);
   }
 
   static const limiteHistorico = 500;
