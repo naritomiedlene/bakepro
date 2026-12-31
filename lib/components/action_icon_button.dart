@@ -96,6 +96,10 @@ class AppActionIconButton extends StatelessWidget {
   const AppActionIconButton.perda({required VoidCallback? onPressed, String tooltip = 'Lançar perda'})
       : this._(_ActionKind.cancelar, icon: Icons.trending_down_rounded, tooltip: tooltip, onPressed: onPressed);
 
+  /// Estoque: passa parte de um lote para outro local.
+  const AppActionIconButton.mover({required VoidCallback? onPressed, String tooltip = 'Mover para outro local'})
+      : this._(_ActionKind.visualizar, icon: Icons.drive_file_move_outlined, tooltip: tooltip, onPressed: onPressed);
+
   /// Estoque: conta o que existe de fato.
   const AppActionIconButton.contar({required VoidCallback? onPressed, String tooltip = 'Contar'})
       : this._(_ActionKind.avancar, icon: Icons.fact_check_rounded, tooltip: tooltip, onPressed: onPressed);

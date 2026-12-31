@@ -7,6 +7,7 @@ import 'package:bakepro/components/count_badge.dart';
 import 'package:bakepro/components/searchable_select_field.dart';
 import 'package:bakepro/components/registro_destaque.dart';
 import 'package:bakepro/components/stacked_list_actions.dart';
+import 'package:bakepro/pages/estoque/estoque_pedido.dart';
 import 'package:bakepro/pages/pedidos/autorizacao_admin.dart';
 import 'package:bakepro/pages/pedidos/pedido_cancelar_dialog.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
@@ -15,6 +16,8 @@ import 'package:bakepro/pages/pedidos/pedido_cupom_fiscal.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/nfce_service.dart';
 import 'package:bakepro/services/entrega_app_service.dart';
+import 'package:bakepro/services/estoque_pedido_service.dart';
+import 'package:bakepro/services/estoque_service.dart';
 import 'package:bakepro/services/pedido_comprovante_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -65,6 +68,9 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
 
   /// Prazo (Configurações) para o pedido despachado e não pago contar como atrasado.
   int _atrasoDias = ConfiguracaoService.receberAtrasoDiasPadrao;
+
+  /// Confirmados a que falta algum estoque com controle.
+  Map<int, List<FaltaPedido>> _faltas = const {};
 
   /// Último cupom fiscal de cada pedido (selo de cupom no card).
   Map<int, NotaFiscal> _notas = const {};
@@ -171,12 +177,23 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         _nfceAtivo = nfce?.ativo ?? false;
         _atrasoDias = atrasoDias;
       });
+      _conferirEstoque(empresaId);
     } catch (e) {
       debugPrint('Pedidos: falha ao carregar: $e');
       if (!mounted) return;
       setState(() => _error = 'Não foi possível carregar os pedidos.');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// O que falta no estoque para cada pedido confirmado, depois de a lista aparecer.
+  Future<void> _conferirEstoque(int? empresaId) async {
+    try {
+      final faltas = await EstoquePedidoService.faltas(empresaId);
+      if (mounted) setState(() => _faltas = faltas);
+    } catch (e) {
+      debugPrint('Pedidos: conferir estoque falhou: $e');
     }
   }
 
@@ -257,6 +274,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         'Até o despacho, ainda dá para mudar a data/hora prevista, o endereço e a observação.';
     final texto = 'O pedido nº ${id.toInt()} passa para "${PedidoCodigos.statusLabel(proximo)}".'
         '${travaEdicao ? '\n\nDepois disso, $travaTexto' : ''}';
+    if (proximo == PedidoCodigos.statusAguardandoDespachar) return _embalar(row, titulo: '$acao?', texto: texto);
     final bool? ok;
     var escolheuPagarDepois = false;
     if (atual == PedidoCodigos.statusAguardandoPagamento) {
@@ -306,6 +324,25 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     if (!gravou && mounted && atual == PedidoCodigos.statusAguardandoPagamento) await _load(silent: true);
   }
 
+  /// Embalado: a própria janela muda o status e baixa o estoque.
+  Future<void> _embalar(Map<String, dynamic> row, {required String titulo, required String texto}) async {
+    final id = (row['pedidoid'] as num).toInt();
+    final ok = await mostrarEmbalar(
+      context,
+      pedidoId: id,
+      empresaId: (row['empresaid'] as num).toInt(),
+      entrega: lerDataHora(row['dataentrega']),
+      titulo: titulo,
+      texto: texto,
+    );
+    if (!ok) {
+      // Outra pessoa pode ter mudado o pedido, ou a contagem mudou o saldo.
+      if (mounted) await _load(silent: true);
+      return;
+    }
+    await _depoisDeGravar(id, 'Pedido nº $id: ${PedidoCodigos.statusLabel(PedidoCodigos.statusAguardandoDespachar)}.');
+  }
+
   /// Comprovantes de pagamento do pedido: ver, carregar e excluir.
   Future<void> _abrirComprovantes(Map<String, dynamic> row) async {
     final id = row['pedidoid'];
@@ -315,23 +352,29 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
     if (mudou && mounted) await _load(silent: true);
   }
 
-  /// Grava a mudança de status (e campos extras) e recarrega a lista.
-  Future<bool> _gravarStatus(int id, Map<String, dynamic> dados, String mensagem) async {
+  /// Grava a mudança de status (e campos extras) e recarrega a lista. [gravar]
+  /// substitui a gravação comum.
+  Future<bool> _gravarStatus(int id, Map<String, dynamic> dados, String mensagem, {Future<void> Function()? gravar}) async {
     try {
-      await SupabaseService.update('pedido', dados, filters: {'pedidoid': id});
-      if (!mounted) return true;
-      marcarRegistroEditado(id);
-      await _load(silent: true);
-      mostrarRegistroEditado();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensagem)));
-      return true;
+      await (gravar?.call() ?? SupabaseService.update('pedido', dados, filters: {'pedidoid': id}));
     } catch (e) {
       debugPrint('Pedidos: mudar status falhou: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível mudar o status do pedido.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(EstoqueService.mensagem(e, 'Não foi possível mudar o status do pedido.'))));
       }
       return false;
     }
+    await _depoisDeGravar(id, mensagem);
+    return true;
+  }
+
+  Future<void> _depoisDeGravar(int id, String mensagem) async {
+    if (!mounted) return;
+    marcarRegistroEditado(id);
+    await _load(silent: true);
+    mostrarRegistroEditado();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensagem)));
   }
 
   /// Desfaz um avanço feito por engano: volta para a etapa anterior.
@@ -378,6 +421,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
         content: Text(
           'O pedido nº ${id.toInt()} volta de "${PedidoCodigos.statusLabel(atual)}" para "${PedidoCodigos.statusLabel(anterior)}".'
           '${volta ? '\n\nO pedido volta a ser editável por inteiro.' : ''}'
+          '${atual == PedidoCodigos.statusAguardandoDespachar ? '\n\nO que tiver saído do estoque ao embalar volta aos mesmos lotes.' : ''}'
           '${atual == PedidoCodigos.statusDespachado ? '\n\nA data de envio registrada será apagada.' : ''}'
           '${desfazPagarDepois ? '\n\nO "Pagar depois" é desfeito${row['datarecebimento'] != null ? ' (e o pagamento recebido registrado também)' : ''}.' : ''}',
         ),
@@ -476,6 +520,26 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       aReceber: _aReceber(row),
     );
     if (r == null || !mounted) return;
+    // Já baixou o estoque: o que volta e o que se perdeu.
+    List<int>? perdas;
+    if (status == PedidoCodigos.statusAguardandoDespachar) {
+      final List<SaidaPedido> saidas;
+      try {
+        saidas = await EstoquePedidoService.saidas(id.toInt());
+      } catch (e) {
+        debugPrint('Pedidos: ler saídas do estoque falhou: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Pedido não cancelado: não foi possível ler o estoque. Tente de novo.')));
+        }
+        return;
+      }
+      if (!mounted) return;
+      if (saidas.isNotEmpty) {
+        perdas = await mostrarDevolucaoEstoque(context, saidas);
+        if (perdas == null || !mounted) return;
+      }
+    }
     // Entrega em andamento no app (Lalamove, Uber Direct): cancela lá primeiro
     // (senão o entregador continuaria vindo).
     final appEntrega = _appEntrega(row);
@@ -491,20 +555,22 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
       }
       if (!mounted) return;
     }
+    final dados = {
+      'status': PedidoCodigos.statusCancelado,
+      // De onde veio: permite reativar e saber se há reembolso a fazer.
+      'statuscancelamento': status,
+      'datacancelamento': gravarDataHora(DateTime.now()),
+      'motivocancelamento': r.motivo,
+      'valorreembolso': r.valorReembolso,
+      'datareembolso': r.dataReembolso == null ? null : gravarDataHora(r.dataReembolso!),
+    };
     await _gravarStatus(
       id.toInt(),
-      {
-        'status': PedidoCodigos.statusCancelado,
-        // De onde veio: permite reativar e saber se há reembolso a fazer.
-        'statuscancelamento': status,
-        'datacancelamento': gravarDataHora(DateTime.now()),
-        'motivocancelamento': r.motivo,
-        'valorreembolso': r.valorReembolso,
-        'datareembolso': r.dataReembolso == null ? null : gravarDataHora(r.dataReembolso!),
-      },
+      dados,
       r.valorReembolso == null && PedidoCodigos.cancelaComReembolso(status, tipo: tipo, aReceber: _aReceber(row))
           ? 'Pedido nº ${id.toInt()} cancelado. Reembolso pendente.'
           : 'Pedido nº ${id.toInt()} cancelado.',
+      gravar: perdas == null ? null : () => EstoquePedidoService.cancelar(id.toInt(), dados, perdas!),
     );
   }
 
@@ -1124,6 +1190,7 @@ class _PedidoListPageState extends State<PedidoListPage> with RegistroDestaqueMi
                                   nfceAtivo: _nfceAtivo,
                                   nota: _notas[row['pedidoid']],
                                   diasAtraso: _diasAtraso(row),
+                                  faltas: _faltas[row['pedidoid']] ?? const [],
                                   // Contexto da lista: marcar recria o card.
                                   onImprimir: marcando(() => abrirImpressaoPedido(this.context, (row['pedidoid'] as num).toInt())),
                                   onComanda: marcando(() => abrirComandaPedido(this.context, (row['pedidoid'] as num).toInt())),
@@ -1171,6 +1238,7 @@ class _PedidoCard extends StatelessWidget {
     this.nfceAtivo = false,
     this.nota,
     this.diasAtraso,
+    this.faltas = const [],
     required this.onCupom,
     required this.onImprimir,
     required this.onComanda,
@@ -1205,6 +1273,9 @@ class _PedidoCard extends StatelessWidget {
 
   /// A receber atrasado: dias desde o despacho (null = em dia).
   final int? diasAtraso;
+
+  /// Confirmado: o que falta no estoque com controle.
+  final List<FaltaPedido> faltas;
   final VoidCallback onCupom;
   final VoidCallback onImprimir;
   final VoidCallback onComanda;
@@ -1449,6 +1520,7 @@ class _PedidoCard extends StatelessWidget {
         : null;
     // Logo abaixo do status: reembolso (feito ou pendente) e entrega.
     final selosAbaixo = <Widget>[
+      if (status == PedidoCodigos.statusAguardandoEmbalar && faltas.isNotEmpty) SeloFaltaEstoque(faltas),
       if (cancelado && (reembolso ?? 0) > 0)
         _Selo(
           icon: Icons.currency_exchange_rounded,

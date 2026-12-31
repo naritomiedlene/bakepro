@@ -17,6 +17,7 @@ import 'package:bakepro/pages/pedidos/pedido_comprovantes.dart';
 import 'package:bakepro/services/area_entrega_service.dart';
 import 'package:bakepro/services/encomenda_imagem_service.dart';
 import 'package:bakepro/services/encomenda_service.dart';
+import 'package:bakepro/services/estoque_service.dart' show EstoqueService;
 import 'package:bakepro/services/entrega_app_service.dart';
 import 'package:bakepro/services/pedido_comprovante_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
@@ -1024,7 +1025,7 @@ class _EncomendaPageState extends State<EncomendaPage> {
       await _load(silencioso: true);
     } catch (err) {
       debugPrint('Encomenda: ação falhou: $err');
-      _avisar('Não foi possível concluir. Confira a encomenda e tente de novo.');
+      _avisar(EstoqueService.mensagem(err, 'Não foi possível concluir. Confira a encomenda e tente de novo.'));
       if (mounted) await _load(silencioso: true);
     } finally {
       if (mounted) setState(() => _agindo = false);

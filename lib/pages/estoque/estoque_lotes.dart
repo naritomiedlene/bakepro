@@ -71,6 +71,21 @@ class _LotesJanelaState extends State<_LotesJanela> {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final leve = t.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final estreita = telaEstreita(context);
+    final botoes = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        AppActionIconButton.mover(onPressed: () => _depois(_mostrarMover(context, widget.empresaId, widget.linha, l))),
+        AppActionIconButton.perda(
+          onPressed: () => _depois(mostrarPerdaEstoque(context, empresaId: widget.empresaId, linha: widget.linha, lote: l)),
+        ),
+        AppActionIconButton.edit(
+          tooltip: 'Corrigir validade ou local',
+          onPressed: () => _depois(_mostrarCorrigir(context, widget.empresaId, widget.linha, l)),
+        ),
+      ],
+    );
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
@@ -102,22 +117,11 @@ class _LotesJanelaState extends State<_LotesJanela> {
                   ].join(' • '),
                   style: leve,
                 ),
+                if (estreita) ...[const SizedBox(height: AppSpacing.sm), botoes],
               ],
             ),
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 4,
-            children: [
-              AppActionIconButton.perda(
-                onPressed: () => _depois(mostrarPerdaEstoque(context, empresaId: widget.empresaId, linha: widget.linha, lote: l)),
-              ),
-              AppActionIconButton.edit(
-                tooltip: 'Corrigir validade ou local',
-                onPressed: () => _depois(_mostrarCorrigir(context, widget.empresaId, widget.linha, l)),
-              ),
-            ],
-          ),
+          if (!estreita) botoes,
         ],
       ),
     );
@@ -256,6 +260,201 @@ class _CorrigirDialogState extends State<_CorrigirDialog> {
       actions: [
         TextButton(onPressed: _gravando ? null : () => Navigator.of(context).pop(), child: const Text('Voltar')),
         FilledButton(onPressed: _gravando ? null : _salvar, child: Text(_gravando ? 'Gravando…' : 'Salvar')),
+      ],
+    );
+  }
+}
+
+Future<bool> _mostrarMover(BuildContext context, int empresaId, EstoqueLinha linha, LoteEstoque lote) async =>
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _MoverDialog(empresaId: empresaId, linha: linha, lote: lote),
+    ) ??
+    false;
+
+/// Passa parte do lote para outro local, com a validade nova (ex.: descongelar 2 de 6).
+class _MoverDialog extends StatefulWidget {
+  const _MoverDialog({required this.empresaId, required this.linha, required this.lote});
+
+  final int empresaId;
+  final EstoqueLinha linha;
+  final LoteEstoque lote;
+
+  @override
+  State<_MoverDialog> createState() => _MoverDialogState();
+}
+
+class _MoverDialogState extends State<_MoverDialog> {
+  final _quantidade = TextEditingController();
+  List<LocalEstoque>? _locais;
+  LocalEstoque? _para;
+  DateTime? _validade;
+  bool _gravando = false;
+  String? _erro;
+
+  bool get _temValidade => widget.lote.validade != null || widget.linha.controlaValidade;
+
+  @override
+  void initState() {
+    super.initState();
+    EstoqueService.locais(widget.empresaId).then((todos) {
+      if (!mounted) return;
+      final outros = [for (final l in todos) if (l.ativo && l.id != widget.lote.local.id) l];
+      // Um só destino possível, ou um só com prazo em Configurar: já vem escolhido.
+      final comPrazo = [
+        for (final l in outros)
+          if (l.conservacao != widget.lote.local.conservacao && widget.linha.dias[l.conservacao] != null) l,
+      ];
+      setState(() {
+        _locais = outros;
+        if (outros.length == 1 || comPrazo.length == 1) _escolher(outros.length == 1 ? outros.single : comPrazo.single);
+      });
+    }).catchError((Object e) {
+      debugPrint('Estoque: locais falhou: $e');
+      if (mounted) setState(() => _erro = 'Não foi possível carregar os locais.');
+    });
+  }
+
+  @override
+  void dispose() {
+    _quantidade.dispose();
+    super.dispose();
+  }
+
+  void _escolher(LocalEstoque l) {
+    _para = l;
+    _validade = widget.lote.validadeAoMover(widget.linha, l);
+    _erro = null;
+  }
+
+  Future<void> _salvar() async {
+    final para = _para;
+    final q = parsePtBrNumber(_quantidade.text) ?? 0;
+    if (q <= 0) return setState(() => _erro = 'Informe a quantidade.');
+    if (q > widget.lote.saldo) return setState(() => _erro = 'O lote tem só ${widget.linha.qtd(widget.lote.saldo)}.');
+    if (para == null) return setState(() => _erro = 'Escolha para onde vai.');
+    if (_validade == null && widget.lote.validade != null) return setState(() => _erro = 'Informe a validade no novo local.');
+    setState(() {
+      _gravando = true;
+      _erro = null;
+    });
+    try {
+      await EstoqueService.mover(widget.lote.id, quantidade: q, localId: para.id, validade: _validade);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      debugPrint('Estoque: mover falhou: $e');
+      if (!mounted) return;
+      setState(() {
+        _gravando = false;
+        _erro = EstoqueService.mensagem(e, 'Não foi possível mover.');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final leve = t.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final lote = widget.lote;
+    final para = _para;
+    final locais = _locais ?? const <LocalEstoque>[];
+    final barrado = lote.vencido && !context.read<AppSessionController>().isAdminEmpresa;
+    final mudaConservacao = para != null && para.conservacao != lote.local.conservacao;
+    final semPrazo = mudaConservacao && _temValidade && widget.linha.dias[para.conservacao] == null;
+    return AlertDialog(
+      title: const Text('Mover para outro local'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(widget.linha.nome, style: AppDestaque.nomeRegistro(context, t.titleSmall, fontWeight: FontWeight.w700)),
+              Text(
+                [
+                  'Lote ${lote.id}',
+                  widget.linha.qtd(lote.saldo),
+                  lote.local.nome,
+                  if (lote.validade != null) '${lote.vencido ? 'venceu' : 'vence'} ${formatarDataBr(lote.validade!)}',
+                ].join(' • '),
+                style: leve,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (barrado)
+                const AvisoEncomenda('O lote está vencido: só um administrador da empresa pode mover.')
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: CampoQuantidade(
+                        controller: _quantidade,
+                        rotulo: 'Quantidade',
+                        unidade: widget.linha.unidade,
+                        enabled: !_gravando,
+                        onChanged: (_) => setState(() => _erro = null),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    TextButton(
+                      onPressed: _gravando
+                          ? null
+                          : () => setState(() {
+                                _quantidade.text = formatarQuantidade(lote.saldo);
+                                _erro = null;
+                              }),
+                      child: const Text('Tudo'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SearchableSelectField<int>(
+                  options: [for (final l in locais) SearchableOption(value: l.id, label: l.rotulo)],
+                  value: para?.id,
+                  onChanged: _gravando || locais.isEmpty ? null : (v) => setState(() => _escolher(locais.firstWhere((l) => l.id == v))),
+                  decoration: const InputDecoration(labelText: 'Vai para'),
+                ),
+                if (_locais != null && locais.isEmpty) Text('Não há outro local ativo. Cadastre em Locais de Estoque.', style: leve),
+                if (_temValidade && para != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  CampoDataEncomenda(
+                    rotulo: 'Validade no novo local',
+                    texto: _validade == null ? '' : formatarDataBr(_validade!),
+                    onTap: _gravando
+                        ? null
+                        : () async {
+                            final d = await escolherDataEstoque(context, inicial: _validade, titulo: 'Validade no novo local');
+                            if (d != null && mounted) {
+                              setState(() {
+                                _validade = d;
+                                _erro = null;
+                              });
+                            }
+                          },
+                  ),
+                  if (semPrazo)
+                    Text('${EstoqueCodigos.conservacoes[para.conservacao]} está sem prazo em Configurar: informe a validade.', style: leve)
+                  else if (mudaConservacao)
+                    Text('Calculada pelo prazo de Configurar, a partir de hoje. Você pode trocar.', style: leve),
+                ],
+                if (lote.avisoAoMover != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  AvisoEncomenda(lote.avisoAoMover!, icon: Icons.info_outline_rounded),
+                ],
+              ],
+              if (_erro != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(_erro!, style: t.bodySmall?.copyWith(color: cs.error, fontWeight: FontWeight.w600)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: _gravando ? null : () => Navigator.of(context).pop(), child: const Text('Voltar')),
+        if (!barrado) FilledButton(onPressed: _gravando ? null : _salvar, child: Text(_gravando ? 'Gravando…' : 'Mover')),
       ],
     );
   }

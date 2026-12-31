@@ -26,6 +26,7 @@ class EstoqueCodigos {
     'D': 'Perda',
     'A': 'Ajuste',
     'E': 'Estorno',
+    'T': 'Mudança de local',
     'L': 'Correção do lote',
   };
 
@@ -160,11 +161,22 @@ class LoteEstoque {
         validade = _data(r['datavalidade']),
         custo = _num(r['custounitario']),
         saldo = _num(r['saldo']),
-        origem = r['producaoid'] != null
-            ? 'Produção nº ${r['producaoid']}'
-            : r['compraitem'] != null
-                ? 'Compra nº ${(r['compraitem'] as Map)['compraid']}'
-                : 'Contagem';
+        avisoAoMover = r['loteorigemid'] != null
+            ? null
+            : r['producaoid'] != null
+                ? 'Depois de mover, a produção nº ${r['producaoid']} não volta mais para "Registrada". Se ela tiver algum erro, corrija antes.'
+                : r['compraitem'] != null
+                    ? 'Depois de mover, a compra nº ${(r['compraitem'] as Map)['compraid']} não pode mais ser excluída. Se ela tiver algum erro, corrija antes.'
+                    : null,
+        origem = [
+          if (r['producaoid'] != null)
+            'Produção nº ${r['producaoid']}'
+          else if (r['compraitem'] != null)
+            'Compra nº ${(r['compraitem'] as Map)['compraid']}'
+          else if (r['loteorigemid'] == null)
+            'Contagem',
+          if (r['loteorigemid'] != null) 'veio do lote ${r['loteorigemid']}',
+        ].join(' • ');
 
   final int id;
   final int estoqueId;
@@ -173,9 +185,23 @@ class LoteEstoque {
   final DateTime? validade;
   final num custo;
   final num saldo;
+
+  /// O que deixa de ser possível quando parte do lote muda de local. Null = nada.
+  final String? avisoAoMover;
   final String origem;
 
   bool get vencido => validade != null && validade!.isBefore(hojeSemHora());
+
+  /// Validade de quem sai hoje deste lote para [para]. Mesma conservação: a mesma. Outra: hoje mais
+  /// o prazo dela, sem passar da validade do lote ao sair do freezer. Null = sem prazo em Configurar.
+  DateTime? validadeAoMover(EstoqueLinha linha, LocalEstoque para) {
+    if (para.conservacao == local.conservacao) return validade;
+    final dias = linha.dias[para.conservacao];
+    if (!linha.controlaValidade || dias == null) return null;
+    final hoje = hojeSemHora();
+    final nova = DateTime(hoje.year, hoje.month, hoje.day + dias);
+    return local.conservacao == 'F' && !vencido && validade != null && validade!.isBefore(nova) ? validade : nova;
+  }
 }
 
 /// Uma linha do histórico.
@@ -261,6 +287,16 @@ class EstoqueService {
       for (final l in linhas)
         if (EstoqueLinha.deRow(l, porId[_int(l['estoqueid'])]) case final e when e.ativo || e.saldo + e.vencido > 0) e,
     ];
+  }
+
+  /// estoqueid -> item ou produto, sem os saldos.
+  static Future<Map<int, EstoqueLinha>> porIds(List<int> ids) async {
+    if (ids.isEmpty) return const {};
+    final rows = await _db
+        .from('estoque')
+        .select('*, produto:produtoid(nome, status), item:itemid(nome, receitaid, unidade:unidadeid(unidade))')
+        .inFilter('estoqueid', ids);
+    return {for (final r in rows) _int(r['estoqueid']): EstoqueLinha.deRow(r, null)};
   }
 
   /// Despesas fixas e variáveis de hoje que cabem a 1 unidade do produto, como na Precificação.
@@ -351,4 +387,9 @@ class EstoqueService {
 
   static Future<void> corrigirLote(int loteId, {required DateTime? validade, required int localId}) =>
       _db.rpc('app_estoque_corrigir_lote', params: {'p_loteid': loteId, 'p_validade': _iso(validade), 'p_localid': localId});
+
+  /// Parte de um lote (ou todo ele) vai para outro local, em um lote novo (sql/estoque_mover_lote.sql).
+  static Future<void> mover(int loteId, {required num quantidade, required int localId, required DateTime? validade}) async =>
+      await _db.rpc('app_estoque_mover',
+          params: {'p_loteid': loteId, 'p_quantidade': quantidade, 'p_localid': localId, 'p_validade': _iso(validade)});
 }

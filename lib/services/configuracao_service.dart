@@ -20,8 +20,8 @@ class ConfiguracaoService {
   /// concluída entra no estoque (sql/estoque.sql). Padrão: sem controle.
   static const estoqueItensControlado = 'estoque.itens_controle';
 
-  /// Estoque de produtos com controle: montar kits sem estoque suficiente dos
-  /// produtos é barrado. Padrão: sem controle.
+  /// Estoque de produtos com controle: embalar pedido ou encomenda sem estoque
+  /// suficiente dos produtos é barrado. Padrão: sem controle.
   static const estoqueProdutosControlado = 'estoque.produtos_controle';
 
   /// Estoque: quantos dias antes da validade o lote aparece em "Vence em breve".

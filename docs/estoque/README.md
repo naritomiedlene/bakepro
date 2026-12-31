@@ -1,6 +1,6 @@
 # Estoque: telas e tabelas
 
-Projeto de 2026-12-29. **Etapa 1 pronta no app** (telas de estoque, locais, contagem, perda, histórico e entrada pelas compras). As etapas 2 e 3 ainda não.
+Projeto de 2026-12-29. **Etapa 1 pronta no app** (telas de estoque, locais, contagem, perda, histórico e entrada pelas compras). **Etapa 2** (Produção) e **etapa 3** (reserva e baixa pelos pedidos e encomendas) também prontas no app.
 
 - `../../sql/estoque.sql`: script do banco (Supabase): tabelas, funções da etapa 1 e a função "Local de Estoque" no menu. Não lança saldo nenhum. Rode **antes** de publicar o app desta etapa: os campos "Estoque mínimo" e "Qtde de estoque inicial" saíram do cadastro de produto.
 - `../../lib/services/estoque_service.dart` e `../../lib/pages/estoque/`: serviço e telas.
@@ -62,6 +62,7 @@ Cascas de bombom e de macaron às vezes são recheadas no dia, às vezes ficam p
 | A Ajuste | a contagem não bateu |
 | E Estorno | algo foi desfeito |
 | L Correção do lote | validade ou conservação corrigida |
+| T Mudança de local | parte do lote foi para outro local: sai de um lote e entra em outro |
 
 ## Telas
 
@@ -76,8 +77,10 @@ Os dois menus já existem. É a mesma tela: o primeiro mostra itens e bases pron
 ### 2. Lotes (janela)
 Um por linha: número, onde está, fabricação, validade, saldo e origem (compra, produção ou contagem). Vencidos em vermelho. A validade pode ser corrigida e o lote pode ir para outro local da mesma conservação. Corrigir a conservação, só administrador.
 
+**Mover para outro local** (`app_estoque_mover`, `sql/estoque_mover_lote.sql`): passa parte do lote, ou todo ele, para outro local ativo, em um lote novo (`estoquelote.loteorigemid`) com o mesmo custo, fabricação e produção. Qualquer usuário faz, porque descongelar é rotina; lote vencido, só administrador. Validade sugerida: a mesma, se a conservação não muda; senão, hoje mais o prazo de Configurar, sem passar da validade do lote ao sair do freezer. Depois de mover, a produção de origem não volta para Registrada e a compra não pode ser excluída, porque parte já saiu do lote: a janela de mover avisa antes, e, ao tentar voltar a produção, uma janela diz o que não pode e o que pode ser feito.
+
 ### 3. Configurar estoque (janela)
-Controla validade, conservação padrão, prazos em dias, estoque mínimo e de segurança. Só os prazos preenchidos aparecem ao produzir.
+Controla validade, conservação padrão, prazos em dias, estoque mínimo e de segurança. Com um prazo só, a conservação padrão é a dele; padrão sem prazo, havendo outros, não salva. Só os prazos preenchidos aparecem ao produzir.
 
 O "Estoque mínimo" sai do cadastro de produto, para não haver dois. O valor atual é copiado. "Qtde de estoque inicial" também sai: entra a contagem.
 
@@ -118,6 +121,14 @@ Por item, período, tipo e usuário, com total das perdas em R$.
 - **Voltar a etapa:** devolve aos mesmos lotes.
 - **Cancelar depois de embalado:** pergunta se volta ao estoque ou vira perda.
 
+Como ficou (`sql/estoque_pedidos.sql`, `lib/services/estoque_pedido_service.dart`, `lib/pages/estoque/estoque_pedido.dart`):
+- **Embalar** (`app_pedido_embalar`) muda o status e baixa os lotes de uma vez (tipo V). Escolhe o que vence primeiro; dá para trocar. Lote vencido nunca entra sozinho: escolhido no lápis, exige um administrador (o logado confirma; os demais informam e-mail e senha de um, conferidos pelo banco na mesma operação), e quem autorizou fica na observação da movimentação. Lote que vence antes da entrega só avisa.
+- **A produzir / A comprar:** selo no card do confirmado, só para o estoque COM CONTROLE. A conta é do app (`EstoquePedidoService.distribuir`): o saldo atende primeiro quem entrega antes, sem os lotes que vencem antes da entrega.
+- **Voltar a etapa e cancelar:** o gatilho `trg_pedido_estoque_devolver` estorna tudo quando o pedido deixa de estar embalado, por onde quer que o status mude. Embalado antes da etapa 3 não baixou nada e não devolve nada.
+- **Cancelar** (`app_pedido_cancelar`): a escolha é por produto ou item. A perda entra com motivo Outro e o custo do lote.
+- **Reativar** um cancelado que tinha baixado volta para Confirmado (`statuscancelamento` vira E), porque precisa ser embalado de novo.
+- Sem estoque lançado nem controle, a janela de embalar é só a confirmação de sempre.
+
 ### 9. Compras (tela atual)
 - **Processado:** cria um lote por item, com a validade digitada na compra.
 - **Reabrir e processar de novo:** lança só a diferença.
@@ -141,10 +152,10 @@ Saldo nunca fica negativo; o saldo é sempre a soma do histórico; o mesmo estor
 ## Etapas
 1. **Tabelas, locais, telas de estoque, contagem, perda e entrada pelas compras.**
 2. **Produção.** SQL em `sql/estoque_producao.sql`.
-3. **Pedidos e encomendas:** reserva e baixa ao embalar.
+3. **Pedidos e encomendas:** reserva e baixa ao embalar. SQL em `sql/estoque_pedidos.sql`.
 
-O controle só deve ser **ligado depois da etapa 3**, com a contagem inicial no mesmo dia. Antes disso haveria entradas sem as saídas, e o saldo ficaria errado. Até lá, tudo funciona como hoje.
+O controle deve ser **ligado no dia da contagem inicial**, depois de rodar os três scripts. Os pedidos já confirmados nesse dia passam a exigir saldo ao embalar; os já embalados não mexem no estoque.
 
-Operações com várias linhas (produzir, embalar, processar compra) serão funções do banco: ou grava tudo, ou nada.
+Operações com várias linhas (produzir, embalar, processar compra) são funções do banco: ou grava tudo, ou nada.
 
 Junto com as telas: ajuda, manual, funções de acesso, avisos de exclusão (`FkDeleteGuard`) e dados de exemplo. O PCP vem depois: capacidade de equipamentos e moldes é assunto dele. Ele usará a reserva e o mínimo para sugerir o que produzir.

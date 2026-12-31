@@ -236,7 +236,13 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
       aviso = EstoqueService.mensagem(e, falha);
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
+    // Texto de app_producao_voltar (sql/estoque_producao.sql): merece mais que uma faixa que some.
+    if (aviso.contains('foi movida para outro local')) {
+      await showDialog<void>(context: context, builder: (_) => _NaoVoltaMovida(producao: p));
+      if (!mounted) return;
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
+    }
     await _load(silent: true);
     mostrarRegistroEditado();
   }
@@ -583,6 +589,63 @@ class _DetalheProducaoState extends State<_DetalheProducao> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Parte do que foi feito mudou de local: o que não dá e o que dá para fazer.
+class _NaoVoltaMovida extends StatelessWidget {
+  const _NaoVoltaMovida({required this.producao});
+
+  final Producao producao;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    Widget lista(String titulo, IconData icone, Color cor, List<String> linhas) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: AppSpacing.md),
+            Text(titulo, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cor)),
+            for (final l in linhas)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(icone, size: 20, color: cor),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(child: Text(l, style: t.bodyMedium)),
+                  ],
+                ),
+              ),
+          ],
+        );
+    return AlertDialog(
+      title: Text('A produção nº ${producao.id} não pode voltar'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Parte do que foi feito nesta produção foi movida para outro local. Nada foi alterado.'),
+              lista('Não pode', Icons.block_rounded, cs.error, const [
+                'Voltar para "Registrada" nem cancelar. Mover de volta não muda isso.',
+              ]),
+              lista('Pode', Icons.check_circle_outline_rounded, cs.tertiary, const [
+                'Corrigir a quantidade: use Contar, no estoque.',
+                'Acertar os ingredientes, se foram baixados errado: conte cada um. Eles não voltam sozinhos.',
+                'Corrigir a validade ou o local: use o lápis, em Lotes.',
+                'Lançar como perda o que estragou.',
+              ]),
+            ],
+          ),
+        ),
+      ),
+      actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Entendi'))],
     );
   }
 }

@@ -3,7 +3,9 @@ import 'package:bakepro/components/confirm_delete_sheet.dart';
 import 'package:bakepro/pages/encomendas/encomenda_cancelar_dialog.dart';
 import 'package:bakepro/pages/encomendas/encomenda_receber_dialog.dart';
 import 'package:bakepro/pages/encomendas/encomenda_widgets.dart';
+import 'package:bakepro/pages/estoque/estoque_pedido.dart';
 import 'package:bakepro/services/encomenda_service.dart';
+import 'package:bakepro/services/estoque_pedido_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
 import 'package:bakepro/supabase/supabase_config.dart';
@@ -115,8 +117,21 @@ class EncomendaAcoes {
     return p == null ? null : mostrarReceberPagamento(context, e, p);
   }
 
-  static Future<String?> _embalar(BuildContext context, Encomenda e) => _mudarEtapa(context, e, EncomendaCodigos.aguardandoDespachar,
-      titulo: 'Encomenda embalada?', texto: 'Depois disso, itens e valores não mudam mais.');
+  /// A própria janela muda o status e baixa o estoque.
+  static Future<String?> _embalar(BuildContext context, Encomenda e) async {
+    const novo = EncomendaCodigos.aguardandoDespachar;
+    final ok = await mostrarEmbalar(
+      context,
+      pedidoId: e.id,
+      empresaId: e.empresaId,
+      entrega: e.entrega,
+      titulo: 'Encomenda embalada?',
+      texto: 'Depois disso, itens e valores não mudam mais.\n\nA encomenda nº ${e.id} passa para "${EncomendaCodigos.statusLabel(novo)}".',
+    );
+    if (!ok) return null;
+    pedidosAlterados.value++;
+    return _aviso(e, novo);
+  }
 
   static Future<String?> _despachar(BuildContext context, Encomenda e) => _mudarEtapa(context, e, EncomendaCodigos.despachada,
       titulo: e.saldo > 0 ? 'Despachar com saldo em aberto?' : 'Encomenda despachada?',
@@ -126,7 +141,12 @@ class EncomendaAcoes {
     final anterior = _anterior(e);
     if (anterior == null) return null;
     final aviso = await _mudarEtapa(context, e, anterior,
-        titulo: 'Voltar etapa?', texto: e.status == EncomendaCodigos.despachada ? 'A data de envio registrada será apagada.' : null);
+        titulo: 'Voltar etapa?',
+        texto: switch (e.status) {
+          EncomendaCodigos.despachada => 'A data de envio registrada será apagada.',
+          EncomendaCodigos.aguardandoDespachar => 'O que tiver saído do estoque ao embalar volta aos mesmos lotes.',
+          _ => null,
+        });
     if (aviso != null && anterior == EncomendaCodigos.orcamento) {
       await SupabaseService.update('encomenda', {'dataaceite': null}, filters: {'pedidoid': e.id});
     }
@@ -151,14 +171,25 @@ class EncomendaAcoes {
   static Future<String?> _cancelar(BuildContext context, Encomenda e) async {
     final r = await mostrarCancelarEncomenda(context, e, podeAlterarValor: context.read<AppSessionController>().isAdminEmpresa);
     if (r == null) return null;
-    await EncomendaService.mudarStatus(e.id, e.status!, {
+    final dados = {
       'status': EncomendaCodigos.cancelada,
       'statuscancelamento': e.status,
       'datacancelamento': gravarDataHora(DateTime.now()),
       'motivocancelamento': r.motivo,
       'valorreembolso': r.devolucao,
       'datareembolso': r.dataDevolucao == null ? null : gravarDataHora(r.dataDevolucao!),
-    });
+    };
+    // Já baixou o estoque: o que volta e o que se perdeu.
+    final saidas = e.status == EncomendaCodigos.aguardandoDespachar ? await EstoquePedidoService.saidas(e.id) : const <SaidaPedido>[];
+    if (saidas.isEmpty) {
+      await EncomendaService.mudarStatus(e.id, e.status!, dados);
+    } else {
+      if (!context.mounted) return null;
+      final perdas = await mostrarDevolucaoEstoque(context, saidas);
+      if (perdas == null) return null;
+      await EstoquePedidoService.cancelar(e.id, dados, perdas);
+      pedidosAlterados.value++;
+    }
     return 'Encomenda nº ${e.id} cancelada.${e.recebido > 0 && r.devolucao == null ? ' Devolução pendente.' : ''}';
   }
 

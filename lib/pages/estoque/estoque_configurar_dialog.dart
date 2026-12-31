@@ -21,7 +21,10 @@ class _ConfigurarDialog extends StatefulWidget {
 
 class _ConfigurarDialogState extends State<_ConfigurarDialog> {
   late bool _controla = widget.linha.controlaValidade;
-  late String _conservacao = widget.linha.conservacao;
+  late String _escolhida = widget.linha.conservacao;
+
+  /// O usuário mexeu na conservação padrão: não acompanha mais os prazos.
+  bool _manual = false;
   late final _dias = {
     for (final c in EstoqueCodigos.conservacoes.keys) c: TextEditingController(text: '${widget.linha.dias[c] ?? ''}'),
   };
@@ -29,6 +32,11 @@ class _ConfigurarDialogState extends State<_ConfigurarDialog> {
   late final _seguranca = TextEditingController(text: formatarQuantidade(widget.linha.seguranca));
   bool _gravando = false;
   String? _erro;
+
+  List<String> get _comPrazo => [for (final d in _dias.entries) if (d.value.text.trim().isNotEmpty) d.key];
+
+  /// Com um prazo só, a conservação padrão é a dele.
+  String get _conservacao => !_manual && _controla && _comPrazo.length == 1 ? _comPrazo.single : _escolhida;
 
   @override
   void dispose() {
@@ -41,6 +49,10 @@ class _ConfigurarDialogState extends State<_ConfigurarDialog> {
   Future<void> _salvar() async {
     final dias = {for (final d in _dias.entries) d.key: int.tryParse(d.value.text.trim())};
     if (dias.values.contains(0)) return setState(() => _erro = 'O prazo precisa ser de pelo menos 1 dia. Deixe vazio se não usar.');
+    if (_controla && _comPrazo.isNotEmpty && !_comPrazo.contains(_conservacao)) {
+      return setState(() => _erro = 'A conservação padrão é ${EstoqueCodigos.conservacoes[_conservacao]}, mas o prazo dela está vazio. '
+          'Preencha o prazo ou escolha outra conservação.');
+    }
     num? ler(TextEditingController c) => c.text.trim().isEmpty ? 0 : parsePtBrNumber(c.text);
     final minimo = ler(_minimo), seguranca = ler(_seguranca);
     if (minimo == null || seguranca == null) return setState(() => _erro = 'Informe quantidades válidas.');
@@ -65,6 +77,7 @@ class _ConfigurarDialogState extends State<_ConfigurarDialog> {
   Widget _prazo(String c) => TextField(
         controller: _dias[c],
         enabled: !_gravando,
+        onChanged: (_) => setState(() => _erro = null),
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
         decoration: InputDecoration(labelText: EstoqueCodigos.conservacoes[c], suffixText: 'dias'),
@@ -95,7 +108,11 @@ class _ConfigurarDialogState extends State<_ConfigurarDialog> {
               SearchableSelectField<String>(
                 options: [for (final c in EstoqueCodigos.conservacoes.entries) SearchableOption(value: c.key, label: c.value)],
                 value: _conservacao,
-                onChanged: _gravando ? null : (v) => setState(() => _conservacao = v),
+                onChanged: _gravando ? null : (v) => setState(() {
+                          _escolhida = v;
+                          _manual = true;
+                          _erro = null;
+                        }),
                 decoration: const InputDecoration(labelText: 'Conservação padrão'),
               ),
               SwitchListTile(
@@ -106,7 +123,7 @@ class _ConfigurarDialogState extends State<_ConfigurarDialog> {
               ),
               if (_controla) ...[
                 Text(
-                  'Prazo de validade depois de pronto, em cada conservação. Preencha só as que você usa.',
+                  'Prazo de validade depois de pronto, em cada conservação. Preencha só as que você usa. Com um prazo só, a conservação padrão é a dele.',
                   style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: AppSpacing.sm),

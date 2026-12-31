@@ -364,8 +364,12 @@ BEGIN
 			LEFT JOIN item it ON it.itemid = e.itemid
 			LEFT JOIN produto p ON p.produtoid = e.produtoid
 			WHERE e.estoqueid = m.estoqueid;
+			-- T: parte do lote foi para outro local (estoque_mover_lote.sql). O app reconhece
+			-- "foi movida para outro local" e abre uma janela com o que pode ser feito.
 			RAISE EXCEPTION USING ERRCODE = 'BK001',
-				MESSAGE = format('Parte de "%s" desta produção já saiu do estoque. Para acertar o saldo, faça uma contagem.', v_nome);
+				MESSAGE = format(CASE WHEN EXISTS (SELECT 1 FROM estoquemov t WHERE t.estoqueloteid = m.estoqueloteid AND t.tipo = 'T' AND t.quantidade < 0)
+					THEN 'Parte de "%s" desta produção foi movida para outro local. Por isso ela não volta para Registrada. Para corrigir a quantidade, faça uma contagem.'
+					ELSE 'Parte de "%s" desta produção já saiu do estoque. Para acertar o saldo, faça uma contagem.' END, v_nome);
 		END IF;
 		INSERT INTO estoquemov (estoqueloteid, tipo, quantidade, estornodeid, producaoid, observacao)
 		VALUES (m.estoqueloteid, 'E', -m.quantidade, m.estoquemovid, m.producaoid, 'Produção voltou para registrada');

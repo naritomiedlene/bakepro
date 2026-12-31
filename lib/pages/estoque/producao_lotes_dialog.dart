@@ -11,15 +11,16 @@ import 'package:flutter/material.dart';
 /// receita pede e o lote que vence primeiro.
 typedef EscolhaUso = ({num? usado, List<ParteUso>? escolha});
 
-/// null = desistiu.
-Future<EscolhaUso?> mostrarLotesDoUso(BuildContext context, {required UsoProducao uso, required List<LoteEstoque> lotes}) =>
-    showDialog<EscolhaUso>(context: context, barrierDismissible: false, builder: (_) => _LotesDoUso(uso: uso, lotes: lotes));
+/// null = desistiu. [doPedido]: a quantidade é a do pedido e não muda; só os lotes.
+Future<EscolhaUso?> mostrarLotesDoUso(BuildContext context, {required UsoProducao uso, required List<LoteEstoque> lotes, bool doPedido = false}) =>
+    showDialog<EscolhaUso>(context: context, barrierDismissible: false, builder: (_) => _LotesDoUso(uso: uso, lotes: lotes, doPedido: doPedido));
 
 class _LotesDoUso extends StatefulWidget {
-  const _LotesDoUso({required this.uso, required this.lotes});
+  const _LotesDoUso({required this.uso, required this.lotes, required this.doPedido});
 
   final UsoProducao uso;
   final List<LoteEstoque> lotes;
+  final bool doPedido;
 
   @override
   State<_LotesDoUso> createState() => _LotesDoUsoState();
@@ -37,7 +38,7 @@ class _LotesDoUsoState extends State<_LotesDoUso> {
   String _qtd(num v) => quantidadeCurta(v, _linha.unidade);
 
   /// Base tirada do freezer: a sobra não volta a congelar.
-  bool _descongela(LoteEstoque l) => _linha.ehBase && l.local.conservacao == 'F';
+  bool _descongela(LoteEstoque l) => !widget.doPedido && _linha.ehBase && l.local.conservacao == 'F';
 
   static num _ler(TextEditingController? c) => arredondarQuantidade(parsePtBrNumber(c?.text) ?? 0);
 
@@ -75,7 +76,7 @@ class _LotesDoUsoState extends State<_LotesDoUso> {
         return setState(() => _erro = 'O lote ${l.id} tem só ${_qtd(l.saldo)}.');
       }
     }
-    if (_soma > usado) return setState(() => _erro = 'Os lotes somam ${_qtd(_soma)}, mais que o usado.');
+    if (_soma > usado) return setState(() => _erro = 'Os lotes somam ${_qtd(_soma)}, mais que o ${widget.doPedido ? 'pedido usa' : 'usado'}.');
     Navigator.of(context).pop((
       usado: usado == widget.uso.pede ? null : usado,
       escolha: !_manual
@@ -156,20 +157,30 @@ class _LotesDoUsoState extends State<_LotesDoUso> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('A receita pede ${_qtd(widget.uso.pede)}.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-              const SizedBox(height: AppSpacing.md),
-              CampoQuantidade(
-                controller: _usado,
-                rotulo: 'Usado',
-                unidade: _linha.unidade,
-                onChanged: (_) => setState(() {
-                  _erro = null;
-                  if (!_manual) _automatico();
-                }),
-              ),
+              Text('${widget.doPedido ? 'O pedido usa' : 'A receita pede'} ${_qtd(widget.uso.pede)}.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+              if (!widget.doPedido) ...[
+                const SizedBox(height: AppSpacing.md),
+                CampoQuantidade(
+                  controller: _usado,
+                  rotulo: 'Usado',
+                  unidade: _linha.unidade,
+                  onChanged: (_) => setState(() {
+                    _erro = null;
+                    if (!_manual) _automatico();
+                  }),
+                ),
+              ],
               if (widget.lotes.isEmpty)
                 Padding(padding: const EdgeInsets.only(top: AppSpacing.md), child: Text('Nenhum lote com saldo.', style: t.bodyMedium)),
               for (final l in widget.lotes) _lote(l),
+              if (widget.doPedido && widget.lotes.any((l) => l.vencido))
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: Text(
+                    'Lote vencido só sai com a autorização de um administrador.',
+                    style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
               if (widget.lotes.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Text(

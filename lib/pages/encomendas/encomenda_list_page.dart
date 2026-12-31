@@ -8,9 +8,12 @@ import 'package:bakepro/pages/encomendas/encomenda_acoes.dart';
 import 'package:bakepro/pages/encomendas/encomenda_agenda.dart';
 import 'package:bakepro/pages/encomendas/encomenda_orcamento.dart';
 import 'package:bakepro/pages/encomendas/encomenda_widgets.dart';
+import 'package:bakepro/pages/estoque/estoque_pedido.dart';
 import 'package:bakepro/pages/pedidos/pedido_comanda.dart';
 import 'package:bakepro/pages/pedidos/pedido_comprovantes.dart';
 import 'package:bakepro/services/encomenda_service.dart';
+import 'package:bakepro/services/estoque_pedido_service.dart';
+import 'package:bakepro/services/estoque_service.dart';
 import 'package:bakepro/services/pedido_comprovante_service.dart';
 import 'package:bakepro/services/pedido_service.dart';
 import 'package:bakepro/services/state/app_session_controller.dart';
@@ -69,6 +72,9 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
   /// Quantos comprovantes de pagamento cada encomenda tem.
   Map<int, int> _comprovantes = const {};
 
+  /// Confirmadas a que falta algum estoque com controle.
+  Map<int, List<FaltaPedido>> _faltas = const {};
+
   /// Uma ação do card está em andamento.
   bool _agindo = false;
   bool _agenda = false;
@@ -115,11 +121,22 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
         _comprovantes = comprovantes;
         _versao++;
       });
+      _conferirEstoque();
     } catch (e) {
       debugPrint('Encomendas: falha ao carregar: $e');
       if (mounted) setState(() => _error = 'Não foi possível carregar as encomendas.');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// O que falta no estoque para cada encomenda confirmada, depois de a lista aparecer.
+  Future<void> _conferirEstoque() async {
+    try {
+      final faltas = await EstoquePedidoService.faltas(context.read<AppSessionController>().empresaId);
+      if (mounted) setState(() => _faltas = faltas);
+    } catch (e) {
+      debugPrint('Encomendas: conferir estoque falhou: $e');
     }
   }
 
@@ -147,7 +164,7 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
       aviso = 'A encomenda nº ${e.id} foi alterada em outro lugar. A lista foi atualizada: confira e repita.';
     } catch (err) {
       debugPrint('Encomendas: ação falhou: $err');
-      aviso = 'Não foi possível concluir. Confira a encomenda e tente de novo.';
+      aviso = EstoqueService.mensagem(err, 'Não foi possível concluir. Confira a encomenda e tente de novo.');
     } finally {
       if (mounted) setState(() => _agindo = false);
     }
@@ -323,6 +340,7 @@ class _EncomendaListPageState extends State<EncomendaListPage> with RegistroDest
                     total: lista.length,
                     onAbrir: () => _abrir(lista[i].id),
                     comprovantes: _comprovantes[lista[i].id] ?? 0,
+                    faltas: _faltas[lista[i].id] ?? const [],
                     // Todo botão do card marca a encomenda, como nos pedidos
                     // (contexto da lista: marcar recria o card).
                     onComprovantes: () {
@@ -430,6 +448,7 @@ class EncomendaCard extends StatelessWidget {
     this.posicao,
     this.total,
     this.comprovantes = 0,
+    this.faltas = const [],
     this.onComprovantes,
     this.onPdf,
     this.onComanda,
@@ -442,6 +461,9 @@ class EncomendaCard extends StatelessWidget {
   final int? posicao;
   final int? total;
   final int comprovantes;
+
+  /// O que falta no estoque com controle.
+  final List<FaltaPedido> faltas;
   final VoidCallback? onComprovantes;
   final VoidCallback? onPdf;
   final VoidCallback? onComanda;
@@ -514,6 +536,7 @@ class EncomendaCard extends StatelessWidget {
                       runSpacing: 4,
                       children: [
                         SeloEncomenda.status(context, e.status),
+                        if (e.status == EncomendaCodigos.confirmada && faltas.isNotEmpty) SeloFaltaEstoque(faltas),
                         if (e.saldoVencido(hoje)) SeloEncomenda(icon: Icons.warning_rounded, texto: 'Saldo vencido', cor: corAtraso(context)),
                         if (e.devolucaoPendente)
                           SeloEncomenda(icon: Icons.replay_rounded, texto: 'Devolução pendente', cor: corAtraso(context)),

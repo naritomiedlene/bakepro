@@ -677,7 +677,6 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
     'Brownie com ganache': [('Freezer 2', 38, [('I', 32, 9, null)])],
   };
   const minimos = {'Leite condensado': 5000, 'Creme de leite': 2000, 'Coco ralado': 1000, 'Caixa para 4 doces': 100, 'Ovos': 1500, 'Brigadeiro tradicional': 60, 'Beijinho': 60, 'Brownie tradicional': 20};
-  const reservas = {'Caixa para 4 doces': 22, 'Fita de cetim': 900, 'Brigadeiro tradicional': 210, 'Beijinho': 100, 'Brownie com ganache': 24};
   void estoque(String nome, {int? item, int? produto, required bool validade, required String conservacao, required num custo}) {
     final id = add('estoque', {
       'empresaid': _empresa,
@@ -708,8 +707,8 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
       'produtoid': produto,
       'saldo': soma(bons),
       'vencido': soma(meus.where(venceu)),
-      'reservado': reservas[nome] ?? 0,
-      'disponivel': soma(bons) - (reservas[nome] ?? 0),
+      'reservado': 0,
+      'disponivel': soma(bons),
       'proximavalidade': datas.firstOrNull,
     });
   }
@@ -748,6 +747,68 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
         'datamov': p['datacriacao'],
       });
       final s = b['estoquesaldo']!.firstWhere((s) => s['estoqueid'] == u.key);
+      for (final c in const ['saldo', 'disponivel']) {
+        s[c] = _r((s[c] as num) - q, 4);
+      }
+    }
+  }
+
+  // Pedidos: os confirmados reservam; os embalados já tiraram dos lotes.
+  b['estoquereserva'] = [];
+  for (final p in b['pedido']!.where((p) => p['status'] == 'E' || p['status'] == 'D')) {
+    final usos = <int, num>{};
+    void usa(String coluna, Object? id, num q) {
+      final e = b['estoque']!.where((e) => e[coluna] == id).firstOrNull;
+      if (id != null && e != null) usos.update(e['estoqueid'] as int, (v) => v + q, ifAbsent: () => q);
+    }
+
+    void usaProduto(Object? id, num q) {
+      final produto = b['produto']!.firstWhere((x) => x['produtoid'] == id);
+      produto['tipo'] == 'R' ? usa('itemid', produto['itemid'], q) : usa('produtoid', id, q);
+    }
+
+    Iterable<Linha> doPedido(String tabela) => (b[tabela] ?? const <Linha>[]).where((l) => l['pedidoid'] == p['pedidoid']);
+    for (final k in doPedido('pedidokit')) {
+      final kits = k['quantidade'] as num;
+      for (final x in b['kitproduto']!.where((x) => x['kitid'] == k['kitid'])) {
+        usaProduto(x['produtoid'], kits * (x['quantidade'] as num));
+      }
+      for (final x in b['kitembalagem']!.where((x) => x['kitid'] == k['kitid'])) {
+        usa('itemid', x['itemid'], kits * (x['quantidade'] as num));
+      }
+    }
+    for (final x in doPedido('pedidoproduto')) {
+      usaProduto(x['produtoid'], x['quantidade'] as num);
+    }
+    for (final x in doPedido('pedidoadicional')) {
+      usa('itemid', x['itemid'], x['quantidade'] as num);
+    }
+    for (final MapEntry(key: e, value: q) in usos.entries) {
+      final s = b['estoquesaldo']!.firstWhere((s) => s['estoqueid'] == e);
+      if (p['status'] == 'E') {
+        b['estoquereserva']!.add({'estoqueid': e, 'empresaid': _empresa, 'pedidoid': p['pedidoid'], 'tipopedido': p['tipopedido'], 'dataentrega': p['dataentrega'], 'quantidade': q});
+        s['reservado'] = (s['reservado'] as num) + q;
+        s['disponivel'] = _r((s['disponivel'] as num) - q, 4);
+        continue;
+      }
+      final l = b['estoquelote']!.where((l) => l['estoqueid'] == e && (l['saldo'] as num) >= q && '${l['datavalidade'] ?? '9999'}'.compareTo(data(0)) >= 0).firstOrNull;
+      if (l == null) continue;
+      l['saldo'] = _r((l['saldo'] as num) - q, 4);
+      add('estoquemov', {
+        'empresaid': _empresa,
+        'estoqueloteid': l['estoqueloteid'],
+        'tipo': 'V',
+        'quantidade': -q,
+        'saldolote': l['saldo'],
+        'custounitario': l['custounitario'],
+        'motivo': null,
+        'observacao': null,
+        'pedidoid': p['pedidoid'],
+        'producaoid': null,
+        'estornodeid': null,
+        'usuarioid': 3,
+        'datamov': dia(0, 9, 40),
+      });
       for (final c in const ['saldo', 'disponivel']) {
         s[c] = _r((s[c] as num) - q, 4);
       }

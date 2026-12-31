@@ -768,22 +768,21 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
               _opcaoEstoque(
                 ConfiguracaoService.estoqueItensControlado,
                 'Estoque de itens',
-                movimentados: 'ingredientes e materiais',
-                semControle: 'Compras não entram no estoque. A Produção baixa o que tiver saldo e não barra se faltar.',
-                comControle: 'Compras concluídas entram no estoque. Produzir sem estoque suficiente dos ingredientes, materiais e bases é barrado.',
+                movimentados: 'ingredientes, materiais, embalagens e itens de revenda',
+                semControle: 'Compras não entram no estoque. Produzir e embalar baixam o que tiver saldo e não são barrados se faltar.',
+                comControle: 'Compras concluídas entram no estoque. Produzir ou embalar sem estoque suficiente dos itens usados é barrado.',
               ),
               _opcaoEstoque(
                 ConfiguracaoService.estoqueProdutosControlado,
                 'Estoque de produtos',
                 movimentados: 'produtos',
-                semControle: 'Pedidos podem ser embalados mesmo sem estoque dos produtos.',
+                semControle: 'Embalar baixa o que tiver saldo e não é barrado se faltar produto.',
                 comControle: 'Embalar um pedido sem estoque suficiente dos produtos é barrado.',
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.sm),
                 child: AvisoEncomenda(
-                  'Deixe SEM CONTROLE por enquanto: a saída automática ao embalar pedidos ainda não está no sistema. '
-                  'Quando estiver, ligue no mesmo dia da contagem inicial.',
+                  'Ligue no mesmo dia em que fizer a contagem inicial. Se faltar contar algo, o app vai barrar a produção ou a embalagem.',
                 ),
               ),
               const EstoqueVenceConfig(),
