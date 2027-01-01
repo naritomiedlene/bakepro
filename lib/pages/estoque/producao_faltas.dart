@@ -18,8 +18,8 @@ Future<void> mostrarFaltasProducao(BuildContext context, {required int empresaId
       builder: (_) => _FaltasProducao(empresaId: empresaId, estoqueId: estoqueId, quantidade: quantidade, titulo: titulo),
     );
 
-/// Aviso depois de registrar. true = quer ver a lista.
-Future<bool> avisarFaltasProducao(BuildContext context, {required List<FaltaProducao> faltas, required String titulo}) async {
+/// Aviso depois de registrar ou alterar ([feito]). true = quer ver a lista.
+Future<bool> avisarFaltasProducao(BuildContext context, {required List<FaltaProducao> faltas, required String titulo, String feito = 'registrada'}) async {
   final comprar = faltas.where((f) => !f.linha.ehBase).length;
   final texto = switch (comprar) {
     0 => 'Falta base pronta no estoque, mas há ingredientes para fazê-la.',
@@ -30,7 +30,7 @@ Future<bool> avisarFaltasProducao(BuildContext context, {required List<FaltaProd
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Faltam itens para esta produção'),
-          content: Text('A produção de $titulo foi registrada. $texto'),
+          content: Text('A produção de $titulo foi $feito. $texto'),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Fechar')),
             FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Ver itens faltantes')),

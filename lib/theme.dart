@@ -35,8 +35,8 @@ class AppSpacing {
 /// Border radius constants for consistent rounded corners
 /// Contorno padrão dos cards de registro (listas, cabeçalhos de cadastro,
 /// cards internos e cards de menu): um pouco marcado, para separar um card do
-/// outro, e mais fraco que o destaque laranja do registro selecionado
-/// ([AppDestaque], 1,5px).
+/// outro, e mais fraco que o destaque azul do registro selecionado
+/// ([AppSelecao], 2,5px).
 class AppCardBorder {
   static const double width = 1.2;
   static const double alpha = 0.45;
@@ -185,6 +185,26 @@ class AppAjudaBorda {
   static const double width = 2;
 
   static BorderSide lado(BuildContext context) => BorderSide(color: Theme.of(context).colorScheme.tertiary, width: width);
+}
+
+/// Registro selecionado (o último aberto) nas listas: borda azul e fundo
+/// tingido. Azul para não se confundir com os avisos dos cards: vermelho
+/// (atrasado), âmbar (a receber) e o laranja dos nomes ([AppDestaque]).
+class AppSelecao {
+  static const light = Color(0xFF0B57D0);
+  static const dark = Color(0xFF4DA3FF);
+  static const double largura = 2.5;
+
+  static Color cor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? dark : light;
+
+  /// Fundo do card selecionado sobre a cor [base] do card.
+  static Color fundo(BuildContext context, Color base) {
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    return Color.alphaBlend(cor(context).withValues(alpha: escuro ? 0.18 : 0.10), base);
+  }
+
+  static Border borda(BuildContext context) => Border.all(color: cor(context), width: largura);
 }
 
 /// Destaque em laranja (tom do logo) para o que identifica a tela e o registro:

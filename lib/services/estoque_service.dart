@@ -228,10 +228,28 @@ class MovEstoque {
         saldoLote = _num(r['saldolote']),
         custo = _num(r['custounitario']),
         motivo = r['motivo']?.toString(),
-        observacao = '${r['observacao'] ?? ''}',
+        observacao = _texto(r),
         pedidoId = (r['pedidoid'] as num?)?.toInt(),
         usuario = '${(r['usuario'] as Map?)?['nome'] ?? ''}',
         data = DateTime.parse('${r['datamov']}').toLocal();
+
+  /// Observação gravada ou, no que veio de uma produção, qual foi e o que ela fez. No estorno,
+  /// quem usou o lote devolve e quem fez o lote retira: com o mesmo texto, um parecia repetir o outro.
+  static String _texto(Map<String, dynamic> r) {
+    final gravada = '${r['observacao'] ?? ''}';
+    final producao = r['producao'] as Map?;
+    if (producao == null) return gravada;
+    final pai = producao['producaopaiid'];
+    final estoque = producao['estoque'] as Map?;
+    final nome = ((estoque?['produto'] ?? estoque?['item']) as Map?)?['nome'];
+    // Base feita junto: a produção que aparece na tela é a principal.
+    final qual = pai != null ? 'nº $pai' : 'nº ${producao['producaoid']}${nome == null ? '' : ' ($nome)'}';
+    return switch (r['tipo']) {
+      'E' when _num(r['quantidade']) > 0 => 'Devolvido: a produção $qual voltou para registrada',
+      'E' => 'Retirado: a produção $qual, que fez este lote, voltou para registrada',
+      _ => ['Produção $qual', if (gravada.isNotEmpty) gravada].join(' • '),
+    };
+  }
 
   final int estoqueId;
   final int loteId;
@@ -359,7 +377,8 @@ class EstoqueService {
   static Future<List<MovEstoque>> historico(int empresaId, {required DateTime de, required DateTime ate, required bool produtos, int? estoqueId}) async {
     var q = _db
         .from('estoquemov')
-        .select('*, usuario:usuarioid(nome), lote:estoqueloteid!inner(estoqueid, estoque:estoqueid!inner(produtoid))')
+        .select('*, usuario:usuarioid(nome), lote:estoqueloteid!inner(estoqueid, estoque:estoqueid!inner(produtoid)), '
+            'producao:producaoid(producaoid, producaopaiid, estoque:estoqueid(item:itemid(nome), produto:produtoid(nome)))')
         .eq('empresaid', empresaId)
         .gte('datamov', DateTime(de.year, de.month, de.day).toUtc().toIso8601String())
         .lt('datamov', DateTime(ate.year, ate.month, ate.day + 1).toUtc().toIso8601String());

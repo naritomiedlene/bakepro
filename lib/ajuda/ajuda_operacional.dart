@@ -70,7 +70,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       'Quando estiver pronta, sinalize como embalada, e o que foi usado sai do estoque. Depois, sinalize como despachada.',
     ],
     campos: [
-      AjudaTopico('Ícones do card', 'São os mesmos dos pedidos: voltar etapa, avançar etapa, registrar pagamento, cancelar, comprovante, orçamento em PDF, comanda, editar e excluir. Só aparecem os que valem para a etapa da encomenda. A borda laranja marca a última encomenda que você usou.'),
+      AjudaTopico('Ícones do card', 'São os mesmos dos pedidos: voltar etapa, avançar etapa, registrar pagamento, cancelar, comprovante, orçamento em PDF, comanda, editar e excluir. Só aparecem os que valem para a etapa da encomenda. A borda azul marca a última encomenda que você usou.'),
       AjudaTopico('Em andamento', 'O filtro que abre a tela: tudo o que ainda pede alguma ação, inclusive as despachadas com saldo a receber.'),
       AjudaTopico('Saldo vencido', 'Encomenda em que a data de quitação passou e ainda falta dinheiro.'),
       AjudaTopico('Devolução pendente', 'Encomenda cancelada em que falta devolver dinheiro ao cliente.'),
@@ -143,12 +143,14 @@ const Map<String, AjudaTela> ajudaOperacional = {
       AjudaTopico('Status e período', 'A lista abre com todas as registradas. Troque o status para ver as produzidas, as canceladas ou todas. O número ao lado de cada status é quantas produções há nele, dentro do período dele. O período vale para o status escolhido: dia previsto, na registrada e na cancelada; dia em que foi feita, na produzida. As produzidas começam nos últimos 30 dias; as demais, com todas as datas. O X do período mostra todas as datas.'),
       AjudaTopico('Itens faltantes', 'Também abre pelo carrinho da produção registrada. Mostra, na unidade da receita, o necessário, o que há no estoque (sem os vencidos) e o que falta comprar. Lote vencido que ainda tem saldo aparece em vermelho embaixo do item, com o número, a quantidade e a data. "Pacotes" é quantas embalagens inteiras comprar, conforme as embalagens de compra ativas do item. Exemplo: faltam 600 g e o pacote tem 500 g, então são 2 pacotes. Se o item tem mais de um tamanho, aparece primeiro o de menor gasto. Base que falta é aberta nos ingredientes dela. "Baixar PDF" e "Imprimir" geram a mesma lista para levar às compras.'),
       AjudaTopico('Base pronta', 'Receita com "Controlar estoque" ligado, como ganache ou coque. Pode ser produzida sozinha e guardada. Ao produzir um produto que a usa, sai a base do estoque. Se a receita não controla estoque, saem direto os ingredientes e materiais dela, e ela não aparece para produzir sozinha.'),
+      AjudaTopico('Calcular pelo produto', 'Aparece em Produzir, ao escolher uma base pronta. Escolha o produto e quantos vai fazer, e o app calcula quanto da base é preciso. Exemplo: se cada macaron leva 10 g de ganache, para 20 macarons são 200 g. A conta usa a quantidade da receita e a quantidade produzida do cadastro do produto. "Usar quantidade" preenche o campo, e você ainda pode mudar o valor, como para deixar uma folga.'),
       AjudaTopico('Produzir junto', 'Aparece ao marcar como produzida, quando falta uma base. Ela é feita na mesma produção: os ingredientes dela saem, a base entra e a parte usada sai. Se fizer mais do que precisa, a sobra fica no estoque.'),
       AjudaTopico('Descartar', 'No lápis de uma base tirada do freezer, informe a sobra descongelada que foi para o lixo. Ela entra no histórico como perda.'),
       AjudaTopico('Rendeu', 'Se rendeu menos, o custo de tudo o que foi usado se divide pelo que ficou pronto. Digite 0 se nada foi aproveitado.'),
       AjudaTopico('Dividir em outro local', 'Para guardar uma parte na geladeira e outra no freezer, por exemplo. Cada parte vira um lote, com a sua validade.'),
       AjudaTopico('Validade', 'É calculada pela data da produção e pelos prazos em Configurar, na tela de estoque. Você pode trocar a data.'),
       AjudaTopico('Voltar para "Registrada"', 'Só o administrador vê este botão. Devolve o que foi usado aos mesmos lotes e retira o que foi feito, junto com as bases da mesma produção. Se parte do que foi feito já saiu do estoque ou foi movida para outro local, não é possível voltar. Corrija a quantidade por uma contagem e, se for o caso, conte também os ingredientes, que não voltam sozinhos.'),
+      AjudaTopico('Editar produção', 'O lápis da registrada corrige a quantidade, a data e a observação. O estoque não muda. Se a quantidade mudar e faltar algum item, o app avisa de novo. O que será produzido não pode ser trocado: cancele e registre outra.'),
       AjudaTopico('Cancelar produção', 'Só para a registrada. Para cancelar uma produzida, o administrador precisa antes voltar para "Registrada".'),
     ],
     duvidas: [
@@ -156,7 +158,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       AjudaTopico('Aparece "Sem embalagem de compra cadastrada"', 'Cadastre a embalagem no item, em Cadastros > Item, para o app calcular os pacotes.'),
       AjudaTopico('O produto ou a base não pode ser produzido', 'Confira se a receita tem ingredientes e rendimento, e se o produto tem a quantidade produzida.'),
       AjudaTopico('Usei um lote vencido', 'O app não escolhe lote vencido sozinho. Se foi mesmo usado, informe a quantidade dele no lápis do ingrediente.'),
-      AjudaTopico('Errei a produção', 'Quantidade e data podem ser corrigidas ao marcar como produzida. Se já foi marcada, peça a um administrador para voltar. Se errou o produto, cancele e registre de novo. A cancelada continua guardada: para vê-la, escolha o status Cancelada.'),
+      AjudaTopico('Errei a produção', 'Se ainda está registrada, clique no lápis e corrija a quantidade, a data ou a observação. Se já foi marcada, peça a um administrador para voltar. Se errou o produto, cancele e registre de novo. A cancelada continua guardada: para vê-la, escolha o status Cancelada.'),
     ],
   ),
   'estoque_producao': AjudaTela(
@@ -175,7 +177,8 @@ const Map<String, AjudaTela> ajudaOperacional = {
       AjudaTopico('Mover parte de um lote', 'Em Lotes, o botão da pasta com a seta passa uma quantidade para outro local, como descongelar 2 de 6. Ela vira um lote novo, com a validade contada a partir de hoje pelo prazo do novo local; confira a data antes de gravar. Lote vencido, só o administrador da empresa move. Depois de mover, a produção não volta para "Registrada" e a compra não pode ser excluída; a janela avisa.'),
       AjudaTopico('Lançar perda', 'Escolha o lote, a quantidade e o motivo. O lote que vence primeiro já vem escolhido; o número dele é o mesmo que aparece em Lotes e no Histórico. O custo da perda aparece na hora.'),
       AjudaTopico('Configurar', 'Estoque mínimo, conservação padrão e prazos de validade. A conservação padrão é a que aparece na lista, com os dias de validade dela, e já vem escolhida na contagem e na produção. Se você preencher um prazo só, ela passa a ser a dele. "Segurança" é uma folga para imprevistos, guardada para o planejamento da produção.'),
-      AjudaTopico('Histórico', 'Tudo o que entrou e saiu, com data, usuário e motivo, e o total das perdas em reais. Nada é apagado: para corrigir, faça uma contagem.'),
+      AjudaTopico('Histórico', 'Tudo o que entrou e saiu, com data, usuário e motivo, e o total das perdas em reais. O mais recente fica em cima. Nada é apagado: para corrigir, faça uma contagem.'),
+      AjudaTopico('Estorno no histórico', 'Aparece quando uma produção volta para "Registrada" ou um pedido deixa de estar embalado. "Devolvido" é o que tinha sido usado e voltou ao lote. "Retirado" é o que a produção tinha feito e saiu do estoque.'),
     ],
     duvidas: [
       AjudaTopico('O saldo está errado', 'Faça a contagem do item. O sistema mostra a diferença e guarda o ajuste no histórico.'),
@@ -200,7 +203,8 @@ const Map<String, AjudaTela> ajudaOperacional = {
       AjudaTopico('Mover parte de um lote', 'Em Lotes, o botão da pasta com a seta passa uma quantidade para outro local, como descongelar 2 de 6. Ela vira um lote novo, com a validade contada a partir de hoje pelo prazo do novo local; confira a data antes de gravar. Lote vencido, só o administrador da empresa move. Depois de mover, a produção não volta para "Registrada" e a compra não pode ser excluída; a janela avisa.'),
       AjudaTopico('Lançar perda', 'Escolha o lote, a quantidade e o motivo. O lote que vence primeiro já vem escolhido; o número dele é o mesmo que aparece em Lotes e no Histórico. O custo da perda aparece na hora. Ele é o custo de produção gravado no lote, e é o que vai para o histórico. "Com despesas" soma a parte das despesas fixas e variáveis, como na Precificação, e é só para consulta: aparece quando a categoria do produto tem rateio de despesa e produção por mês.'),
       AjudaTopico('Configurar', 'Estoque mínimo, conservação padrão e prazos de validade. A conservação padrão é a que aparece na lista, com os dias de validade dela, e já vem escolhida na contagem e na produção. Se você preencher um prazo só, ela passa a ser a dele. "Segurança" é uma folga para imprevistos, guardada para o planejamento da produção.'),
-      AjudaTopico('Histórico', 'Tudo o que entrou e saiu, com data, usuário e motivo, e o total das perdas em reais. Nada é apagado: para corrigir, faça uma contagem.'),
+      AjudaTopico('Histórico', 'Tudo o que entrou e saiu, com data, usuário e motivo, e o total das perdas em reais. O mais recente fica em cima. Nada é apagado: para corrigir, faça uma contagem.'),
+      AjudaTopico('Estorno no histórico', 'Aparece quando uma produção volta para "Registrada" ou um pedido deixa de estar embalado. "Devolvido" é o que tinha sido usado e voltou ao lote. "Retirado" é o que a produção tinha feito e saiu do estoque.'),
     ],
     duvidas: [
       AjudaTopico('E os kits?', 'Kit não tem estoque próprio: ele depende dos produtos e das embalagens.'),

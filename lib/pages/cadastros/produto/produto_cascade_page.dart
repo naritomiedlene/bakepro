@@ -454,7 +454,7 @@ class ProdutoReceitaCard extends StatefulWidget {
   final int? posicao;
   final int? total;
 
-  /// Receita que acabou de ser editada: borda laranja até a próxima ação.
+  /// Receita que acabou de ser editada: borda azul até a próxima ação.
   final bool destaque;
   final VoidCallback? onEdit;
   final VoidCallback onDelete;

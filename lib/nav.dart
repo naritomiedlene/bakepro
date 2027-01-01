@@ -14,6 +14,7 @@ import 'package:bakepro/pages/shell/app_shell.dart';
 import 'package:bakepro/pages/placeholder/placeholder_page.dart';
 import 'package:bakepro/pages/relatorios/composicao_kits_page.dart';
 import 'package:bakepro/pages/relatorios/custo_preco_produto_page.dart';
+import 'package:bakepro/pages/relatorios/estoque_lotes_page.dart';
 import 'package:bakepro/pages/relatorios/vendas_periodo_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_router_page.dart';
 import 'package:bakepro/pages/cadastros/cadastro_definitions.dart';
@@ -405,6 +406,18 @@ class AppRouter {
                 name: 'relatorio_doces_vendidos',
                 pageBuilder: (context, state) =>
                     const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: VendasPeriodoPage(key: ValueKey('doces'), relatorio: VendasRelatorio.doces))),
+              ),
+              GoRoute(
+                path: 'estoque-produtos',
+                name: 'relatorio_estoque_produtos',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: EstoqueLotesPage(key: ValueKey('produtos'), produtos: true))),
+              ),
+              GoRoute(
+                path: 'estoque-producao',
+                name: 'relatorio_estoque_producao',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: FiltroEmpresa(permiteTodas: false, child: EstoqueLotesPage(key: ValueKey('producao'), produtos: false))),
               ),
             ],
           ),

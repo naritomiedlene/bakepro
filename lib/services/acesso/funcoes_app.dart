@@ -104,6 +104,10 @@ class FuncoesApp {
           subtitulo: 'Quantidade de cada doce e de cada kit vendidos no período'),
       FuncaoApp('rel_variacao_frete', 'Variação do frete', '/relatorios/variacao-frete', Icons.two_wheeler_rounded,
           subtitulo: 'Frete cotado e cobrado pela Lalamove ou Uber em cada entrega, com a variação média', nivel: NivelFuncao.admin),
+      FuncaoApp('rel_estoque_produtos', 'Estoque de Produtos por lote', '/relatorios/estoque-produtos', Icons.inventory_outlined,
+          subtitulo: 'Quantidade de cada produto em cada lote, com local e validade'),
+      FuncaoApp('rel_estoque_producao', 'Estoque de Produção por lote', '/relatorios/estoque-producao', Icons.precision_manufacturing_outlined,
+          subtitulo: 'Quantidade de cada item e base pronta em cada lote, com local e validade'),
     ]),
   ];
 

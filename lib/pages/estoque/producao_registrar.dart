@@ -3,6 +3,7 @@ import 'package:bakepro/pages/encomendas/encomenda_widgets.dart';
 import 'package:bakepro/pages/estoque/estoque_contagem.dart';
 import 'package:bakepro/pages/estoque/estoque_widgets.dart';
 import 'package:bakepro/pages/estoque/producao_lotes_dialog.dart';
+import 'package:bakepro/pages/estoque/producao_por_produto.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/estoque_service.dart';
 import 'package:bakepro/services/pedido_service.dart' show formatarDataBr;
@@ -13,21 +14,23 @@ import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/material.dart';
 
 /// Registra o que vai ser produzido, sem mexer no estoque. Com [producao], marca essa
-/// como produzida: baixa os ingredientes e cria os lotes. Devolve o que foi gravado.
-Future<PreparoProducao?> mostrarRegistrarProducao(BuildContext context, {required int empresaId, Producao? producao}) =>
+/// como produzida: baixa os ingredientes e cria os lotes; com [editar], só corrige o que foi
+/// registrado. Devolve o que foi gravado.
+Future<PreparoProducao?> mostrarRegistrarProducao(BuildContext context, {required int empresaId, Producao? producao, bool editar = false}) =>
     showDialog<PreparoProducao>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _RegistrarProducao(empresaId: empresaId, producao: producao),
+      builder: (_) => _RegistrarProducao(empresaId: empresaId, producao: producao, editar: editar),
     );
 
 class _RegistrarProducao extends StatefulWidget {
-  const _RegistrarProducao({required this.empresaId, this.producao});
+  const _RegistrarProducao({required this.empresaId, this.producao, required this.editar});
 
   final int empresaId;
 
-  /// A registrada que está sendo marcada como produzida.
+  /// A registrada que está sendo marcada como produzida ou, com [editar], corrigida.
   final Producao? producao;
+  final bool editar;
 
   @override
   State<_RegistrarProducao> createState() => _RegistrarProducaoState();
@@ -55,7 +58,7 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
   String? _erro;
 
   /// Marcando como produzida (senão, só registrando).
-  bool get _marcando => widget.producao != null;
+  bool get _marcando => widget.producao != null && !widget.editar;
 
   /// Só ao marcar o estoque é mexido: antes disso a falta não barra.
   bool get _barra => _controla && _marcando;
@@ -64,7 +67,8 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
   void initState() {
     super.initState();
     if (widget.producao case final p?) {
-      if (p.data.isBefore(_data)) _data = p.data;
+      // Só a produzida não pode ter data futura.
+      if (widget.editar || p.data.isBefore(_data)) _data = p.data;
       _prevista.text = formatarQuantidade(p.prevista);
       _observacao.text = p.observacao;
     }
@@ -220,6 +224,14 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
         _atualizar();
       });
 
+  /// Ganache para 20 macarons: a quantidade da base sai da composição do produto.
+  Future<void> _calcularPorProduto(EstoqueLinha base) async {
+    final q = await mostrarCalculoPorProduto(context, base: base);
+    if (q == null || !mounted) return;
+    _escrever(_prevista, q);
+    _mudarPrevista();
+  }
+
   void _mudarJunto(PreparoProducao j) => setState(() {
         _erro = null;
         j.quantidadeManual = true;
@@ -277,7 +289,11 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
     try {
       final observacao = _observacao.text.trim();
       if (widget.producao case final x?) {
-        await ProducaoService.produzir(x.id, p, data: _data, observacao: observacao);
+        if (widget.editar) {
+          await ProducaoService.editar(x.id, p, data: _data, observacao: observacao);
+        } else {
+          await ProducaoService.produzir(x.id, p, data: _data, observacao: observacao);
+        }
       } else {
         await ProducaoService.registrar(p, data: _data, observacao: observacao);
       }
@@ -608,7 +624,7 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
     final oque = SearchableSelectField<int>(
       options: [for (final e in _opcoes) SearchableOption(value: e.id, label: e.ehProduto ? e.nome : '${e.nome} (base)')],
       value: _escolhido,
-      onChanged: _gravando || _marcando ? null : _escolher,
+      onChanged: _gravando || widget.producao != null ? null : _escolher,
       hint: 'Escolha a base ou o produto',
       emptyText: 'Nenhuma base pronta ou produto cadastrado',
       decoration: const InputDecoration(labelText: 'O que produzir'),
@@ -650,6 +666,15 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
           Row(spacing: AppSpacing.sm, children: [Expanded(child: quantidade), Expanded(child: data)]),
         ] else
           Row(spacing: AppSpacing.sm, children: [Expanded(flex: 3, child: oque), Expanded(flex: 2, child: quantidade), Expanded(flex: 2, child: data)]),
+        if (!_marcando && p != null && p.linha.ehBase)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _gravando ? null : () => _calcularPorProduto(p.linha),
+              icon: const Icon(Icons.calculate_rounded, size: 18),
+              label: const Text('Calcular pelo produto'),
+            ),
+          ),
         if (_buscandoReceita) const Padding(padding: EdgeInsets.only(top: AppSpacing.md), child: LinearProgressIndicator()),
         if (pronto) ...[
           _titulo('Vai usar'),
@@ -701,13 +726,17 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
       onPopInvokedWithResult: (saiu, _) async {
         if (saiu || _gravando) return;
         final nav = Navigator.of(context);
-        if (await confirmarEncomenda(context, titulo: _marcando ? 'Sair sem marcar?' : 'Sair sem registrar?', texto: 'O que você preencheu será perdido.', confirmar: 'Sair')) nav.pop();
+        if (await confirmarEncomenda(context, titulo: _marcando ? 'Sair sem marcar?' : (widget.editar ? 'Sair sem salvar?' : 'Sair sem registrar?'), texto: 'O que você preencheu será perdido.', confirmar: 'Sair')) nav.pop();
       },
       child: JanelaEstoque(
-        titulo: _marcando ? 'Produção nº ${widget.producao!.id}: produzida' : 'Produzir',
+        titulo: _marcando
+            ? 'Produção nº ${widget.producao!.id}: produzida'
+            : (widget.editar ? 'Editar produção nº ${widget.producao!.id}' : 'Produzir'),
         subtitulo: _marcando
             ? 'Baixa os ingredientes e coloca no estoque o que ficou pronto.'
-            : 'Registra o que vai ser feito. O estoque só muda quando você marcar como produzida.',
+            : widget.editar
+                ? 'Corrige o que foi registrado. O estoque não muda.'
+                : 'Registra o que vai ser feito. O estoque só muda quando você marcar como produzida.',
         corpo: CarregandoOuErro(carregando: _linhas == null && _erroCarga == null, erro: _erroCarga, onTentar: _carregar, child: _formulario()),
         rodape: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -722,7 +751,7 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
               child: FilledButton.icon(
                 onPressed: _gravando || _buscandoReceita || _principal == null ? null : _gravar,
                 icon: const Icon(Icons.check_rounded),
-                label: Text(_gravando ? 'Gravando…' : (_marcando ? 'Marcar como produzida' : 'Registrar produção')),
+                label: Text(_gravando ? 'Gravando…' : (_marcando ? 'Marcar como produzida' : (widget.editar ? 'Salvar' : 'Registrar produção'))),
               ),
             ),
           ],

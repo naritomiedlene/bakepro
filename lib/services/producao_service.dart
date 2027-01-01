@@ -263,6 +263,17 @@ class FaltaProducao {
   List<LoteEstoque> vencidos = const [];
 }
 
+/// Produto que leva uma base na composição.
+class UsoDaBase {
+  const UsoDaBase(this.produtoId, this.nome, this.porUnidade);
+
+  final int produtoId;
+  final String nome;
+
+  /// Quanto da base vai em 1 unidade (null = cadastro incompleto).
+  final num? porUnidade;
+}
+
 class ProducaoService {
   ProducaoService._();
 
@@ -313,6 +324,27 @@ class ProducaoService {
     final rows = List<Map<String, dynamic>>.from(await _db.rpc('app_producao_receita', params: {'p_estoqueid': estoqueId}) as List);
     if (rows.isEmpty || rows.any((r) => r['quantidade'] == null)) return null;
     return {for (final r in rows) _int(r['estoqueid']): _num(r['quantidade'])};
+  }
+
+  /// Produtos ativos que usam a base [itemId], com a mesma conta de `app_producao_receita`.
+  static Future<List<UsoDaBase>> produtosDaBase(int itemId) async {
+    final item = await _db.from('item').select('receitaid').eq('itemid', itemId).single();
+    final rows = await _db
+        .from('produtoreceita')
+        .select('produtoid, quantidadereceita, produto:produtoid(nome, status, tipo, qtdproduzida)')
+        .eq('receitaid', _int(item['receitaid']));
+    final r = <int, UsoDaBase>{};
+    for (final x in rows) {
+      final produto = x['produto'] as Map?;
+      if (produto == null || produto['status'] == 'I' || produto['tipo'] == 'R') continue;
+      final id = _int(x['produtoid']);
+      final rende = _num(produto['qtdproduzida']);
+      final usa = _num(x['quantidadereceita']);
+      final outro = r[id];
+      final incompleto = rende <= 0 || usa <= 0 || (outro != null && outro.porUnidade == null);
+      r[id] = UsoDaBase(id, '${produto['nome']}', incompleto ? null : usa / rende + (outro?.porUnidade ?? 0));
+    }
+    return r.values.toList()..sort((a, b) => semAcentoMinusculo(a.nome).compareTo(semAcentoMinusculo(b.nome)));
   }
 
   /// O que falta no estoque de hoje (sem os vencidos) para fazer [quantidade]. A base
@@ -395,6 +427,12 @@ class ProducaoService {
   static Future<void> registrar(PreparoProducao p, {required DateTime data, required String observacao}) => _db.rpc(
         'app_producao_registrar',
         params: {'p_estoqueid': p.linha.id, 'p_data': _iso(data), 'p_quantidade': p.prevista, 'p_observacao': observacao},
+      );
+
+  /// Corrige data, quantidade e observação da registrada, sem mexer no estoque.
+  static Future<void> editar(int producaoId, PreparoProducao p, {required DateTime data, required String observacao}) => _db.rpc(
+        'app_producao_editar',
+        params: {'p_producaoid': producaoId, 'p_data': _iso(data), 'p_quantidade': p.prevista, 'p_observacao': observacao},
       );
 
   /// Marca como produzida: baixa o que foi usado e cria os lotes de [principal] e das

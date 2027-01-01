@@ -6805,7 +6805,7 @@ class _RowCard extends StatelessWidget {
   final CadastroDefinition definition;
   final Map<String, dynamic> row;
 
-  /// Registro que acabou de ser editado: borda laranja e fundo levemente tingido.
+  /// Registro que acabou de ser editado: borda azul e fundo tingido.
   final bool highlighted;
 
   /// Posição na lista exibida (ex.: "12 de 35"); null = não mostrar.
@@ -7051,14 +7051,13 @@ class _RowCard extends StatelessWidget {
       );
     }
 
-    final destaque = AppDestaque.cor(context);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
       decoration: BoxDecoration(
-        color: highlighted ? Color.alphaBlend(destaque.withValues(alpha: 0.10), cs.surface) : cs.surface,
+        color: highlighted ? AppSelecao.fundo(context, cs.surface) : cs.surface,
         borderRadius: BorderRadius.circular(AppRadius.xl),
         border: highlighted
-            ? Border.all(color: destaque, width: 1.5)
+            ? AppSelecao.borda(context)
             : AppCardBorder.registro(cs),
       ),
       child: Padding(

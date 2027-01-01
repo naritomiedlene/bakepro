@@ -108,6 +108,7 @@ Como ficou:
 - **SEM CONTROLE:** baixa o que tem saldo e não barra o resto. **COM CONTROLE** ("Estoque de itens"): faltou, barra; "Contar agora" abre a contagem do item ali mesmo.
 - Lote vencido nunca é escolhido sozinho.
 - **Voltar para Registrada** (`app_producao_voltar`, só administrador, conferido também no banco): estorna tudo e cancela as bases feitas junto (`producao.producaopaiid`), que podem não ser refeitas. Se parte do que foi feito já saiu, não volta.
+- **Editar** (`app_producao_editar`, `sql/estoque_producao_editar.sql`): data, quantidade e observação, só da registrada. O que será produzido não muda, porque o histórico mostra o nome pela produção.
 - **Cancelar:** só a registrada. A produzida precisa voltar antes.
 - **Filtro da lista:** por status, abrindo em Registrada com todas as datas. Cada status guarda o seu período (`dataproducao`); as produzidas começam nos últimos 30 dias, as demais com todas as datas. O número ao lado do status conta só o período dele.
 

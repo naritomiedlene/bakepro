@@ -524,7 +524,7 @@ class _ItensList extends StatelessWidget {
   /// Chave estável do card (só o último item editado recebe chave).
   final Key? Function(Object? itemId) chaveDoItem;
 
-  /// Item que acabou de ser editado (borda laranja até a próxima ação).
+  /// Item que acabou de ser editado (borda azul até a próxima ação).
   final bool Function(Object? itemId) itemEmDestaque;
 
   final List<Map<String, dynamic>> rows;
@@ -594,7 +594,7 @@ class _ItemCard extends StatelessWidget {
   final int posicao;
   final int total;
 
-  /// Item que acabou de ser editado: borda laranja até a próxima ação.
+  /// Item que acabou de ser editado: borda azul até a próxima ação.
   final bool destaque;
 
   @override

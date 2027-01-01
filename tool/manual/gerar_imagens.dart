@@ -91,6 +91,8 @@ const _telas = <_Tela>[
   _Tela('rel_custo_preco_produtos', '/relatorios/custo-preco-produtos', largura: 1250, altura: 700),
   _Tela('rel_doces_vendidos', '/relatorios/doces-vendidos', altura: 720),
   _Tela('rel_variacao_frete', '/relatorios/variacao-frete', altura: 720),
+  _Tela('rel_estoque_produtos', '/relatorios/estoque-produtos', altura: 760),
+  _Tela('rel_estoque_producao', '/relatorios/estoque-producao', altura: 760),
   _Tela('perfil', '/cadastros/perfil', altura: 500),
   _Tela('perfilfuncao', '/cadastros/perfilfuncao/3', altura: 700, passos: [_Passo(450, 400, rolar: 2300)]),
   _Tela('usuario', '/cadastros/usuario', altura: 620),

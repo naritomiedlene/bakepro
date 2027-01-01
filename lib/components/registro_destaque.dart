@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 /// pedidos e encomendas, qualquer botão conta como abrir o registro):
 ///
 /// - Ao abrir um registro para edição ([marcarRegistroEditado]) ele passa a
-///   ficar em destaque (borda laranja) ao voltar para a lista — salvando ou
+///   ficar em destaque (borda azul) ao voltar para a lista — salvando ou
 ///   cancelando — e continua marcado mesmo rolando a lista, até outro registro
 ///   ser aberto para edição (o destaque passa para ele).
 /// - O card do último registro editado recebe uma chave estável
@@ -62,15 +62,14 @@ mixin RegistroDestaqueMixin<T extends StatefulWidget> on State<T> {
 }
 
 /// Visual padrão do card de registro nas listas, com o destaque do registro
-/// editado (borda laranja [AppDestaque] e fundo levemente tingido).
+/// editado (borda azul e fundo tingido, [AppSelecao]).
 BoxDecoration registroCardDecoration(BuildContext context, {bool destaque = false, Color? color}) {
   final cs = Theme.of(context).colorScheme;
   final base = color ?? cs.surface;
-  final laranja = AppDestaque.cor(context);
   return BoxDecoration(
-    color: destaque ? Color.alphaBlend(laranja.withValues(alpha: 0.10), base) : base,
+    color: destaque ? AppSelecao.fundo(context, base) : base,
     borderRadius: BorderRadius.circular(AppRadius.xl),
-    border: destaque ? Border.all(color: laranja, width: 1.5) : AppCardBorder.registro(cs),
+    border: destaque ? AppSelecao.borda(context) : AppCardBorder.registro(cs),
   );
 }
 

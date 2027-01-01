@@ -603,11 +603,11 @@ class _ClienteCascadePageState extends State<ClienteCascadePage> with RegistroDe
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: destaque ? AppDestaque.cor(context).withValues(alpha: 0.08) : cs.surface,
+          color: destaque ? AppSelecao.fundo(context, cs.surface) : cs.surface,
           borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(
-            color: destaque ? AppDestaque.cor(context) : cs.outline.withValues(alpha: 0.16),
-            width: destaque ? 1.5 : 1,
+            color: destaque ? AppSelecao.cor(context) : cs.outline.withValues(alpha: 0.16),
+            width: destaque ? AppSelecao.largura : 1,
           ),
         ),
         child: Padding(

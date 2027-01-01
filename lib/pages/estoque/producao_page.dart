@@ -152,8 +152,8 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
     await recarga;
   }
 
-  /// Avisa se o estoque não chega para o que acabou de ser registrado.
-  Future<void> _conferirFaltas(int empresaId, PreparoProducao p) async {
+  /// Avisa se o estoque não chega para o que acabou de ser registrado ou alterado ([feito]).
+  Future<void> _conferirFaltas(int empresaId, PreparoProducao p, {String feito = 'registrada'}) async {
     final titulo = '${p.linha.qtd(p.prevista)} de "${p.linha.nome}"';
     final List<FaltaProducao> faltas;
     try {
@@ -162,11 +162,11 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
       debugPrint('Produção: conferir faltas falhou: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Produção registrada, mas não foi possível conferir se há itens faltando.')));
+          .showSnackBar(SnackBar(content: Text('Produção $feito, mas não foi possível conferir se há itens faltando.')));
       return;
     }
     if (faltas.isEmpty || !mounted) return;
-    if (!await avisarFaltasProducao(context, faltas: faltas, titulo: titulo) || !mounted) return;
+    if (!await avisarFaltasProducao(context, faltas: faltas, titulo: titulo, feito: feito) || !mounted) return;
     await mostrarFaltasProducao(context, empresaId: empresaId, estoqueId: p.linha.id, quantidade: p.prevista, titulo: titulo);
   }
 
@@ -180,6 +180,19 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
   void _ver(Producao p) {
     marcarRegistroEditado(p.id);
     showDialog<void>(context: context, builder: (_) => _DetalheProducao(producao: p));
+  }
+
+  Future<void> _editar(Producao p) async {
+    final empresaId = _empresaId;
+    if (empresaId == null) return;
+    marcarRegistroEditado(p.id);
+    final novo = await mostrarRegistrarProducao(context, empresaId: empresaId, producao: p, editar: true);
+    if (novo == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Produção nº ${p.id} alterada.')));
+    final recarga = _load(silent: true);
+    if (novo.prevista != p.prevista) await _conferirFaltas(empresaId, novo, feito: 'alterada');
+    await recarga;
+    mostrarRegistroEditado();
   }
 
   Future<void> _marcar(Producao p) async {
@@ -318,6 +331,7 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
                       posicao: i + 1,
                       total: lista.length,
                       onVer: () => _ver(p),
+                      onEditar: p.registrada ? () => _editar(p) : null,
                       onFaltas: p.registrada ? () => _faltas(p) : null,
                       onMarcar: p.registrada ? () => _marcar(p) : null,
                       onVoltar: admin && p.feita && p.paiId == null ? () => _voltar(p) : null,
@@ -388,6 +402,7 @@ class _ProducaoCard extends StatelessWidget {
     required this.posicao,
     required this.total,
     required this.onVer,
+    required this.onEditar,
     required this.onFaltas,
     required this.onMarcar,
     required this.onVoltar,
@@ -399,6 +414,7 @@ class _ProducaoCard extends StatelessWidget {
   final int posicao;
   final int total;
   final VoidCallback onVer;
+  final VoidCallback? onEditar;
   final VoidCallback? onFaltas;
   final VoidCallback? onMarcar;
   final VoidCallback? onVoltar;
@@ -442,6 +458,7 @@ class _ProducaoCard extends StatelessWidget {
       spacing: 4,
       children: [
         AppActionIconButton.visualizar(onPressed: onVer, tooltip: 'Ver o que foi usado'),
+        if (onEditar != null) AppActionIconButton.edit(onPressed: onEditar, tooltip: 'Editar produção'),
         if (onFaltas != null) AppActionIconButton.itensFaltantes(onPressed: onFaltas),
         if (onVoltar != null) AppActionIconButton.voltarEtapa(onPressed: onVoltar, tooltip: 'Voltar para "Registrada" (desfazer)'),
         if (onMarcar != null)
@@ -465,7 +482,7 @@ class _ProducaoCard extends StatelessWidget {
                     const SizedBox(height: AppSpacing.sm),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [acoes, Flexible(child: PosicaoBadge(posicao: posicao, total: total))],
+                      children: [acoes, Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: PosicaoBadge(posicao: posicao, total: total)))],
                     ),
                   ],
                 )

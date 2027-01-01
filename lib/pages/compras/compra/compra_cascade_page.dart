@@ -678,7 +678,7 @@ class CompraItemCard extends StatelessWidget {
   final int? posicao;
   final int? total;
 
-  /// Item que acabou de ser editado: borda laranja até a próxima ação.
+  /// Item que acabou de ser editado: borda azul até a próxima ação.
   final bool destaque;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;

@@ -138,6 +138,8 @@ const _capitulos = <(String, String, List<_Secao>)>[
       _Secao('rel_custo_preco_produtos', 'Relatórios > Custo, preço e lucro por produto', admin: true),
       _Secao('rel_doces_vendidos', 'Relatórios > Doces vendidos'),
       _Secao('rel_variacao_frete', 'Relatórios > Variação do frete', admin: true),
+      _Secao('rel_estoque_produtos', 'Relatórios > Estoque de Produtos por lote'),
+      _Secao('rel_estoque_producao', 'Relatórios > Estoque de Produção por lote'),
     ]
   ),
   (

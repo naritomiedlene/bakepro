@@ -1458,7 +1458,7 @@ class _KitChildCard extends StatelessWidget {
   final int? posicao;
   final int? total;
 
-  /// Registro que acabou de ser editado: borda laranja até a próxima ação.
+  /// Registro que acabou de ser editado: borda azul até a próxima ação.
   final bool destaque;
 
   @override
