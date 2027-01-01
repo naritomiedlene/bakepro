@@ -68,6 +68,34 @@ class Producao {
   String qtd(num v) => '${formatarQuantidade(v)} $unidade'.trim();
 }
 
+/// O que saiu dos lotes feitos por uma produção e impede que ela volte para registrada.
+class SaidaDaProducao {
+  SaidaDaProducao.deRow(Map<String, dynamic> r)
+      : tipo = '${r['tipo']}',
+        quantidade = _num(r['quantidade']).abs(),
+        nome = _nomeUnidade((r['lote'] as Map?)?['estoque'] as Map?).$1,
+        unidade = _nomeUnidade((r['lote'] as Map?)?['estoque'] as Map?).$2,
+        pedidoId = (r['pedidoid'] as num?)?.toInt(),
+        ehEncomenda = (r['pedido'] as Map?)?['tipopedido'] == 'E',
+        // Base feita junto: quem volta é a produção principal.
+        producaoId = (((r['producao'] as Map?)?['producaopaiid'] ?? r['producaoid']) as num?)?.toInt(),
+        data = DateTime.parse('${r['datamov']}').toLocal();
+
+  final String tipo;
+  final num quantidade;
+  final String nome;
+  final String unidade;
+  final int? pedidoId;
+  final bool ehEncomenda;
+  final int? producaoId;
+  final DateTime data;
+
+  String get pedido => '${ehEncomenda ? 'encomenda' : 'pedido'} nº $pedidoId';
+
+  /// Voltar o pedido ou a outra produção devolve ao lote; perda, ajuste e mudança de local, não.
+  bool get temVolta => (tipo == 'V' && pedidoId != null) || (tipo == 'U' && producaoId != null);
+}
+
 /// O que uma produção tirou ou colocou num lote.
 class ProducaoMov {
   ProducaoMov.deRow(Map<String, dynamic> r)
@@ -316,6 +344,25 @@ class ProducaoService {
     return [
       for (final r in rows)
         if (r['tipo'] != 'E' && (p.cancelada || !desfeitos.contains(r['estoquemovid']))) ProducaoMov.deRow(r),
+    ];
+  }
+
+  /// Saídas ainda valendo dos lotes que [p] e as bases feitas junto criaram.
+  static Future<List<SaidaDaProducao>> saidas(Producao p) async {
+    final juntas = await _db.from('producao').select('producaoid').eq('producaopaiid', p.id);
+    final ids = {p.id, for (final j in juntas) _int(j['producaoid'])};
+    final feitos = await _db.from('estoquemov').select('estoqueloteid').eq('tipo', 'P').inFilter('producaoid', ids.toList());
+    if (feitos.isEmpty) return const [];
+    final rows = await _db
+        .from('estoquemov')
+        .select('*, pedido:pedidoid(tipopedido), producao:producaoid(producaopaiid), lote:estoqueloteid($_estoque)')
+        .inFilter('estoqueloteid', {for (final f in feitos) _int(f['estoqueloteid'])}.toList())
+        .order('estoquemovid', ascending: true);
+    final desfeitos = {for (final r in rows) r['estornodeid']};
+    return [
+      for (final r in rows)
+        if (r['tipo'] != 'E' && _num(r['quantidade']) < 0 && !desfeitos.contains(r['estoquemovid']) && !ids.contains(r['producaoid']))
+          SaidaDaProducao.deRow(r),
     ];
   }
 

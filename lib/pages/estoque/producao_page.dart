@@ -241,17 +241,38 @@ class _ProducaoPageState extends State<ProducaoPage> with RegistroDestaqueMixin 
     marcarRegistroEditado(p.id);
     if (!await confirmarEncomenda(context, titulo: titulo, texto: texto, confirmar: confirmar)) return;
     String aviso;
+    var falhou = false;
     try {
       await acao(p.id);
       aviso = feito;
     } catch (e) {
       debugPrint('Produção: "$confirmar" em ${p.id} falhou: $e');
       aviso = EstoqueService.mensagem(e, falha);
+      falhou = true;
     }
     if (!mounted) return;
-    // Texto de app_producao_voltar (sql/estoque_producao.sql): merece mais que uma faixa que some.
-    if (aviso.contains('foi movida para outro local')) {
-      await showDialog<void>(context: context, builder: (_) => _NaoVoltaMovida(producao: p));
+    // A recusa merece mais que uma faixa que some.
+    if (falhou) {
+      var saidas = const <SaidaDaProducao>[];
+      // Textos de app_producao_voltar (sql/estoque_producao.sql).
+      if (aviso.contains('foi movida para outro local') || aviso.contains('já saiu do estoque')) {
+        try {
+          saidas = await ProducaoService.saidas(p);
+        } catch (e) {
+          debugPrint('Produção: saídas de ${p.id} falhou: $e');
+        }
+        if (!mounted) return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (context) => saidas.isNotEmpty
+            ? _NaoVolta(producao: p, saidas: saidas)
+            : AlertDialog(
+                title: Text('A produção nº ${p.id} não mudou'),
+                content: Text(aviso),
+                actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Entendi'))],
+              ),
+      );
       if (!mounted) return;
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
@@ -610,16 +631,29 @@ class _DetalheProducaoState extends State<_DetalheProducao> {
   }
 }
 
-/// Parte do que foi feito mudou de local: o que não dá e o que dá para fazer.
-class _NaoVoltaMovida extends StatelessWidget {
-  const _NaoVoltaMovida({required this.producao});
+/// Parte do que foi feito já saiu do lote: o que saiu e o que dá para fazer.
+class _NaoVolta extends StatelessWidget {
+  const _NaoVolta({required this.producao, required this.saidas});
 
   final Producao producao;
+  final List<SaidaDaProducao> saidas;
+
+  String _saida(SaidaDaProducao s) => [
+        '${formatarQuantidade(s.quantidade)} ${s.unidade} de "${s.nome}"',
+        if (s.tipo == 'V' && s.pedidoId != null)
+          '${s.pedido}, ${s.ehEncomenda ? 'embalada' : 'embalado'}'
+        else if (s.tipo == 'U' && s.producaoId != null)
+          'usado na produção nº ${s.producaoId}'
+        else
+          (EstoqueCodigos.tiposMov[s.tipo] ?? s.tipo).toLowerCase(),
+        formatarDataHoraBr(s.data),
+      ].join(' • ');
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
+    final temVolta = saidas.every((s) => s.temVolta);
     Widget lista(String titulo, IconData icone, Color cor, List<String> linhas) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -640,7 +674,7 @@ class _NaoVoltaMovida extends StatelessWidget {
           ],
         );
     return AlertDialog(
-      title: Text('A produção nº ${producao.id} não pode voltar'),
+      title: Text('A produção nº ${producao.id} não pode voltar${temVolta ? ' ainda' : ''}'),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -648,9 +682,23 @@ class _NaoVoltaMovida extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Parte do que foi feito nesta produção foi movida para outro local. Nada foi alterado.'),
-              lista('Não pode', Icons.block_rounded, cs.error, const [
-                'Voltar para "Registrada" nem cancelar. Mover de volta não muda isso.',
+              const Text('Parte do que foi feito nesta produção já saiu do lote. Nada foi alterado.'),
+              lista('O que saiu', Icons.output_rounded, cs.onSurface, [for (final s in saidas) _saida(s)]),
+              if (temVolta) ...[
+                lista('Para voltar', Icons.undo_rounded, cs.tertiary, [
+                  // {}: o mesmo pedido pode ter levado mais de um item.
+                  for (final p in {for (final s in saidas) if (s.tipo == 'V') (s.pedido, s.ehEncomenda)})
+                    'Volte ${p.$2 ? 'a' : 'o'} ${p.$1} para antes de "${p.$2 ? 'Embalada' : 'Embalado'}", com a seta em ${p.$2 ? 'Encomendas' : 'Pedidos'}. O que saiu volta para o lote.',
+                  for (final id in {for (final s in saidas) if (s.tipo == 'U') s.producaoId})
+                    'Volte antes a produção nº $id para "Registrada".',
+                  'Depois, volte esta produção.',
+                ]),
+                lista('Se o que saiu está certo', Icons.check_circle_outline_rounded, cs.onSurfaceVariant, const [
+                  'Não volte nada. Para corrigir só a quantidade, use Contar, no estoque.',
+                ]),
+              ] else ...[
+              lista('Não pode', Icons.block_rounded, cs.error, [
+                'Voltar para "Registrada" nem cancelar.${saidas.any((s) => s.tipo == 'T') ? ' Mover de volta não muda isso.' : ''}',
               ]),
               lista('Pode', Icons.check_circle_outline_rounded, cs.tertiary, const [
                 'Corrigir a quantidade: use Contar, no estoque.',
@@ -658,6 +706,7 @@ class _NaoVoltaMovida extends StatelessWidget {
                 'Corrigir a validade ou o local: use o lápis, em Lotes.',
                 'Lançar como perda o que estragou.',
               ]),
+              ],
             ],
           ),
         ),
