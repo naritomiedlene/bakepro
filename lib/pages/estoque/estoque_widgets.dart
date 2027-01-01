@@ -55,11 +55,14 @@ class JanelaEstoque extends StatelessWidget {
 
 /// Quantidade com até 4 casas, na unidade do item.
 class CampoQuantidade extends StatelessWidget {
-  const CampoQuantidade({super.key, required this.controller, required this.rotulo, this.unidade, this.enabled = true, this.onChanged});
+  const CampoQuantidade({super.key, required this.controller, required this.rotulo, this.unidade, this.ajuda, this.enabled = true, this.onChanged});
 
   final TextEditingController controller;
   final String rotulo;
   final String? unidade;
+
+  /// Texto pequeno abaixo do campo.
+  final String? ajuda;
   final bool enabled;
   final ValueChanged<String>? onChanged;
 
@@ -69,7 +72,7 @@ class CampoQuantidade extends StatelessWidget {
         enabled: enabled,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')), LengthLimitingTextInputFormatter(14)],
-        decoration: InputDecoration(labelText: (unidade ?? '').isEmpty ? rotulo : '$rotulo ($unidade)'),
+        decoration: InputDecoration(labelText: (unidade ?? '').isEmpty ? rotulo : '$rotulo ($unidade)', helperText: ajuda, helperMaxLines: 2),
         onChanged: onChanged,
       );
 }

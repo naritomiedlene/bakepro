@@ -402,25 +402,27 @@ class EstoqueService {
     return [for (final r in rows) MovEstoque.deRow(r)];
   }
 
+  /// Grava a mesma configuração em todos os [estoqueIds], de uma vez. Null = não muda essa parte.
   static Future<void> configurar(
-    int estoqueId, {
-    required bool controlaValidade,
-    required String conservacao,
-    required Map<String, int?> dias,
-    required num minimo,
-    required num seguranca,
+    List<int> estoqueIds, {
+    ({bool controla, String conservacao, Map<String, int?> dias})? validade,
+    ({num minimo, num seguranca})? quantidades,
   }) async {
     final rows = await _db.from('estoque').update({
-      'controlavalidade': controlaValidade,
-      'conservacao': conservacao,
-      'diasambiente': dias['A'],
-      'diasadega': dias['D'],
-      'diasgeladeira': dias['G'],
-      'diasfreezer': dias['F'],
-      'estoqueminimo': minimo,
-      'estoqueseguranca': seguranca,
-    }).eq('estoqueid', estoqueId).select('estoqueid');
-    if (rows.isEmpty) throw StateError('nenhuma linha alterada');
+      if (validade != null) ...{
+        'controlavalidade': validade.controla,
+        'conservacao': validade.conservacao,
+        'diasambiente': validade.dias['A'],
+        'diasadega': validade.dias['D'],
+        'diasgeladeira': validade.dias['G'],
+        'diasfreezer': validade.dias['F'],
+      },
+      if (quantidades != null) ...{
+        'estoqueminimo': quantidades.minimo,
+        'estoqueseguranca': quantidades.seguranca,
+      },
+    }).inFilter('estoqueid', estoqueIds).select('estoqueid');
+    if (rows.length != estoqueIds.length) throw StateError('${rows.length} de ${estoqueIds.length} linhas alteradas');
   }
 
   /// Só o nome e a descrição; descrição vazia grava null.

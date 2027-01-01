@@ -88,6 +88,8 @@ Controla validade, conservação padrão, prazos em dias, estoque mínimo e de s
 
 Ao salvar, se houver lotes com saldo cuja validade não é a fabricação mais o prazo, uma janela (`estoque_validade_lotes.dart`) mostra a data atual e a nova, e o usuário marca os que mudam. Grava por `app_estoque_corrigir_lote`, com registro no histórico. Lote com a data já corrigida vem desmarcado; compra (sem fabricação) e lote que mudou de local ficam fora. Lote sem validade em uma conservação sem prazo aparece como aviso, com o que fazer.
 
+**Por categoria** (Configurações > Controle de estoque, `estoque_categoria_config.dart`): a mesma janela para todos os produtos ativos da categoria, gravados de uma vez. Duas partes (mínimo e segurança; conservação e validade); a que hoje é diferente entre os produtos vem desligada e não muda. Produto criado depois não herda.
+
 O "Estoque mínimo" sai do cadastro de produto, para não haver dois. O valor atual é copiado. "Qtde de estoque inicial" também sai: entra a contagem.
 
 ### 4. Contagem
