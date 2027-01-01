@@ -45,7 +45,7 @@ class _Passo {
 
 const _telas = <_Tela>[
   _Tela('entrar', '?login', topo: 0),
-  _Tela('menu', '/cadastros', topo: 0, altura: 600, passos: [_Passo(28, 57)]),
+  _Tela('menu', '/cadastros', topo: 0, altura: 670, passos: [_Passo(28, 57)]),
   _Tela('celular', '/pedidos', topo: 0, largura: 375, altura: 720),
   _Tela('ajuda', '/cadastros-operacional/kit', topo: 0, altura: 640, passos: [_Passo(855, 159)]),
   _Tela('central', '/ajuda', altura: 620),
@@ -91,8 +91,6 @@ const _telas = <_Tela>[
   _Tela('rel_custo_preco_produtos', '/relatorios/custo-preco-produtos', largura: 1250, altura: 700),
   _Tela('rel_doces_vendidos', '/relatorios/doces-vendidos', altura: 720),
   _Tela('rel_variacao_frete', '/relatorios/variacao-frete', altura: 720),
-  _Tela('rel_estoque_produtos', '/relatorios/estoque-produtos', altura: 760),
-  _Tela('rel_estoque_producao', '/relatorios/estoque-producao', altura: 760),
   _Tela('perfil', '/cadastros/perfil', altura: 500),
   _Tela('perfilfuncao', '/cadastros/perfilfuncao/3', altura: 700, passos: [_Passo(450, 400, rolar: 2300)]),
   _Tela('usuario', '/cadastros/usuario', altura: 620),

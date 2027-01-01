@@ -175,6 +175,7 @@ class LoteEstoque {
         validade = _data(r['datavalidade']),
         custo = _num(r['custounitario']),
         saldo = _num(r['saldo']),
+        movido = r['loteorigemid'] != null,
         avisoAoMover = r['loteorigemid'] != null
             ? null
             : r['producaoid'] != null
@@ -200,6 +201,9 @@ class LoteEstoque {
   final num custo;
   final num saldo;
 
+  /// Nasceu de outro lote, ao mudar de local.
+  final bool movido;
+
   /// O que deixa de ser possível quando parte do lote muda de local. Null = nada.
   final String? avisoAoMover;
   final String origem;
@@ -217,6 +221,9 @@ class LoteEstoque {
     return local.conservacao == 'F' && !vencido && validade != null && validade!.isBefore(nova) ? validade : nova;
   }
 }
+
+/// Lote com a validade diferente do prazo de Configurar. [corrigida] = a data já foi mudada depois da entrada.
+typedef LoteValidade = ({LoteEstoque lote, DateTime nova, bool corrigida});
 
 /// Uma linha do histórico.
 class MovEstoque {
@@ -430,6 +437,47 @@ class EstoqueService {
 
   static Future<void> corrigirLote(int loteId, {required DateTime? validade, required int localId}) =>
       _db.rpc('app_estoque_corrigir_lote', params: {'p_loteid': loteId, 'p_validade': _iso(validade), 'p_localid': localId});
+
+  /// Lotes com saldo cuja validade não é a fabricação mais o prazo novo ([dias], por conservação).
+  /// Ficam fora os sem data de fabricação (compras) e os que mudaram de local: neles o prazo
+  /// conta do dia da mudança. [linha] traz os prazos de antes.
+  /// `semPrazo`: lotes sem validade guardados em uma conservação sem prazo; nada a calcular.
+  static Future<({List<LoteValidade> fora, List<LoteEstoque> semPrazo})> lotesForaDoPrazo(int empresaId, EstoqueLinha linha, Map<String, int?> dias) async {
+    final fora = <(LoteEstoque, DateTime)>[];
+    final semPrazo = <LoteEstoque>[];
+    for (final l in await lotes(empresaId, estoqueId: linha.id)) {
+      final f = l.fabricacao, d = dias[l.local.conservacao];
+      if (f == null || l.movido) continue;
+      if (d == null) {
+        if (l.validade == null) semPrazo.add(l);
+        continue;
+      }
+      final nova = DateTime(f.year, f.month, f.day + d);
+      if (l.validade != nova) fora.add((l, nova));
+    }
+    if (fora.isEmpty) return (fora: const <LoteValidade>[], semPrazo: semPrazo);
+    final rows = await _db
+        .from('estoquemov')
+        .select('estoqueloteid')
+        .eq('tipo', 'L')
+        .like('observacao', 'Validade:%')
+        .inFilter('estoqueloteid', [for (final (l, _) in fora) l.id]);
+    final mudados = {for (final r in rows) _int(r['estoqueloteid'])};
+    final lista = <LoteValidade>[
+      for (final (l, nova) in fora)
+        (
+          lote: l,
+          nova: nova,
+          // Se a data bate com o prazo de antes, foi ele que a definiu, e não o usuário.
+          corrigida: mudados.contains(l.id) &&
+              switch (linha.dias[l.local.conservacao]) {
+                null => true,
+                final antes => l.validade != DateTime(l.fabricacao!.year, l.fabricacao!.month, l.fabricacao!.day + antes),
+              },
+        ),
+    ];
+    return (fora: lista, semPrazo: semPrazo);
+  }
 
   /// Parte de um lote (ou todo ele) vai para outro local, em um lote novo (sql/estoque_mover_lote.sql).
   static Future<void> mover(int loteId, {required num quantidade, required int localId, required DateTime? validade}) async =>

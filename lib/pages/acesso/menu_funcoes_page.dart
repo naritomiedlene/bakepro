@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 /// Tela de um menu: as funções dele que o perfil do usuário libera
-/// (Controle de Acesso, Cadastros, Operacional, Relatórios).
+/// (Controle de Acesso, Cadastros, Operacional, Estoque, Relatórios).
 class MenuFuncoesPage extends StatelessWidget {
   const MenuFuncoesPage({super.key, required this.chave});
 

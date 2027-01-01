@@ -1,4 +1,5 @@
 import 'package:bakepro/components/searchable_select_field.dart';
+import 'package:bakepro/pages/estoque/estoque_validade_lotes.dart';
 import 'package:bakepro/pages/estoque/estoque_widgets.dart';
 import 'package:bakepro/services/estoque_service.dart';
 import 'package:bakepro/theme.dart';
@@ -6,9 +7,14 @@ import 'package:bakepro/utils/number_parsing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Validade, conservação, mínimo e segurança. true = salvou.
-Future<bool> mostrarConfigurarEstoque(BuildContext context, EstoqueLinha linha) async =>
-    await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => _ConfigurarDialog(linha)) ?? false;
+/// Validade, conservação, mínimo e segurança; depois, a validade dos lotes que já existem. true = salvou.
+Future<bool> mostrarConfigurarEstoque(BuildContext context, {required int empresaId, required EstoqueLinha linha}) async {
+  // Os prazos salvos; vazio = não controla validade.
+  final dias = await showDialog<Map<String, int?>>(context: context, barrierDismissible: false, builder: (_) => _ConfigurarDialog(linha));
+  if (dias == null) return false;
+  if (context.mounted && dias.isNotEmpty) await oferecerAtualizarValidades(context, empresaId: empresaId, linha: linha, dias: dias);
+  return true;
+}
 
 class _ConfigurarDialog extends StatefulWidget {
   const _ConfigurarDialog(this.linha);
@@ -63,7 +69,7 @@ class _ConfigurarDialogState extends State<_ConfigurarDialog> {
     try {
       await EstoqueService.configurar(widget.linha.id,
           controlaValidade: _controla, conservacao: _conservacao, dias: dias, minimo: minimo, seguranca: seguranca);
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) Navigator.of(context).pop(_controla ? dias : const <String, int?>{});
     } catch (e) {
       debugPrint('Estoque: configurar falhou: $e');
       if (!mounted) return;
@@ -123,7 +129,7 @@ class _ConfigurarDialogState extends State<_ConfigurarDialog> {
               ),
               if (_controla) ...[
                 Text(
-                  'Prazo de validade depois de pronto, em cada conservação. Preencha só as que você usa. Com um prazo só, a conservação padrão é a dele.',
+                  'Prazo de validade depois de pronto, em cada conservação. Preencha só as que você usa. Com um prazo só, a conservação padrão é a dele. Se houver lotes com outra validade, você escolhe ao salvar se eles mudam.',
                   style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: AppSpacing.sm),

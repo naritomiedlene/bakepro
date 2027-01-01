@@ -9,6 +9,7 @@ import 'package:bakepro/pages/estoque/estoque_configurar_dialog.dart';
 import 'package:bakepro/pages/estoque/estoque_contagem.dart';
 import 'package:bakepro/pages/estoque/estoque_historico.dart';
 import 'package:bakepro/pages/estoque/estoque_lotes.dart';
+import 'package:bakepro/pages/estoque/estoque_pdf.dart';
 import 'package:bakepro/pages/estoque/estoque_widgets.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/estoque_service.dart';
@@ -59,6 +60,7 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
   int _diasAviso = ConfiguracaoService.estoqueVenceDiasPadrao;
   _Situacao _situacao = _Situacao.todos;
   String _grupo = _todosGrupos;
+  bool _gerandoPdf = false;
   final _busca = TextEditingController();
 
   String get _chave => widget.produtos ? 'estoque_produtos' : 'estoque_producao';
@@ -119,6 +121,27 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
   void _historico() {
     final empresaId = _empresaId;
     if (empresaId != null) mostrarHistoricoEstoque(context, empresaId: empresaId, linhas: _rows, produtos: widget.produtos);
+  }
+
+  Future<void> _pdf(List<EstoqueLinha> linhas) async {
+    final session = context.read<AppSessionController>();
+    final empresaId = session.empresaId;
+    if (empresaId == null) return;
+    final busca = _busca.text.trim();
+    setState(() => _gerandoPdf = true);
+    await gerarPdfEstoque(
+      context,
+      empresaId: empresaId,
+      empresa: session.empresaLabel,
+      produtos: widget.produtos,
+      linhas: linhas,
+      filtro: [
+        'Situação: ${_situacao.rotulo}',
+        '${widget.produtos ? 'Categoria' : 'Tipo'}: ${_grupo == _todosGrupos ? 'Todos' : _grupo}',
+        if (busca.isNotEmpty) 'Nome contém: "$busca"',
+      ].join('   |   '),
+    );
+    if (mounted) setState(() => _gerandoPdf = false);
   }
 
   List<EstoqueLinha> get _filtradas {
@@ -253,7 +276,7 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
                         await mostrarHistoricoEstoque(c, empresaId: emp, linhas: [e], produtos: widget.produtos, de: e);
                         return false;
                       }),
-                      onConfigurar: () => _abrir(e, (c, _) => mostrarConfigurarEstoque(c, e)),
+                      onConfigurar: () => _abrir(e, (c, empresaId) => mostrarConfigurarEstoque(c, empresaId: empresaId, linha: e)),
                     );
                   },
                 ),
@@ -305,6 +328,11 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
                     onPressed: pronto ? _historico : null,
                     icon: const Icon(Icons.history_rounded),
                     label: const Text('Histórico'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: pronto && !_gerandoPdf && lista.isNotEmpty ? () => _pdf(lista) : null,
+                    icon: const Icon(Icons.picture_as_pdf_rounded),
+                    label: const Text('PDF'),
                   ),
                   FilledButton.icon(
                     onPressed: pronto && lista.isNotEmpty ? () => _contar(lista) : null,

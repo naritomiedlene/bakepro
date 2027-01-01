@@ -1,4 +1,5 @@
 -- Relatórios de estoque por lote (2027-01-01)
+-- NÃO RODE MAIS: substituído por estoque_lote_na_lista.sql (o relatório virou PDF na lista).
 -- Rode DEPOIS de menu_fixo.sql e estoque.sql.
 --
 -- Inclui as duas funções no menu Relatórios e libera cada uma para os perfis que

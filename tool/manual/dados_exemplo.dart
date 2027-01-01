@@ -96,7 +96,7 @@ Banco criarBanco(DateTime hoje, List<(String, String, List<(String, String, Stri
       add('perfil', {'empresaid': _empresa, 'nome': nome, 'tipo': tipo, 'status': 'A'}),
   ];
   const atendimento = {'cliente', 'pedido', 'encomenda', 'kit', 'rel_doces_vendidos', 'tipoendereco'};
-  const producao = {'producao', 'estoque_producao', 'estoque_produtos', 'item', 'receita', 'lista_itens', 'compra', 'rel_composicao_kits', 'rel_estoque_produtos', 'rel_estoque_producao', 'fornecedor', 'marca'};
+  const producao = {'producao', 'estoque_producao', 'estoque_produtos', 'item', 'receita', 'lista_itens', 'compra', 'rel_composicao_kits', 'fornecedor', 'marca'};
   for (final (i, (chave, nome, funcoes)) in menus.indexed) {
     final menuId = add('menu', {'chave': chave, 'nome': nome, 'ordem': i + 1});
     for (final (j, (fc, fn, grupo, liberada)) in funcoes.indexed) {

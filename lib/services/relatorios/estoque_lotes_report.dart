@@ -72,7 +72,8 @@ class EstoqueLotesReport {
     final linhas = <(EstoqueComLotes, LoteEstoque?)>[
       for (final e in estoques) ...[(e, null), for (final l in e.lotes) (e, l)],
     ];
-    final negrito = pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
+    final negrito = pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.white);
+    const detalhe = pw.TextStyle(fontSize: 8, color: PdfColors.white);
     const leve = pw.TextStyle(fontSize: 8, color: PdfColors.grey700);
     const alerta = pw.TextStyle(fontSize: 9, color: PdfColors.red800);
     return RelatorioPdfBase.gerarDocumento(
@@ -84,6 +85,10 @@ class EstoqueLotesReport {
         RelatorioPdfBase.tabela(
           headers: [produtos ? 'Produto / lote' : 'Item / lote', 'Local', 'Origem', 'Fabricação', 'Validade', 'Quantidade'],
           colunasEsquerda: const {0, 1, 2},
+          linhasGrupo: {
+            for (final (i, (_, l)) in linhas.indexed)
+              if (l == null) i,
+          },
           larguras: const {
             0: pw.FlexColumnWidth(2.8),
             1: pw.FlexColumnWidth(1.6),
@@ -111,8 +116,8 @@ class EstoqueLotesReport {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(texto, style: negrito),
-                if (e.linha.descricao.isNotEmpty) pw.Text(e.linha.descricao, style: leve),
-                if (e.detalhe.isNotEmpty) pw.Text(e.detalhe, style: leve),
+                if (e.linha.descricao.isNotEmpty) pw.Text(e.linha.descricao, style: detalhe),
+                if (e.detalhe.isNotEmpty) pw.Text(e.detalhe, style: detalhe),
               ],
             );
           },

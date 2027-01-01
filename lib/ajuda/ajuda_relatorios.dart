@@ -12,7 +12,7 @@ const Map<String, AjudaTela> ajudaRelatorios = {
       AjudaTopico('Quais doces saem mais?', 'Doces vendidos: a quantidade de cada doce e de cada kit.'),
       AjudaTopico('Meus preços cobrem os custos?', 'Custo, preço e lucro por produto: compara o preço que você cobra com o calculado.'),
       AjudaTopico('O frete que cobro está certo?', 'Variação do frete: compara o frete cotado com o que o app de entrega cobrou.'),
-      AjudaTopico('O que tenho em cada lote?', 'Estoque de Produtos por lote e Estoque de Produção por lote: a quantidade, o local e a validade de cada lote.'),
+      AjudaTopico('O que tenho em cada lote?', 'Fica no menu Estoque: abra Estoque de Produção ou Estoque de Produtos e clique em PDF.'),
     ],
   ),
   'rel_composicao_kits': AjudaTela(
@@ -145,44 +145,6 @@ const Map<String, AjudaTela> ajudaRelatorios = {
       AjudaTopico('A margem quase nunca cobre', 'Aumente a margem somada ao frete em Configurações, na parte de Pedidos. Ela vale para os próximos pedidos.'),
       AjudaTopico('Uma entrega não aparece', 'Só entram as entregas chamadas pelo app e que tinham o frete cotado gravado. Canceladas e recusadas não entram.'),
       AjudaTopico('Por que o valor cobrado muda?', 'O app recalcula o preço na hora da chamada. Horário de pico e troca de moto para carro também mudam o valor.'),
-    ],
-  ),
-  'rel_estoque_produtos': AjudaTela(
-    titulo: 'Estoque de Produtos por lote',
-    resumo: 'Quanto há de cada produto em cada lote, onde está guardado e quando vence. Use para conferir a geladeira e o freezer, ou para saber o que usar primeiro.',
-    passos: [
-      'Escolha a categoria ou o local, ou busque pelo nome.',
-      'Veja os lotes embaixo de cada nome. O que vence primeiro aparece antes.',
-      'Clique em "Gerar PDF" para imprimir ou salvar o que está filtrado.',
-    ],
-    campos: [
-      AjudaTopico('Disponível', 'O saldo dentro da validade, menos o que está reservado para pedidos e encomendas. Exemplo: 30 no estoque e 5 reservados dão 25 disponíveis.'),
-      AjudaTopico('Quantidade do lote', 'O que resta naquele lote hoje. A reserva não escolhe lote, por isso ela só é descontada no total.'),
-      AjudaTopico('Neste local', 'Aparece no lugar de "Disponível" quando você filtra um local. Soma só os lotes dele, sem descontar a reserva.'),
-      AjudaTopico('Vermelho', 'Lote vencido, que não conta no disponível, ou total negativo: há mais reservado do que no estoque.'),
-    ],
-    duvidas: [
-      AjudaTopico('Um produto não aparece', 'Só entra o que tem algum lote com saldo. Para ver tudo, use Operacional > Estoque de Produtos.'),
-      AjudaTopico('A quantidade está errada', 'Este relatório é só para consulta. Corrija pela contagem, em Operacional > Estoque de Produtos.'),
-    ],
-  ),
-  'rel_estoque_producao': AjudaTela(
-    titulo: 'Estoque de Produção por lote',
-    resumo: 'Quanto há de cada item e de cada base pronta em cada lote, onde está guardado e quando vence. Use para conferir a geladeira e o freezer, ou para saber o que usar primeiro.',
-    passos: [
-      'Escolha o tipo ou o local, ou busque pelo nome.',
-      'Veja os lotes embaixo de cada nome. O que vence primeiro aparece antes.',
-      'Clique em "Gerar PDF" para imprimir ou salvar o que está filtrado.',
-    ],
-    campos: [
-      AjudaTopico('Disponível', 'O saldo dentro da validade, menos o que está reservado para pedidos e encomendas. Exemplo: 30 no estoque e 5 reservados dão 25 disponíveis.'),
-      AjudaTopico('Quantidade do lote', 'O que resta naquele lote hoje. A reserva não escolhe lote, por isso ela só é descontada no total.'),
-      AjudaTopico('Neste local', 'Aparece no lugar de "Disponível" quando você filtra um local. Soma só os lotes dele, sem descontar a reserva.'),
-      AjudaTopico('Vermelho', 'Lote vencido, que não conta no disponível, ou total negativo: há mais reservado do que no estoque.'),
-    ],
-    duvidas: [
-      AjudaTopico('Um item não aparece', 'Só entra o que tem algum lote com saldo. Para ver tudo, use Operacional > Estoque de Produção.'),
-      AjudaTopico('A quantidade está errada', 'Este relatório é só para consulta. Corrija pela contagem, em Operacional > Estoque de Produção.'),
     ],
   ),
   'lista_itens': AjudaTela(

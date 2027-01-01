@@ -123,8 +123,8 @@ const _capitulos = <(String, String, List<_Secao>)>[
     [
       _Secao('localestoque', 'Cadastros > Local de Estoque'),
       _Secao('producao', 'Operacional > Produção'),
-      _Secao('estoque_producao', 'Operacional > Estoque de Produção'),
-      _Secao('estoque_produtos', 'Operacional > Estoque de Produtos'),
+      _Secao('estoque_producao', 'Estoque > Estoque de Produção'),
+      _Secao('estoque_produtos', 'Estoque > Estoque de Produtos'),
     ]
   ),
   (
@@ -138,8 +138,6 @@ const _capitulos = <(String, String, List<_Secao>)>[
       _Secao('rel_custo_preco_produtos', 'Relatórios > Custo, preço e lucro por produto', admin: true),
       _Secao('rel_doces_vendidos', 'Relatórios > Doces vendidos'),
       _Secao('rel_variacao_frete', 'Relatórios > Variação do frete', admin: true),
-      _Secao('rel_estoque_produtos', 'Relatórios > Estoque de Produtos por lote'),
-      _Secao('rel_estoque_producao', 'Relatórios > Estoque de Produção por lote'),
     ]
   ),
   (
@@ -182,7 +180,8 @@ const _primeirosPassos = <(String, AjudaTela)>[
           'Todas as telas ficam no menu lateral. Você vê apenas o que está liberado no seu perfil de acesso, então alguns itens deste manual podem não aparecer para você.',
       campos: [
         AjudaTopico('Cadastros', 'Tudo o que o sistema precisa saber antes de vender: itens, receitas, produtos, kits, clientes e despesas.'),
-        AjudaTopico('Operacional', 'O trabalho do dia a dia: pedidos, compras, consulta de itens e precificação.'),
+        AjudaTopico('Operacional', 'O trabalho do dia a dia: pedidos, encomendas, compras, produção, consulta de itens e precificação.'),
+        AjudaTopico('Estoque', 'O que há de itens, bases prontas e produtos: saldo, lotes, validade e contagem.'),
         AjudaTopico('Relatórios', 'Vendas, lucro, custos e a lista do que preparar.'),
         AjudaTopico('Controle de Acesso', 'Usuários e permissões. É só para administradores.'),
         AjudaTopico('Novo, lápis e lixeira', 'Em quase todas as listas: Novo cadastra, o lápis edita e a lixeira exclui.'),

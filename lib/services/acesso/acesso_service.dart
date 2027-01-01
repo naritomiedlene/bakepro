@@ -100,7 +100,7 @@ class AcessoService {
       return lerMenus(rows);
     } on PostgrestException catch (e) {
       if (e.code != '42703') rethrow;
-      // Banco ainda sem sql/menu_fixo.sql: os quatro menus como vêm no app,
+      // Banco ainda sem sql/menu_fixo.sql: os menus como vêm no app,
       // com as funções que já existem no banco.
       debugPrint('Menu fixo ainda não criado no banco: ${e.message}');
       final rows = await SupabaseConfig.client.from('funcao').select('funcaoid,chave,nome');

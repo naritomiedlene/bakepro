@@ -15,6 +15,9 @@ class RelatorioPdfGrupo {
 /// Base comum dos relatórios PDF do BakePro: fonte, logo, cabeçalho, rodapé
 /// e uma tabela simples. Cada relatório só informa títulos, filtros e dados.
 class RelatorioPdfBase {
+  /// Verde do título de grupo (categoria, receita, item), sempre com letra branca.
+  static const corGrupo = PdfColors.green700;
+
   static Future<pw.ThemeData> _tema() async {
     try {
       // Fonte com acentuação completa; se não carregar (sem internet), usa a padrão.
@@ -50,6 +53,7 @@ class RelatorioPdfBase {
   /// Tabela padrão dos relatórios (cabeçalho marrom, linhas zebradas).
   /// [colunasEsquerda]: índices das colunas de texto (as demais ficam à direita).
   /// [linhasDestaque]: índices de linhas em negrito (ex.: linha de total).
+  /// [linhasGrupo]: índices de linhas com o fundo do título de grupo; a letra branca vem de [celula].
   /// [celula]: monta uma célula própria (coluna, linha dos dados, texto); null = texto padrão.
   static pw.Widget tabela({
     required List<String> headers,
@@ -57,6 +61,7 @@ class RelatorioPdfBase {
     Set<int> colunasEsquerda = const {0},
     Map<int, pw.TableColumnWidth>? larguras,
     Set<int> linhasDestaque = const {},
+    Set<int> linhasGrupo = const {},
     pw.Widget? Function(int coluna, int linha, String texto)? celula,
     bool cabecalhoClaro = false,
   }) {
@@ -72,6 +77,9 @@ class RelatorioPdfBase {
       headerDecoration: pw.BoxDecoration(color: cabecalhoClaro ? PdfColors.brown100 : PdfColors.brown700),
       cellStyle: const pw.TextStyle(fontSize: 9),
       oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+      cellDecoration: linhasGrupo.isEmpty
+          ? null
+          : (index, data, rowNum) => linhasGrupo.contains(rowNum - 1) ? const pw.BoxDecoration(color: corGrupo) : const pw.BoxDecoration(),
       cellAlignment: pw.Alignment.centerRight,
       cellAlignments: {for (final i in colunasEsquerda) i: pw.Alignment.centerLeft},
       // Toda coluna sem largura definida fica proporcional (Flex 1); misturar com
@@ -124,7 +132,7 @@ class RelatorioPdfBase {
   static pw.Widget tituloGrupo(String titulo, {String? info}) => pw.Container(
         margin: const pw.EdgeInsets.only(top: 10, bottom: 4),
         padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: const pw.BoxDecoration(color: PdfColors.green700),
+        decoration: const pw.BoxDecoration(color: corGrupo),
         child: pw.Row(
           children: [
             pw.Text(titulo, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),

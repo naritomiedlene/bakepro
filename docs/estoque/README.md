@@ -66,13 +66,15 @@ Cascas de bombom e de macaron às vezes são recheadas no dia, às vezes ficam p
 
 ## Telas
 
-### 1. Estoque de Produção e Estoque de Produtos (Operacional)
-Os dois menus já existem. É a mesma tela: o primeiro mostra itens e bases prontas; o segundo, os produtos.
+### 1. Estoque de Produção e Estoque de Produtos (menu Estoque)
+Ficam no menu Estoque (`sql/menu_estoque.sql`). É a mesma tela: o primeiro mostra itens e bases prontas; o segundo, os produtos.
 - **Lista:** nome, saldo, reservado, disponível, próxima validade e avisos.
 - **Filtros:** abaixo do mínimo, vence em breve, vencido, tipo e nome.
 - **Faixa no alto:** quantos vencem em breve, quantos venceram e quantos estão abaixo do mínimo.
 - **Botões no card:** ver lotes, lançar perda, contar, histórico e configurar.
 - No celular, os mesmos cards, com os botões abaixo do nome.
+
+Botão **PDF**: o estoque por lote (`estoque_pdf.dart` + `EstoqueLotesReport`), com o que está filtrado na lista; havendo lotes em mais de um local, pergunta qual. Substituiu os dois relatórios do menu Relatórios (`sql/estoque_lote_na_lista.sql`).
 
 ### 2. Lotes (janela)
 Um por linha: número, onde está, fabricação, validade, saldo e origem (compra, produção ou contagem). Vencidos em vermelho. A validade pode ser corrigida e o lote pode ir para outro local da mesma conservação. Corrigir a conservação, só administrador.
@@ -81,6 +83,8 @@ Um por linha: número, onde está, fabricação, validade, saldo e origem (compr
 
 ### 3. Configurar estoque (janela)
 Controla validade, conservação padrão, prazos em dias, estoque mínimo e de segurança. Com um prazo só, a conservação padrão é a dele; padrão sem prazo, havendo outros, não salva. Só os prazos preenchidos aparecem ao produzir.
+
+Ao salvar, se houver lotes com saldo cuja validade não é a fabricação mais o prazo, uma janela (`estoque_validade_lotes.dart`) mostra a data atual e a nova, e o usuário marca os que mudam. Grava por `app_estoque_corrigir_lote`, com registro no histórico. Lote com a data já corrigida vem desmarcado; compra (sem fabricação) e lote que mudou de local ficam fora. Lote sem validade em uma conservação sem prazo aparece como aviso, com o que fazer.
 
 O "Estoque mínimo" sai do cadastro de produto, para não haver dois. O valor atual é copiado. "Qtde de estoque inicial" também sai: entra a contagem.
 

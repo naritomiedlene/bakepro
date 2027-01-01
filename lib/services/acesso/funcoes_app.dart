@@ -20,7 +20,7 @@ class FuncaoApp {
   final NivelFuncao nivel;
 }
 
-/// Menu do app ligado a uma linha de `menu` pela [chave]. Os quatro são fixos; o
+/// Menu do app ligado a uma linha de `menu` pela [chave]. Os cinco são fixos; o
 /// menu de cada função muda na tela "Funcionalidades e menus".
 class MenuApp {
   const MenuApp(this.chave, this.nome, this.icone, this.funcoes, {required this.rota});
@@ -84,12 +84,16 @@ class FuncoesApp {
       FuncaoApp('vendas', 'Vendas', '/vendas', Icons.point_of_sale_outlined),
       FuncaoApp('pcp', 'PCP', '/pcp', Icons.factory_outlined),
       FuncaoApp('producao', 'Produção', '/producao', Icons.blender_outlined),
-      FuncaoApp('estoque_producao', 'Estoque de Produção', '/estoque-producao', Icons.precision_manufacturing_outlined),
-      FuncaoApp('estoque_produtos', 'Estoque de Produtos', '/estoque-produtos', Icons.inventory_outlined),
       FuncaoApp('lista_itens', 'Itens', '/listas/itens', Icons.inventory_2_outlined,
           subtitulo: 'Tabela completa de itens; clique no ID ou nome para editar', grupo: 'Listas'),
       FuncaoApp('precificacao_produtos', 'Precificação de produtos', '/listas/precificacao-produtos', Icons.sell_outlined,
           subtitulo: 'Simulação de preço de venda com base nos custos', grupo: 'Listas'),
+    ]),
+    MenuApp('estoque', 'Estoque', Icons.warehouse_outlined, rota: '/menu/estoque', [
+      FuncaoApp('estoque_producao', 'Estoque de Produção', '/estoque-producao', Icons.precision_manufacturing_outlined,
+          subtitulo: 'Itens e bases prontas: saldo, lotes, validade e contagem'),
+      FuncaoApp('estoque_produtos', 'Estoque de Produtos', '/estoque-produtos', Icons.inventory_outlined,
+          subtitulo: 'Produtos prontos: saldo, lotes, validade e contagem'),
     ]),
     MenuApp('relatorios', 'Relatórios', Icons.bar_chart_outlined, rota: '/relatorios', [
       FuncaoApp('rel_composicao_kits', 'Composição de kits', '/relatorios/composicao-kits', Icons.card_giftcard_rounded,
@@ -104,10 +108,6 @@ class FuncoesApp {
           subtitulo: 'Quantidade de cada doce e de cada kit vendidos no período'),
       FuncaoApp('rel_variacao_frete', 'Variação do frete', '/relatorios/variacao-frete', Icons.two_wheeler_rounded,
           subtitulo: 'Frete cotado e cobrado pela Lalamove ou Uber em cada entrega, com a variação média', nivel: NivelFuncao.admin),
-      FuncaoApp('rel_estoque_produtos', 'Estoque de Produtos por lote', '/relatorios/estoque-produtos', Icons.inventory_outlined,
-          subtitulo: 'Quantidade de cada produto em cada lote, com local e validade'),
-      FuncaoApp('rel_estoque_producao', 'Estoque de Produção por lote', '/relatorios/estoque-producao', Icons.precision_manufacturing_outlined,
-          subtitulo: 'Quantidade de cada item e base pronta em cada lote, com local e validade'),
     ]),
   ];
 
