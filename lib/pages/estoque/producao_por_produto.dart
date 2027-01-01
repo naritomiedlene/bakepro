@@ -89,7 +89,7 @@ class _PorProdutoState extends State<_PorProduto> {
         ),
         const SizedBox(height: AppSpacing.md),
         if (p != null && porUnidade == null)
-          Text('"${p.nome}" está sem a quantidade produzida ou sem a quantidade da receita. Complete o cadastro do produto.',
+          Text('Falta a quantidade produzida de "${p.nome}", ou o rendimento ou a quantidade em uma das receitas dele. Complete o cadastro.',
               style: t.bodyMedium?.copyWith(color: cs.error))
         else if (p != null && porUnidade != null) ...[
           Text('Cada unidade usa ${quantidadeCurta(porUnidade, base.unidade)}.', style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),

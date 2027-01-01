@@ -374,24 +374,56 @@ class ProducaoService {
   }
 
   /// Produtos ativos que usam a base [itemId], com a mesma conta de `app_producao_receita`.
+  /// Vale também a base que entra em outra receita (biscuit na receita do buche), em qualquer nível.
   static Future<List<UsoDaBase>> produtosDaBase(int itemId) async {
+    void somar(Map<int, num?> mapa, int id, num? q) =>
+        mapa[id] = mapa.containsKey(id) ? (mapa[id] == null || q == null ? null : mapa[id]! + q) : q;
+
     final item = await _db.from('item').select('receitaid').eq('itemid', itemId).single();
+    // receitaid -> quanto da base vai em 1 unidade do que ela rende. null = cadastro incompleto.
+    final total = <int, num?>{};
+    var nivel = <int, num?>{_int(item['receitaid']): 1};
+    // O banco não deixa uma receita usar a si mesma; o limite é só uma garantia.
+    for (var i = 0; nivel.isNotEmpty && i < 20; i++) {
+      for (final MapEntry(:key, :value) in nivel.entries) {
+        somar(total, key, value);
+      }
+      final itens = await _db.from('item').select('itemid, receitaid').inFilter('receitaid', nivel.keys.toList());
+      final ids = [for (final x in itens) _int(x['itemid'])];
+      if (ids.isEmpty) break;
+      final porItem = {for (final x in itens) _int(x['itemid']): nivel[_int(x['receitaid'])]};
+      final (ingredientes, materiais) = await (
+        _db.from('ingrediente').select('receitaid, itemid, quantidade:quantidadegrama, receita:receitaid(qtdreceita)').inFilter('itemid', ids),
+        _db.from('material').select('receitaid, itemid, quantidade, receita:receitaid(qtdreceita)').inFilter('itemid', ids),
+      ).wait;
+      final acima = <int, num?>{};
+      for (final x in [...ingredientes, ...materiais]) {
+        final rende = _num((x['receita'] as Map?)?['qtdreceita']);
+        final usa = _num(x['quantidade']);
+        final daBase = porItem[_int(x['itemid'])];
+        somar(acima, _int(x['receitaid']), rende <= 0 || usa <= 0 || daBase == null ? null : usa / rende * daBase);
+      }
+      nivel = acima;
+    }
+
     final rows = await _db
         .from('produtoreceita')
-        .select('produtoid, quantidadereceita, produto:produtoid(nome, status, tipo, qtdproduzida)')
-        .eq('receitaid', _int(item['receitaid']));
-    final r = <int, UsoDaBase>{};
+        .select('produtoid, receitaid, quantidadereceita, produto:produtoid(nome, status, tipo, qtdproduzida)')
+        .inFilter('receitaid', total.keys.toList());
+    final nomes = <int, String>{};
+    final usos = <int, num?>{};
     for (final x in rows) {
       final produto = x['produto'] as Map?;
       if (produto == null || produto['status'] == 'I' || produto['tipo'] == 'R') continue;
       final id = _int(x['produtoid']);
       final rende = _num(produto['qtdproduzida']);
       final usa = _num(x['quantidadereceita']);
-      final outro = r[id];
-      final incompleto = rende <= 0 || usa <= 0 || (outro != null && outro.porUnidade == null);
-      r[id] = UsoDaBase(id, '${produto['nome']}', incompleto ? null : usa / rende + (outro?.porUnidade ?? 0));
+      final daBase = total[_int(x['receitaid'])];
+      nomes[id] = '${produto['nome']}';
+      somar(usos, id, rende <= 0 || usa <= 0 || daBase == null ? null : usa / rende * daBase);
     }
-    return r.values.toList()..sort((a, b) => semAcentoMinusculo(a.nome).compareTo(semAcentoMinusculo(b.nome)));
+    return [for (final MapEntry(:key, :value) in usos.entries) UsoDaBase(key, nomes[key]!, value)]
+      ..sort((a, b) => semAcentoMinusculo(a.nome).compareTo(semAcentoMinusculo(b.nome)));
   }
 
   /// O que falta no estoque de hoje (sem os vencidos) para fazer [quantidade]. A base
