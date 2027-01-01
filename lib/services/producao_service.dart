@@ -538,7 +538,8 @@ class ProducaoService {
               'entradas': [
                 if (p.produzida > 0)
                   for (final e in p.entradas)
-                    {'local': e.localId, 'quantidade': e.quantidade, 'validade': e.validade == null ? null : _iso(e.validade!)},
+                    if (e.quantidade > 0)
+                      {'local': e.localId, 'quantidade': e.quantidade, 'validade': e.validade == null ? null : _iso(e.validade!)},
               ],
             },
         ],

@@ -102,7 +102,7 @@ Lote, quantidade e motivo. Mostra o custo (o de produção, gravado no lote). Em
 1. Escolhe a base ou o produto e a quantidade.
 2. O app mostra o que vai usar, com o lote que vence primeiro. O lote pode ser trocado.
 3. Informa quanto rendeu, quanto sobrou de cada base e quanto se perdeu.
-4. Escolhe o local. Se só houver um da conservação padrão, já vem preenchido. Pode dividir: 60 na geladeira e 40 no freezer viram dois lotes.
+4. Escolhe o local. Se só houver um da conservação padrão, já vem preenchido. Se há prazo em mais de uma conservação, um local de cada já aparece com campo de quantidade; o primeiro fica com o resto e o que ficar vazio é ignorado. Pode dividir: 60 na geladeira e 40 no freezer viram dois lotes.
 
 Base de lote do freezer que sobra é sugerida como perda ("sobra descongelada"). Base feita no dia continua no saldo.
 

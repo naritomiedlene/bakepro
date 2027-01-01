@@ -129,8 +129,10 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
       ]..sort((a, b) => a.linha.ehBase == b.linha.ehBase
           ? semAcentoMinusculo(a.linha.nome).compareTo(semAcentoMinusculo(b.linha.nome))
           : (a.linha.ehBase ? -1 : 1));
-      final p = PreparoProducao(e, usos, [EntradaProducao(localId: _localPadrao(e))]);
-      _validade(p, p.entradas.first);
+      final p = PreparoProducao(e, usos, [for (final id in _locaisIniciais(e)) EntradaProducao(localId: id)]);
+      for (final x in p.entradas) {
+        _validade(p, x);
+      }
       return p;
     } catch (err) {
       debugPrint('Produção: receita de ${e.id} falhou: $err');
@@ -177,7 +179,16 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
     return [for (final l in _locais) if (e.dias[l.conservacao] != null || l.conservacao == e.conservacao) l];
   }
 
-  int? _localPadrao(EstoqueLinha e) => _locais.where((l) => l.conservacao == e.conservacao).firstOrNull?.id;
+  int? _localDa(String conservacao) => _locais.where((l) => l.conservacao == conservacao).firstOrNull?.id;
+
+  /// O local padrão e um de cada outra conservação com prazo em Configurar.
+  List<int?> _locaisIniciais(EstoqueLinha e) => [
+        _localDa(e.conservacao),
+        if (e.controlaValidade)
+          for (final c in EstoqueCodigos.conservacoes.keys)
+            if (c != e.conservacao && e.dias[c] != null)
+              if (_localDa(c) case final id?) id,
+      ];
 
   void _validade(PreparoProducao p, EntradaProducao e) {
     if (e.validadeManual) return;
@@ -261,7 +272,9 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
       }
       if (x.produzida <= 0) continue;
       for (final e in x.entradas) {
-        if (e.quantidade <= 0) return 'Os lotes de "$nome" precisam ter quantidade e somar ${x.linha.qtd(x.produzida)}.';
+        if (e.quantidade < 0) return 'As quantidades guardadas de "$nome" passam de ${x.linha.qtd(x.produzida)}.';
+        // Sem quantidade, o local não recebe lote.
+        if (e.quantidade == 0) continue;
         if (e.localId == null) return 'Escolha onde guardar "$nome".';
         if (e.validade != null && e.validade!.isBefore(_data)) return 'A validade de "$nome" não pode ser antes da produção.';
       }
@@ -538,7 +551,7 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
       final quantidade = primeira
           ? InputDecorator(
               decoration: InputDecoration(labelText: 'Quantidade (${p.linha.unidade})', enabled: false),
-              child: Text(formatarQuantidade(e.quantidade), style: e.quantidade <= 0 ? TextStyle(color: cs.error) : null),
+              child: Text(formatarQuantidade(e.quantidade), style: e.quantidade < 0 ? TextStyle(color: cs.error) : null),
             )
           : CampoQuantidade(
               controller: _campo(e),
@@ -553,7 +566,7 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
       final remover = primeira
           ? null
           : IconButton(
-              tooltip: 'Tirar este lote',
+              tooltip: 'Tirar este local',
               icon: const Icon(Icons.close_rounded),
               onPressed: _gravando
                   ? null
@@ -589,8 +602,16 @@ class _RegistrarProducaoState extends State<_RegistrarProducao> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (p.entradas.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              'Informe quanto vai para cada local. O resto fica no primeiro. Cada local com quantidade vira um lote.',
+              style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
         for (final (i, e) in p.entradas.indexed) KeyedSubtree(key: ObjectKey(e), child: linha(e, i == 0)),
-        if (p.linha.controlaValidade && p.entradas.any((e) => e.localId != null && e.validade == null))
+        if (p.linha.controlaValidade && p.entradas.any((e) => e.quantidade > 0 && e.localId != null && e.validade == null))
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xs),
             child: Text(
