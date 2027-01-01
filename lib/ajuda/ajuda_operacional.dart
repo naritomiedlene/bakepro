@@ -200,7 +200,7 @@ const Map<String, AjudaTela> ajudaOperacional = {
       'O mesmo produto pode ter lotes em locais diferentes, cada um com a sua validade. Use "+ Lote" para incluir outro.',
     ],
     campos: [
-      AjudaTopico('Descrição', 'O texto abaixo do nome vem do cadastro do produto. Para mudar, edite o produto em Cadastros.'),
+      AjudaTopico('Editar nome e descrição', 'O lápis muda só o nome e a descrição do produto, o texto abaixo do nome. A mudança vale para todo o sistema, como kits e pedidos. Para o resto, como categoria e preço, edite o produto em Cadastros. O lápis só aparece para quem tem o cadastro de Produto no perfil.'),
       AjudaTopico('Reservado e disponível', 'Reservado é o que os pedidos e encomendas confirmados, e ainda não embalados, vão usar. Disponível é o saldo menos o reservado. Em vermelho e negativo, é o que está faltando.'),
       AjudaTopico('Vencido', 'Fica separado e não conta no saldo. Lance como perda quando descartar.'),
       AjudaTopico('Lotes', 'Quanto há de cada lote, onde está e quando vence. No lápis você corrige a validade ou o local do lote inteiro. Passar para um local de outra conservação, como da geladeira para o freezer, só o administrador da empresa pode fazer.'),

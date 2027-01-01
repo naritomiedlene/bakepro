@@ -59,6 +59,7 @@ class EstoqueLinha {
   EstoqueLinha.deRow(Map<String, dynamic> r, Map<String, dynamic>? saldos)
       : id = _int(r['estoqueid']),
         itemId = (r['itemid'] as num?)?.toInt(),
+        produtoId = (r['produtoid'] as num?)?.toInt(),
         ehProduto = r['produtoid'] != null,
         ehBase = (r['item'] as Map?)?['receitaid'] != null,
         ativo = (r['produto'] as Map?)?['status'] != 'I',
@@ -98,6 +99,9 @@ class EstoqueLinha {
 
   /// null = produto.
   final int? itemId;
+
+  /// null = item.
+  final int? produtoId;
   final bool ehProduto;
 
   /// Item feito aqui (receita que virou item).
@@ -418,6 +422,19 @@ class EstoqueService {
     }).eq('estoqueid', estoqueId).select('estoqueid');
     if (rows.isEmpty) throw StateError('nenhuma linha alterada');
   }
+
+  /// Só o nome e a descrição; descrição vazia grava null.
+  static Future<void> editarProduto(int empresaId, int produtoId, {required String nome, required String descricao}) async {
+    final rows = await _db
+        .from('produto')
+        .update({'nome': nome, 'descricao': descricao.isEmpty ? null : descricao})
+        .eq('produtoid', produtoId)
+        .eq('empresaid', empresaId)
+        .select('produtoid');
+    if (rows.isEmpty) throw StateError('nenhuma linha alterada');
+  }
+
+  static bool nomeRepetido(Object e) => e is PostgrestException && e.code == '23505';
 
   /// [contados]: (lote como a tela mostrava, quantidade contada).
   static Future<void> contar(int estoqueId, {required List<(LoteEstoque, num)> contados, required List<LoteNovo> novos}) =>

@@ -10,6 +10,7 @@ import 'package:bakepro/pages/estoque/estoque_contagem.dart';
 import 'package:bakepro/pages/estoque/estoque_historico.dart';
 import 'package:bakepro/pages/estoque/estoque_lotes.dart';
 import 'package:bakepro/pages/estoque/estoque_pdf.dart';
+import 'package:bakepro/pages/estoque/estoque_produto_dialog.dart';
 import 'package:bakepro/pages/estoque/estoque_widgets.dart';
 import 'package:bakepro/services/configuracao_service.dart';
 import 'package:bakepro/services/estoque_service.dart';
@@ -243,6 +244,8 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
   }
 
   Widget _lista(List<EstoqueLinha> lista) {
+    // Quem não tem o cadastro de Produto no perfil não muda o nome por aqui.
+    final podeEditar = widget.produtos && context.watch<AppSessionController>().podeAcessar('produto');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -276,6 +279,7 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
                         await mostrarHistoricoEstoque(c, empresaId: emp, linhas: [e], produtos: widget.produtos, de: e);
                         return false;
                       }),
+                      onEditar: podeEditar ? () => _abrir(e, (c, emp) => mostrarEditarProdutoEstoque(c, empresaId: emp, linha: e)) : null,
                       onConfigurar: () => _abrir(e, (c, empresaId) => mostrarConfigurarEstoque(c, empresaId: empresaId, linha: e)),
                     );
                   },
@@ -364,6 +368,7 @@ class _EstoqueCard extends StatelessWidget {
     required this.onContar,
     required this.onHistorico,
     required this.onConfigurar,
+    this.onEditar,
   });
 
   final EstoqueLinha linha;
@@ -372,6 +377,9 @@ class _EstoqueCard extends StatelessWidget {
   final int posicao;
   final int total;
   final VoidCallback onLotes, onPerda, onContar, onHistorico, onConfigurar;
+
+  /// Nome e descrição do produto; null = sem o lápis.
+  final VoidCallback? onEditar;
 
   @override
   Widget build(BuildContext context) {
@@ -418,7 +426,11 @@ class _EstoqueCard extends StatelessWidget {
         ),
       ],
     );
+    final estreita = telaEstreita(context);
+    final lapis = onEditar == null ? null : AppActionIconButton.edit(onPressed: onEditar, tooltip: 'Editar nome e descrição');
     final botoes = <Widget>[
+      // No celular não cabe na linha dos botões: fica ao lado do nome.
+      if (!estreita && lapis != null) lapis,
       if (temLote) ...[
         AppActionIconButton.lotes(onPressed: onLotes),
         AppActionIconButton.perda(onPressed: onPerda),
@@ -436,11 +448,18 @@ class _EstoqueCard extends StatelessWidget {
         child: Ink(
           decoration: registroCardDecoration(context, destaque: destaque),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-          child: telaEstreita(context)
+          child: estreita
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    dados,
+                    if (lapis == null)
+                      dados
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: AppSpacing.sm,
+                        children: [Expanded(child: dados), lapis],
+                      ),
                     const SizedBox(height: AppSpacing.sm),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,

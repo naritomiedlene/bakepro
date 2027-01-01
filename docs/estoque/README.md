@@ -76,6 +76,8 @@ Ficam no menu Estoque (`sql/menu_estoque.sql`). É a mesma tela: o primeiro most
 
 Botão **PDF**: o estoque por lote (`estoque_pdf.dart` + `EstoqueLotesReport`), com o que está filtrado na lista; havendo lotes em mais de um local, pergunta qual. Substituiu os dois relatórios do menu Relatórios (`sql/estoque_lote_na_lista.sql`).
 
+No Estoque de Produtos, o **lápis** (`estoque_produto_dialog.dart`) muda só o nome e a descrição no cadastro do produto; aparece para quem tem a função `produto`.
+
 ### 2. Lotes (janela)
 Um por linha: número, onde está, fabricação, validade, saldo e origem (compra, produção ou contagem). Vencidos em vermelho. A validade pode ser corrigida e o lote pode ir para outro local da mesma conservação. Corrigir a conservação, só administrador.
 
