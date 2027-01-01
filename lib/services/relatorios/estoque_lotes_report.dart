@@ -38,6 +38,10 @@ class EstoqueComLotes {
 class EstoqueLotesReport {
   EstoqueLotesReport._();
 
+  /// Espaço para o nome do produto e o primeiro lote. Com menos que isso no fim da
+  /// página, o produto começa na seguinte.
+  static const _espacoMinimo = 110.0;
+
   static String titulo({required bool produtos}) => produtos ? 'Estoque de Produtos por lote' : 'Estoque de Produção por lote';
 
   static String nota({required bool produtos}) => [
@@ -68,10 +72,15 @@ class EstoqueLotesReport {
     required String filtro,
     required List<EstoqueComLotes> estoques,
   }) {
-    // Uma linha do produto seguida das linhas dos lotes dele.
-    final linhas = <(EstoqueComLotes, LoteEstoque?)>[
-      for (final e in estoques) ...[(e, null), for (final l in e.lotes) (e, l)],
-    ];
+    final colunas = [produtos ? 'Produto / lote' : 'Item / lote', 'Local', 'Origem', 'Fabricação', 'Validade', 'Quantidade'];
+    const larguras = <int, pw.TableColumnWidth>{
+      0: pw.FlexColumnWidth(2.8),
+      1: pw.FlexColumnWidth(1.6),
+      2: pw.FlexColumnWidth(1.6),
+      3: pw.FlexColumnWidth(1.1),
+      4: pw.FlexColumnWidth(1.1),
+      5: pw.FlexColumnWidth(1.3),
+    };
     final negrito = pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.white);
     const detalhe = pw.TextStyle(fontSize: 8, color: PdfColors.white);
     const leve = pw.TextStyle(fontSize: 8, color: PdfColors.grey700);
@@ -81,47 +90,43 @@ class EstoqueLotesReport {
       titulo: titulo(produtos: produtos),
       paisagem: false,
       infoLinhas: [filtro, 'Empresa: $empresa   |   Gerado em: ${RelatorioPdfBase.dataHoraAgora()}'],
+      cabecalhoTabela: RelatorioPdfBase.tabela(headers: colunas, larguras: larguras, colunasEsquerda: const {0, 1, 2}, data: const []),
       conteudo: [
-        RelatorioPdfBase.tabela(
-          headers: [produtos ? 'Produto / lote' : 'Item / lote', 'Local', 'Origem', 'Fabricação', 'Validade', 'Quantidade'],
-          colunasEsquerda: const {0, 1, 2},
-          linhasGrupo: {
-            for (final (i, (_, l)) in linhas.indexed)
-              if (l == null) i,
-          },
-          larguras: const {
-            0: pw.FlexColumnWidth(2.8),
-            1: pw.FlexColumnWidth(1.6),
-            2: pw.FlexColumnWidth(1.6),
-            3: pw.FlexColumnWidth(1.1),
-            4: pw.FlexColumnWidth(1.1),
-            5: pw.FlexColumnWidth(1.3),
-          },
-          data: [
-            for (final (e, l) in linhas)
-              l == null
-                  ? [e.linha.nome, '', '', '', e.umLocal ? 'Neste local' : 'Disponível', e.qtd(e.disponivel)]
-                  : ['Lote ${l.id}', l.local.rotulo, l.origem, data(l.fabricacao), data(l.validade), e.qtd(l.saldo)],
-          ],
-          celula: (coluna, i, texto) {
-            if (i < 0) return null;
-            final (e, l) = linhas[i];
-            if (l != null) {
-              if (coluna == 0) return pw.Padding(padding: const pw.EdgeInsets.only(left: 10), child: pw.Text(texto, style: l.vencido ? alerta : const pw.TextStyle(fontSize: 9)));
-              if (coluna == 4 && l.vencido) return pw.Text('$texto\nVencido', textAlign: pw.TextAlign.right, style: alerta);
-              return l.vencido ? pw.Text(texto, style: alerta) : null;
-            }
-            if (coluna != 0) return pw.Text(texto, style: negrito);
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(texto, style: negrito),
-                if (e.linha.descricao.isNotEmpty) pw.Text(e.linha.descricao, style: detalhe),
-                if (e.detalhe.isNotEmpty) pw.Text(e.detalhe, style: detalhe),
-              ],
-            );
-          },
-        ),
+        for (final e in estoques) ...[
+          pw.NewPage(freeSpace: _espacoMinimo),
+          RelatorioPdfBase.tabela(
+            headers: colunas,
+            larguras: larguras,
+            colunasEsquerda: const {0, 1, 2},
+            linhaGrupo: [
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(e.linha.nome, style: negrito),
+                  if (e.linha.descricao.isNotEmpty) pw.Text(e.linha.descricao, style: detalhe),
+                  if (e.detalhe.isNotEmpty) pw.Text(e.detalhe, style: detalhe),
+                ],
+              ),
+              for (var i = 0; i < 3; i++) pw.SizedBox(),
+              pw.Text(e.umLocal ? 'Neste local' : 'Disponível', style: negrito),
+              pw.Text(e.qtd(e.disponivel), style: negrito),
+            ],
+            data: [
+              for (final l in e.lotes) ['Lote ${l.id}', l.local.rotulo, l.origem, data(l.fabricacao), data(l.validade), e.qtd(l.saldo)],
+            ],
+            celula: (coluna, i, texto) {
+              final vencido = e.lotes[i].vencido;
+              if (coluna == 0) {
+                return pw.Padding(
+                  padding: const pw.EdgeInsets.only(left: 10),
+                  child: pw.Text(texto, style: vencido ? alerta : const pw.TextStyle(fontSize: 9)),
+                );
+              }
+              if (coluna == 4 && vencido) return pw.Text('$texto\nVencido', textAlign: pw.TextAlign.right, style: alerta);
+              return vencido ? pw.Text(texto, style: alerta) : null;
+            },
+          ),
+        ],
         pw.SizedBox(height: 10),
         pw.Text(nota(produtos: produtos), style: leve),
       ],

@@ -74,7 +74,7 @@ Ficam no menu Estoque (`sql/menu_estoque.sql`). É a mesma tela: o primeiro most
 - **Botões no card:** ver lotes, lançar perda, contar, histórico e configurar.
 - No celular, os mesmos cards, com os botões abaixo do nome.
 
-Botão **PDF**: o estoque por lote (`estoque_pdf.dart` + `EstoqueLotesReport`), com o que está filtrado na lista; havendo lotes em mais de um local, pergunta qual. Substituiu os dois relatórios do menu Relatórios (`sql/estoque_lote_na_lista.sql`).
+Botão **PDF**, com duas opções. **Folha de contagem** (`EstoqueFolhaContagemPdf`): os itens da lista por tipo ou categoria, com quantidade e validade em branco para anotar à mão, sem mostrar o saldo. **Estoque por lote** (`estoque_pdf.dart` + `EstoqueLotesReport`), com o que está filtrado na lista; havendo lotes em mais de um local, pergunta qual. Substituiu os dois relatórios do menu Relatórios (`sql/estoque_lote_na_lista.sql`).
 
 No Estoque de Produtos, o **lápis** (`estoque_produto_dialog.dart`) muda só o nome e a descrição no cadastro do produto; aparece para quem tem a função `produto`.
 

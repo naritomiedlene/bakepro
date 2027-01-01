@@ -53,7 +53,8 @@ class RelatorioPdfBase {
   /// Tabela padrão dos relatórios (cabeçalho marrom, linhas zebradas).
   /// [colunasEsquerda]: índices das colunas de texto (as demais ficam à direita).
   /// [linhasDestaque]: índices de linhas em negrito (ex.: linha de total).
-  /// [linhasGrupo]: índices de linhas com o fundo do título de grupo; a letra branca vem de [celula].
+  /// [linhaGrupo]: linha com o fundo do título de grupo, no lugar do cabeçalho (os [headers]
+  /// só dão as colunas). Repete quando a tabela passa de página.
   /// [celula]: monta uma célula própria (coluna, linha dos dados, texto); null = texto padrão.
   static pw.Widget tabela({
     required List<String> headers,
@@ -61,25 +62,29 @@ class RelatorioPdfBase {
     Set<int> colunasEsquerda = const {0},
     Map<int, pw.TableColumnWidth>? larguras,
     Set<int> linhasDestaque = const {},
-    Set<int> linhasGrupo = const {},
+    List<pw.Widget>? linhaGrupo,
     pw.Widget? Function(int coluna, int linha, String texto)? celula,
     bool cabecalhoClaro = false,
   }) {
     final t = pw.TableHelper.fromTextArray(
-      headers: headers,
+      headers: linhaGrupo ?? headers,
       data: data,
+      headerAlignment: linhaGrupo == null ? pw.Alignment.center : pw.Alignment.centerRight,
       // Cabeçalho claro: tabela dentro de um bloco que já tem título escuro.
       headerStyle: pw.TextStyle(
         fontSize: cabecalhoClaro ? 8.5 : 9,
         fontWeight: pw.FontWeight.bold,
         color: cabecalhoClaro ? PdfColors.brown900 : PdfColors.white,
       ),
-      headerDecoration: pw.BoxDecoration(color: cabecalhoClaro ? PdfColors.brown100 : PdfColors.brown700),
+      headerDecoration: pw.BoxDecoration(
+        color: linhaGrupo != null
+            ? corGrupo
+            : cabecalhoClaro
+                ? PdfColors.brown100
+                : PdfColors.brown700,
+      ),
       cellStyle: const pw.TextStyle(fontSize: 9),
       oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
-      cellDecoration: linhasGrupo.isEmpty
-          ? null
-          : (index, data, rowNum) => linhasGrupo.contains(rowNum - 1) ? const pw.BoxDecoration(color: corGrupo) : const pw.BoxDecoration(),
       cellAlignment: pw.Alignment.centerRight,
       cellAlignments: {for (final i in colunasEsquerda) i: pw.Alignment.centerLeft},
       // Toda coluna sem largura definida fica proporcional (Flex 1); misturar com
@@ -148,12 +153,15 @@ class RelatorioPdfBase {
 
   /// Gera um relatório com cabeçalho (título, logo, [infoLinhas]) e rodapé
   /// padrão; o corpo é montado pelo próprio relatório em [conteudo].
+  /// [cabecalhoTabela]: títulos das colunas no alto de toda página, quando o
+  /// corpo é feito de várias tabelas com as mesmas colunas.
   static Future<Uint8List> gerarDocumento({
     required PdfPageFormat format,
     required String titulo,
     required List<String> infoLinhas,
     required List<pw.Widget> conteudo,
     bool paisagem = true,
+    pw.Widget? cabecalhoTabela,
   }) async {
     final theme = await _tema();
     final logoSvg = await _logoSvg();
@@ -182,6 +190,7 @@ class RelatorioPdfBase {
                 child: pw.Text(linha, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
               ),
             pw.Divider(color: PdfColors.grey400),
+            if (cabecalhoTabela != null) cabecalhoTabela,
           ],
         ),
         footer: (context) => pw.Container(

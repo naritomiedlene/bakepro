@@ -124,11 +124,20 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
     if (empresaId != null) mostrarHistoricoEstoque(context, empresaId: empresaId, linhas: _rows, produtos: widget.produtos);
   }
 
+  /// O que vai no PDF sai da lista, com os filtros escolhidos.
+  String get _filtroPdf {
+    final busca = _busca.text.trim();
+    return [
+      'Situação: ${_situacao.rotulo}',
+      '${widget.produtos ? 'Categoria' : 'Tipo'}: ${_grupo == _todosGrupos ? 'Todos' : _grupo}',
+      if (busca.isNotEmpty) 'Nome contém: "$busca"',
+    ].join('   |   ');
+  }
+
   Future<void> _pdf(List<EstoqueLinha> linhas) async {
     final session = context.read<AppSessionController>();
     final empresaId = session.empresaId;
     if (empresaId == null) return;
-    final busca = _busca.text.trim();
     setState(() => _gerandoPdf = true);
     await gerarPdfEstoque(
       context,
@@ -136,14 +145,18 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
       empresa: session.empresaLabel,
       produtos: widget.produtos,
       linhas: linhas,
-      filtro: [
-        'Situação: ${_situacao.rotulo}',
-        '${widget.produtos ? 'Categoria' : 'Tipo'}: ${_grupo == _todosGrupos ? 'Todos' : _grupo}',
-        if (busca.isNotEmpty) 'Nome contém: "$busca"',
-      ].join('   |   '),
+      filtro: _filtroPdf,
     );
     if (mounted) setState(() => _gerandoPdf = false);
   }
+
+  void _folhaContagem(List<EstoqueLinha> linhas) => mostrarFolhaContagem(
+        context,
+        empresa: context.read<AppSessionController>().empresaLabel,
+        produtos: widget.produtos,
+        linhas: linhas,
+        filtro: _filtroPdf,
+      );
 
   List<EstoqueLinha> get _filtradas {
     final busca = semAcentoMinusculo(_busca.text.trim());
@@ -333,10 +346,24 @@ class _EstoquePageState extends State<EstoquePage> with RegistroDestaqueMixin {
                     icon: const Icon(Icons.history_rounded),
                     label: const Text('Histórico'),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: pronto && !_gerandoPdf && lista.isNotEmpty ? () => _pdf(lista) : null,
-                    icon: const Icon(Icons.picture_as_pdf_rounded),
-                    label: const Text('PDF'),
+                  MenuAnchor(
+                    menuChildren: [
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.layers_rounded),
+                        onPressed: () => _pdf(lista),
+                        child: const Text('Estoque por lote'),
+                      ),
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.edit_note_rounded),
+                        onPressed: () => _folhaContagem(lista),
+                        child: const Text('Folha de contagem'),
+                      ),
+                    ],
+                    builder: (_, menu, __) => OutlinedButton.icon(
+                      onPressed: pronto && !_gerandoPdf && lista.isNotEmpty ? () => menu.isOpen ? menu.close() : menu.open() : null,
+                      icon: const Icon(Icons.picture_as_pdf_rounded),
+                      label: const Text('PDF'),
+                    ),
                   ),
                   FilledButton.icon(
                     onPressed: pronto && lista.isNotEmpty ? () => _contar(lista) : null,

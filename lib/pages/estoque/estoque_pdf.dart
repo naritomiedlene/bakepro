@@ -1,8 +1,30 @@
 import 'package:bakepro/components/pdf_preview_dialog.dart';
 import 'package:bakepro/services/estoque_service.dart';
+import 'package:bakepro/services/relatorios/estoque_folha_contagem_pdf.dart';
 import 'package:bakepro/services/relatorios/estoque_lotes_report.dart';
 import 'package:bakepro/utils/text_normalization.dart';
 import 'package:flutter/material.dart';
+
+/// Folha com o que está na lista ([linhas]) para anotar à mão a quantidade e a validade.
+Future<void> mostrarFolhaContagem(
+  BuildContext context, {
+  required String empresa,
+  required bool produtos,
+  required List<EstoqueLinha> linhas,
+  required String filtro,
+}) =>
+    showPdfPreviewDialog(
+      context,
+      titulo: EstoqueFolhaContagemPdf.titulo(produtos: produtos),
+      arquivo: produtos ? 'folha_contagem_produtos' : 'folha_contagem_producao',
+      build: (format) => EstoqueFolhaContagemPdf.pdf(
+        format: format,
+        produtos: produtos,
+        empresa: empresa,
+        filtro: filtro,
+        linhas: linhas,
+      ),
+    );
 
 /// PDF do estoque por lote com o que está na lista ([linhas]). Com lotes em mais de
 /// um local, pergunta qual. [filtro] descreve os filtros da lista.
